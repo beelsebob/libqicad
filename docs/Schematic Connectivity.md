@@ -207,8 +207,9 @@ For example, SDA on ordinary root is /SDA and on child A is /A/SDA.
 Escape literal slashes within sheet names as {slash}. Global names
 and automatic pin names have no extra sheet-path prefix. Repeated
 sheet instances have separate local scopes and references. Global
-names remain shared. Automatic names use each instance's annotation,
-and ambiguous collisions are disambiguated separately.
+names remain shared. Automatic names use the instance or package
+reference according to the [pin naming rules](#automatic-pin-names).
+Ambiguous collisions are disambiguated separately.
 
 ### Local names and text variables
 
@@ -263,8 +264,11 @@ uses the local-name rules above.
 ### Automatic pin names
 
 Choose the ordinary pin driver using the priority and tie rules above.
-For an annotated reference R, full displayed reference U (including
-its unit suffix), shown library pin name N and logical pad number P:
+For an annotated symbol, let R be the effective reference without a unit
+designator, U the unit-qualified reference, N the shown library pin name
+and P the logical pad number. On a [multi-unit package spanning sheets](Schematic%20Annotation.md#packages-with-units-on-different-sheets),
+R uses the package suffix. U includes the unit designator and that
+unit's own composed sheet suffix.
 
 | Condition | Name |
 | --- | --- |
@@ -290,13 +294,25 @@ From 20250318 a literal pin name `~` is an actual nonempty name,
 including for automatic names and the comparison with the number.
 For earlier versions the single tilde is converted to an empty name.
 
-A weakly driven component with fewer than two ordinary pin witnesses
-uses the prefix `unconnected-(` instead of `Net-(`. Witnesses are distinct
-pin objects, including stacked pins, excluding pins on power symbols.
-In the named-pin
-form ALWAYS add -PadP in this case. An electrical no-connect pin also
-uses this prefix. Power drivers are unaffected. A named label can
-still win over a pin's automatic name.
+In the default connectivity engine, rank competing pins using their
+complete candidate names from the table, including the reference form
+shown there. At equal priority prefer a candidate without `-Pad`, then
+the case-sensitive lexical minimum. Forcing an ordinary pin's
+unconnected form happens after driver selection. An electrical
+no-connect pin already offers an unconnected name as its candidate.
+
+When an ordinary pin wins, the component uses the `unconnected-(` form
+if there are fewer than two ordinary pin witnesses or a no-connect
+marker applies. Witnesses are distinct pin objects, including stacked
+pins, excluding pins on power symbols. Keep the reference form and
+always include `-PadP` for an unconnected name. Power drivers are
+unaffected. A named label can still win over a pin's automatic name.
+
+For unit A of `U7` on `_B` with package reference `U7_A`, pin 1
+with no distinct pin name produces `Net-(U7_A-Pad1)` or
+`unconnected-(U7_A-Pad1)`. With a unique name `IN` and default
+unit lettering it produces `Net-(U7A_B-IN)` or
+`unconnected-(U7A_B-IN-Pad1)`.
 
 When the reference is empty, substitute the symbol UUID and -PadP.
 When it ends in ?, append a hyphen and the eight lower-case hexadecimal

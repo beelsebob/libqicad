@@ -241,15 +241,16 @@ TEST_CASE("report file: ignored checks in the order a report KiCad wrote lists t
     const qicad::Board board = parsed();
     drc::ReportFileOptions ignored = options();
     ignored.checks.clear();
-    for (const Check check : {Check::LibraryFootprintMismatch, Check::FootprintTypeMismatch, Check::FootprintFiltersMismatch, Check::TuningProfileTrackGeometries,
-                              Check::TrackNotCenteredOnVia, Check::MissingCourtyard, Check::Clearance, Check::TextThickness}) {
+    for (const Check check :
+         {Check::LibraryFootprintMismatch, Check::FootprintTypeMismatch, Check::FootprintFiltersMismatch, Check::TuningProfileTrackGeometries,
+          Check::TrackNotCenteredOnVia, Check::MissingCourtyard, Check::Clearance, Check::LineWidth}) {
         ignored.checks[check] = Severity::Ignore;
     }
     holds(drc::reportFile(drc::Report{}, board, ignored),
           "** Ignored checks **\n"
           "    - Clearance violation\n"
           "    - Footprint has no courtyard defined\n"
-          "    - Text thickness out of range\n"
+          "    - Line width out of range\n"
           "    - Track endpoint not centered on via\n"
           "    - Tuning profile track geometries\n"
           "    - Footprint doesn't match symbol's footprint filters\n"
@@ -432,11 +433,11 @@ TEST_CASE("report file: what sets a violation apart, and the rule it breaks") {
     drc::Violation clipped = violation(Check::SilkscreenOverCopper, Severity::Warning, {item(silkText, {}, "I^{2}C A"), item(surfacePad, "HV_{R}")}, "F.SilkS");
     clipped.source = drc::RequirementSource{SourceKind::BuiltIn, {}};
     holds(one(clipped), "[silk_over_copper]: Silkscreen clipped by solder mask\n    Local override; warning\n", __LINE__);
-    drc::Violation thin = violation(Check::TextThickness, Severity::Warning, {item(silkText, {}, "I^{2}C A")}, "F.SilkS");
+    drc::Violation thin = violation(Check::LineWidth, Severity::Warning, {item(silkText, {}, "I^{2}C A")}, "F.SilkS");
     thin.source = drc::RequirementSource{SourceKind::Project, {}};
     same(one(thin),
-         "[text_thickness]: Text thickness out of range (TrueType font characters with insufficient stroke weight)\n"
-         "    Rule: board setup constraints silk text thickness; warning\n"
+         "[line_width]: Line width out of range (TrueType font characters with insufficient stroke weight)\n"
+         "    Rule: board setup constraints silk line width; warning\n"
          "    @(70.0000 mm, 70.0000 mm): PCB text 'I^{2}C A' on F.Silkscreen\n",
          __LINE__);
     drc::Violation disallowed = violation(Check::ItemsNotAllowed, Severity::Error, {item(via, "/USB/Hub{slash}D-")});

@@ -53,31 +53,62 @@ namespace qicad {
             return duplicates;
         }
 
+        /// `text` with every `${CWD}` replaced by the directory of the descriptor at `descriptorPath`.
+        Result<std::string> inDirectoryOf(const fs::path& descriptorPath, std::string_view text) {
+            if (!descriptorPath.is_absolute()) {
+                return std::unexpected(Error{ErrorCode::InvalidArgument, quoted(descriptorPath) + ": the descriptor path must be absolute to resolve ${CWD}"});
+            }
+            fs::path directory = descriptorPath.lexically_normal().parent_path();
+            // No trailing separator, except for a root directory, which is nothing but one.
+            while (directory.has_relative_path() && !directory.has_filename()) {
+                directory = directory.parent_path();
+            }
+            constexpr std::string_view variable = "${CWD}";
+            const std::string replacement = directory.string();
+            std::string out;
+            std::size_t start = 0;
+            for (std::size_t at = text.find(variable); at != std::string_view::npos; at = text.find(variable, start)) {
+                out.append(text.substr(start, at - start));
+                out += replacement;
+                start = at + variable.size();
+            }
+            out.append(text.substr(start));
+            return out;
+        }
+
     }  // namespace
 
     // --- model ---------------------------------------------------------------------
 
     Result<std::string> databaseLibrary::Source::resolvedConnectionString(const std::filesystem::path& descriptorPath) const {
-        if (!descriptorPath.is_absolute()) {
-            return std::unexpected(Error{ErrorCode::InvalidArgument, quoted(descriptorPath) + ": the descriptor path must be absolute to resolve ${CWD}"});
+        return inDirectoryOf(descriptorPath, connectionString ? std::string_view(*connectionString) : std::string_view());
+    }
+
+    Result<std::filesystem::path> databaseLibrary::Source::resolvedPath(const std::filesystem::path& descriptorPath) const {
+        if (!isFile()) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "a source of type \"" + typeOrDefault() + "\" is not a database file"});
         }
-        fs::path directory = descriptorPath.lexically_normal().parent_path();
-        // No trailing separator, except for a root directory, which is nothing but one.
-        while (directory.has_relative_path() && !directory.has_filename()) {
-            directory = directory.parent_path();
+        if (!path || path->empty()) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "the source gives no path to its database file"});
         }
-        constexpr std::string_view variable = "${CWD}";
-        const std::string replacement = directory.string();
-        std::string out;
-        const std::string_view text = connectionString ? std::string_view(*connectionString) : std::string_view();
-        std::size_t start = 0;
-        for (std::size_t at = text.find(variable); at != std::string_view::npos; at = text.find(variable, start)) {
-            out.append(text.substr(start, at - start));
-            out += replacement;
-            start = at + variable.size();
+        auto resolved = inDirectoryOf(descriptorPath, *path);
+        if (!resolved) {
+            return std::unexpected(std::move(resolved.error()));
         }
-        out.append(text.substr(start));
-        return out;
+        return std::filesystem::path(*resolved);
+    }
+
+    std::optional<databaseLibrary::SourceType> databaseLibrary::Source::knownType() const noexcept {
+        if (!type || *type == "odbc") {
+            return SourceType::Odbc;
+        }
+        if (*type == "sqlite") {
+            return SourceType::Sqlite;
+        }
+        if (*type == "access") {
+            return SourceType::Access;
+        }
+        return std::nullopt;
     }
 
     bool databaseLibrary::TableMapping::applies(const databaseLibrary::FieldMapping& field) const noexcept {
@@ -183,6 +214,7 @@ namespace qicad {
 
         const auto sourceRecord = objectOf<databaseLibrary::Source>([](ObjectReader& r, databaseLibrary::Source& v) {
             r.optional("type", v.type, anyString);
+            r.optional("path", v.path, anyString);
             r.optional("dsn", v.dsn, anyString);
             r.optional("username", v.username, anyString);
             r.optional("password", v.password, anyString);
@@ -366,6 +398,7 @@ namespace qicad {
         Json encodeSource(WriteContext& ctx, const databaseLibrary::Source& v, bool omitPassword) {
             ObjectWriter w(ctx, "/source", v.extra);
             w.optional("type", v.type);
+            w.optional("path", v.path);
             w.optional("dsn", v.dsn);
             w.optional("username", v.username);
             w.optional("password", v.password);

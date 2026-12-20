@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <format>
 #include <string>
 #include <string_view>
 
@@ -123,7 +124,7 @@ namespace qicad::detail {
                 case T::SolderPasteAbsoluteMargin:
                 case T::SolderPasteRelativeMargin:
                 case T::TextHeight:
-                case T::TextThickness:
+                case T::LineWidth:
                 case T::TrackAngle:
                 case T::TrackSegmentLength:
                 case T::TrackWidth:
@@ -218,6 +219,18 @@ namespace qicad::detail {
             for (auto& error : found) {
                 out.unverified.push_back(std::move(error));
             }
+        }
+
+        /// Whether `rule` is plainly of text alone, which its whole condition says.
+        /// Any other way of saying so is not looked for.
+        bool ofTextAlone(const customRules::RuleItem& rule) {
+            std::string condition;
+            for (const char ch : rule.condition.value_or(std::string())) {
+                if (ch != ' ' && ch != '\t') {
+                    condition += ch;
+                }
+            }
+            return condition == "A.Type=='Text'";
         }
 
         /// What KiCad 10 makes of the value `text` of a constraint, at `place`.
@@ -331,6 +344,12 @@ namespace qicad {
                 }
                 for (const auto& constraint : rule->constraints) {
                     const std::string type(customRules::to_string(constraint.type));
+                    // Spelled as KiCad 10 has it, it is the rule KiCad 10 would read.
+                    if (constraint.type == customRules::ConstraintType::LineWidth && !constraint.spelledTextThickness && !detail::ofTextAlone(*rule)) {
+                        out.unverified.push_back(detail::problem(place,
+                                                                 "its line_width becomes text_thickness, which KiCad 10 tests text alone against: "
+                                                                 "not graphics, nor the borders of text boxes"));
+                    }
                     if (detail::isLater(constraint.type)) {
                         out.refused.push_back(detail::problem(place, "KiCad 10 has no " + type + " constraint"));
                         continue;
@@ -402,6 +421,25 @@ namespace qicad::detail {
             checkItem(item, nullptr, found);
             return !found.refused.empty();
         });
+        for (auto& item : content.items) {
+            auto* rule = qicad::getIf<customRules::RuleItem>(&item);
+            if (!rule) {
+                continue;
+            }
+            for (auto& constraint : rule->constraints) {
+                constraint.spelledTextThickness = constraint.type == customRules::ConstraintType::LineWidth;
+                if (constraint.type != customRules::ConstraintType::TrackAngle) {
+                    continue;
+                }
+                // Its grammar has no units for an angle, which is degrees.
+                for (auto* bound : {&constraint.min, &constraint.opt, &constraint.max}) {
+                    const auto info = *bound ? customRules::analyzeValue(**bound) : Result<customRules::ValueInfo>(customRules::ValueInfo{});
+                    if (info && info->usesUnits && info->value) {
+                        *bound = std::format("{}", *info->value);
+                    }
+                }
+            }
+        }
         return CustomRules(std::move(content));
     }
 

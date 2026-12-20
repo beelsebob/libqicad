@@ -278,6 +278,11 @@ editor supports the complete hierarchy.
 | `20260826` | `20260826` | Bold stroke-font width changed meaning. See below. |
 | `20260830` | `20260830` | Custom metadata on fields, pins and text has no equivalent. Ordinary visible properties have different semantics. Removal can change property lookups and text or rule results, even if the drawing stays unchanged. |
 | `20261015` | `20261015` | Custom metadata on shapes has the same restriction. |
+| `20261025` | — | Image rotation and opacity require a representation preserving rendered appearance and editability. See [reference image transforms](Reference%20Image%20Transforms.md). |
+| `20261106` | `20261106` | Placed pin and sheet-pin metadata have no equivalent in the KiCad 10 target. Library pin metadata uses the existing metadata form. |
+| `20261113` | — | Variant-specific rule-area flags require preserving the effective member flags for every affected sheet instance and variant. Dropping an effective override is a loss. |
+| `20261123` | `20261123` | Nondefault pin-stack notation and icons can change the drawing. The pin numbers and electrical map remain independent. |
+| `20261130` | `20261130` | Elliptical arc endings have no native equivalent in the target. See the earlier line-ending and ellipse entries. |
 
 An explicit font, size and other effects that KiCad 10 supports can be
 retained. If a source depended on a new default, spell out the equivalent
@@ -361,6 +366,11 @@ boundary for ordinary supported stroke styles and solid fills.
 | `20260930` | Extruded 3D body UUID | The target lacks the body itself. Removing only its UUID is insufficient. |
 | `20261017` | Explicit footprint height | No equivalent footprint member. Removal loses that value and can change checks, reports or mechanical output that use it. |
 | `20261018` | Linked placement-rule areas | Retain an otherwise supported area and existing placement where possible. Dropping an effective link loses coordinated movement or routing and ownership behavior. |
+| `20261025` | Reference image rotation and opacity | Use the image conversion rules. Preserving a placed image’s effective geometry also requires respecting its saved coordinate frame. |
+| `20261028` | Standalone footprint library header | Remove the wrapper for the KiCad 10 target, convert the footprint content separately, and write one supported bare footprint per file. |
+| `20261030` | Live stackup tables | Static cells can retain the saved drawing under a loss-aware policy. Dropping the generating schema loses automatic refresh. |
+| `20261031` | Non-component pads | No matching pad type. Replacing the type can change connectivity or checking. |
+| `20261217` | Drill tolerances | Board tolerances and their chart column have no native equivalent. Loss includes drill-tolerance intent and affected exports. |
 
 For rigid footprint conversions, verify coordinates after quantization to
 the target coordinate grid. In particular, rotating a point to an old
@@ -756,6 +766,7 @@ field is absent, subject to the historical exceptions shown here.
 | `board.design_settings` | 0 → 1 | Change `defaults.dimension_precision` from a unit-dependent enum to the number of fractional digits. Add 3 for inches (units 0), 0 for mils (1), or 2 for millimetres (2). Apply this to the legacy pair of integer settings. |
 | `board.design_settings` | 1 → 2 | Move the four global mask/paste settings from the project `rules` object to the board `setup`. See below. |
 | `board.design_settings` | 2 → 3 | Resolve legacy DRC exclusions to structured exclusions. Read a bare marker string or a two-string marker/comment pair; preserve already-structured objects. |
+| `board.design_settings` | 3 → 4 | Rename `rule_severities.text_thickness` to `line_width` and `rules.min_text_thickness` to `min_silk_line_width`. The new key wins if both exist. Remove the old keys. See [KiCad 11 line width](Design%20Rules%20File%20Format.md#kicad-11-line-width) for the wider execution scope. |
 | `erc` | 0 → 1 | Resolve the old ERC marker string and optional comment against the schematic hierarchy. Write structured exclusions with item and sheet paths. Migration requires enough schematic context to identify the referenced items. |
 | `tuning_profiles` | 0 → 1 | In each `tuning_profiles_impedance_geometric` entry set `frequency` to 1 GHz and `model_solder_mask` to false. |
 | `tuning_profiles` | 1 → 2 | In each geometric profile set `net_chain_bridge_prop_delay` to 0. |
@@ -1426,3 +1437,7 @@ Credentials, local UI state, and host keychain data are not portable project
 content. Preserve an explicitly stored credential only under an explicit
 writer policy; never add a credential obtained from the host environment to a
 file implicitly.
+
+## KiCad 11 implementation index
+
+The reviewed release-candidate delta and all native format gates are indexed in [KiCad 11 Format Changes](KiCad%2011%20Format%20Changes.md). Unchanged JSON or rule schema numbers do not establish equivalent behaviour across releases.

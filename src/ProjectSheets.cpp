@@ -174,7 +174,7 @@ namespace qicad::detail {
             tree.root->forEachSheet(
                 tree.environment,
                 [&](const Schematic&, const SchematicSheet& sheet) {
-                    SchematicPage page{sheet, tree.root, nullptr, std::nullopt, "/", out.size()};
+                    SchematicPage page{sheet, tree.root, nullptr, std::nullopt, "/", out.size(), {}, {}, std::make_shared<RuleAreaReaches>()};
                     if (!sheet.parentPath) {
                         page.sheet.filePath = tree.path;
                         page.sheet.schematic = tree.document;
@@ -240,6 +240,7 @@ namespace qicad::detail {
         for (std::size_t page = 0; page < out.pages.size(); ++page) {
             recorded[out.pages[page].walk] = std::exchange(out.pages[page].sheet.page, numbers[page]);
         }
+        findReferenceSuffixes(out.pages, out.environment);
         out.pages = inPlotOrder(std::move(out.pages));
         for (const SchematicPage& page : out.pages) {
             out.recordedNumbers.push_back(std::move(recorded[page.walk]));

@@ -945,8 +945,12 @@ namespace qicad::detail::sch {
         std::optional<schematic::ImageItem> image(Ctx& c, const List& l, const std::string& path) {
             schematic::ImageItem img;
             Members m(c, l, path);
-            atMember(c, m, img, withoutAngle);
+            geo::RigidTransform position;
+            atMember(c, m, position, withoutAngle);
+            std::optional<Angled> rotation;
+            m.angle("rotate", rotation);
             m.number("scale", img.scale);
+            m.number("opacity", img.opacity);
             m.uuid(img.uuid());
             m.on("data", [&](const List& v, const std::string& at) {
                 StringList chunks;
@@ -969,6 +973,11 @@ namespace qicad::detail::sch {
             if (!m.valid()) {
                 return std::nullopt;
             }
+            position.angle = rotation.value_or(Angled{});
+            img.setPosition(position);
+            if (img.opacity) {
+                img.opacity = std::clamp(*img.opacity, 0.0, 1.0);
+            }
             if (c.version < schematic::versions::imageScale) {
                 // A missing scale is 1, and a converted scale of exactly 1 is omitted.
                 if (const auto factor = imageScaleFactor(c.version, img.data)) {
@@ -977,27 +986,6 @@ namespace qicad::detail::sch {
                 }
             }
             return img;
-        }
-
-        std::optional<schematic::RuleAreaItem> ruleArea(Ctx& c, const List& l, const std::string& path) {
-            schematic::RuleAreaItem r;
-            Members m(c, l, path);
-            assemblyFlags(m, r);
-            m.boolean("locked", r.locked, /*legacy=*/true);
-            m.on("polyline", [&](const List& v, const std::string& at) {
-                auto g = graphic(c, v, at, ShapeKind::Polyline, Context::Library);
-                if (g) {
-                    r.boundary = std::move(*g);
-                }
-                return g.has_value();
-            });
-            customProperties(c, m, r.customProperties);
-            m.run(0, r.extra);
-            m.require("polyline");  // exactly one: a second is a duplicate entry
-            if (!m.valid()) {
-                return std::nullopt;
-            }
-            return r;
         }
 
         std::optional<schematic::BusAliasItem> busAlias(Ctx& c, const List& l, const std::string& path) {
@@ -1175,11 +1163,10 @@ namespace qicad::detail::sch {
             m.string("symbol_override", v.symbolOverride);
             pinMapOverrideMember(c, m, v.pinMapOverride);
             m.run(0, v.extra);
-            m.require("name");
             if (!m.valid()) {
                 return std::nullopt;
             }
-            v.name = std::move(*name);
+            v.name = std::move(name).value_or(std::string());
             if (v.inBom && c.version < schematic::versions::variantBomSemantics) {
                 v.inBom = !*v.inBom;
             }
@@ -1191,7 +1178,7 @@ namespace qicad::detail::sch {
                 "variant",
                 [&c, &out](const List& v, const std::string& at) {
                     auto variant = instanceVariant(c, v, at);
-                    if (variant) {
+                    if (variant && !variant->name.empty()) {  // one without a name is no variant's
                         out.push_back(std::move(*variant));
                     }
                     return variant.has_value();
@@ -1266,6 +1253,84 @@ namespace qicad::detail::sch {
                 out.push_back(std::move(project));
             }
             return out;
+        }
+
+        std::optional<schematic::RuleAreaSheetInstance> ruleAreaInstance(Ctx& c, const List& l, const std::string& path) {
+            if (!validInstancePath(c, l, path)) {
+                return std::nullopt;
+            }
+            schematic::RuleAreaSheetInstance s;
+            s.path = l.args[0].atom().value;
+            Members m(c, l, path);
+            m.on(
+                "variant",
+                [&](const List& v, const std::string& at) {
+                    schematic::RuleAreaVariant variant;
+                    std::optional<std::string> name;
+                    Members members(c, v, at);
+                    members.string("name", name);
+                    members.boolean("dnp", variant.dnp, /*legacy=*/false);
+                    members.boolean("exclude_from_sim", variant.excludeFromSimulation, /*legacy=*/false);
+                    members.boolean("in_bom", variant.inBom, /*legacy=*/false);
+                    members.run(0, variant.extra);
+                    if (!members.valid()) {
+                        return false;
+                    }
+                    if (name && !name->empty()) {
+                        variant.name = std::move(*name);
+                        s.variants.push_back(std::move(variant));
+                    }
+                    return true;
+                },
+                /*repeatable=*/true);
+            m.run(1, s.extra);
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return s;
+        }
+
+        std::optional<schematic::RuleAreaItem> ruleArea(Ctx& c, const List& l, const std::string& path) {
+            schematic::RuleAreaItem r;
+            Members m(c, l, path);
+            assemblyFlags(m, r);
+            m.boolean("locked", r.locked, /*legacy=*/true);
+            m.on("polyline", [&](const List& v, const std::string& at) {
+                auto g = graphic(c, v, at, ShapeKind::Polyline, Context::Library);
+                if (g) {
+                    r.boundary = std::move(*g);
+                }
+                return g.has_value();
+            });
+            // What a variant that leaves a flag out takes: the area's own as far as it is read.
+            schematic::RuleAreaFlags inherited;
+            m.on("instances", [&](const List& v, const std::string& at) {
+                inherited = r.flags({}, {}, std::nullopt);
+                return assign(r.instances, instances<schematic::RuleAreaSheetInstance>(c, v, at, ruleAreaInstance));
+            });
+            customProperties(c, m, r.customProperties);
+            m.run(0, r.extra);
+            m.require("polyline");  // exactly one: a second is a duplicate entry
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            // A flag of the area's own read after its variants changes none of theirs.
+            const schematic::RuleAreaFlags own = r.flags({}, {}, std::nullopt);
+            const auto keep = [](std::optional<bool>& flag, bool before, bool after) {
+                if (!flag && before != after) {
+                    flag = before;
+                }
+            };
+            for (auto& project : r.instances) {
+                for (auto& use : project.paths) {
+                    for (auto& variant : use.variants) {
+                        keep(variant.dnp, inherited.dnp, own.dnp);
+                        keep(variant.excludeFromSimulation, inherited.excludeFromSimulation, own.excludeFromSimulation);
+                        keep(variant.inBom, inherited.inBom, own.inBom);
+                    }
+                }
+            }
+            return r;
         }
 
         // --- symbols and sheets --------------------------------------------------------
@@ -1380,11 +1445,13 @@ namespace qicad::detail::sch {
             Members m(c, l, path);
             m.uuid(pin.uuid);
             m.string("alternate", pin.alternate);
+            customProperties(c, m, pin.customProperties);
             std::vector<Node> unexpected;
             m.run(1, [&unexpected](const Node& n) { unexpected.push_back(n); });
             if (!unexpected.empty() && m.valid()) {
-                c.pc.report(ErrorCode::InvalidValue, where(path, unexpected.front().position()),
-                            "a placed pin is exactly (pin NUMBER (uuid U) [(alternate NAME)]); found " + describe(unexpected.front()));
+                c.pc.report(
+                    ErrorCode::InvalidValue, where(path, unexpected.front().position()),
+                    "a placed pin is exactly (pin NUMBER (uuid U) [(custom_property KEY VALUE)]... [(alternate NAME)]); found " + describe(unexpected.front()));
                 m.invalidate();
             }
             if (c.version == schematic::versions::untrustedPinUuids) {
@@ -1457,7 +1524,7 @@ namespace qicad::detail::sch {
                 return assign(s.instances, instances<schematic::SymbolSheetInstance>(c, v, at, symbolInstance));
             });
             std::optional<DefaultInstance> defaultInst;
-            if (c.version < schematic::versions::current) {
+            if (c.version < schematic::versions::requiredMembers) {
                 m.on("default_instance", [&](const List& v, const std::string& at) {
                     defaultInst = defaultInstance(c, v, at);
                     return defaultInst.has_value();
@@ -1485,7 +1552,7 @@ namespace qicad::detail::sch {
             if (c.version < schematic::versions::instanceValueFootprint && !s.instances.empty()) {
                 moveInstanceFields(c, s, path);
             }
-            if (c.version < schematic::versions::current) {
+            if (c.version < schematic::versions::requiredMembers) {
                 // Absent, each is the first.
                 if (!s.bodyStyle) {
                     s.bodyStyle = convert.value_or(1);
@@ -1501,7 +1568,7 @@ namespace qicad::detail::sch {
                 s.excludeFromSimulation = true;
                 std::erase_if(s.properties, [](const schematic::Property& property) { return property.name == "Sim.Enable"; });
             }
-            if (c.version >= schematic::versions::current) {
+            if (c.version >= schematic::versions::requiredMembers) {
                 // Required in current writer output.
                 static constexpr std::array<std::string_view, 7> required = {"unit",         "body_style", "exclude_from_sim", "in_bom", "on_board",
                                                                              "in_pos_files", "dnp"};
@@ -1531,6 +1598,7 @@ namespace qicad::detail::sch {
             atMember(c, m, pin, withAngle);
             m.uuid(pin.uuid());
             effectsMember(c, m, pin.text, pin.effectsExtra);
+            customProperties(c, m, pin.customProperties);
             m.run(2, pin.extra);
             m.require("at");
             settleUuid(c, m, pin.uuid(), schematic::versions::itemUuids, l, path);
@@ -1578,7 +1646,7 @@ namespace qicad::detail::sch {
                     s.properties[1].name = "Sheetfile";
                 }
             }
-            if (c.version < schematic::versions::current) {
+            if (c.version < schematic::versions::requiredMembers) {
                 for (const auto& [old, name] : {std::pair{"sheet name", "Sheetname"}, std::pair{"sheet file", "Sheetfile"}}) {
                     const auto field =
                         std::ranges::find_if(s.properties, [old](const schematic::Property& property) { return asciiLowered(property.name) == old; });
@@ -1684,6 +1752,20 @@ namespace qicad::detail::sch {
                 pin.number = pinText(c, v, at);
                 return pin.number.has_value();
             });
+            m.on("number_display", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                const auto display = keyword<schematic::PinNumberDisplay>(c, v.args[0], at,
+                                                                          {{"all", schematic::PinNumberDisplay::All},
+                                                                           {"first", schematic::PinNumberDisplay::First},
+                                                                           {"first_and_icon", schematic::PinNumberDisplay::FirstAndIcon},
+                                                                           {"first_and_count", schematic::PinNumberDisplay::FirstAndCount},
+                                                                           {"icon_only", schematic::PinNumberDisplay::IconOnly}});
+                pin.numberDisplay = display.value_or(schematic::PinNumberDisplay::All);
+                return display.has_value();
+            });
+            m.boolean("stack_icon_on_name", pin.stackIconOnName, /*legacy=*/false);
             m.boolean("hide", pin.hide, legacyHide(c));
             m.on(
                 "alternate",

@@ -13,8 +13,8 @@ Supported formats (the only ones currently specified):
 | `*.kicad_pcb` (board, S-expression) | `qicad::Board` | writes 20260206, reads ≤ 20261217 |
 | `*.kicad_mod` (footprint library item, S-expression) | `qicad::Footprint` | writes 20260206, reads ≤ 20261217 |
 | `*.pretty` (footprint library directory of `.kicad_mod` items) | `qicad::FootprintLibrary` | none (each item has its own) |
-| `*.kicad_sch` (schematic, S-expression) | `qicad::Schematic` | reads ≤ 20261015 |
-| `*.kicad_sym` (symbol library, S-expression) | `qicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
+| `*.kicad_sch` (schematic, S-expression) | `qicad::Schematic` | writes 20261130, reads ≤ 20261130 |
+| `*.kicad_sym` (symbol library, S-expression) | `qicad::SymbolLibrary` | writes 20261130, reads ≤ 20261130 |
 | `*.kicad_symdir` (symbol library directory of `.kicad_sym` members) | `qicad::SymbolLibraryDirectory` | none (each member has its own) |
 | `*.kicad_dru` (custom design rules) | `qicad::CustomRules` | version 2 |
 | `fp-lib-table`, `sym-lib-table` (library tables) | `qicad::LibraryTable` | writes 7, reads any |

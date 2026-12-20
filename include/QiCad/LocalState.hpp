@@ -21,6 +21,7 @@
 #include "QiCad/LocalState/ProjectState.hpp"
 #include "QiCad/LocalState/SchematicState.hpp"
 #include "QiCad/LocalState/Versions.hpp"
+#include "QiCad/LocalState/WorkspaceState.hpp"
 
 namespace qicad {
 
@@ -37,6 +38,8 @@ namespace qicad {
             /// UI state with no stable schema; retained verbatim (must be an object).
             std::optional<Json> netInspectorPanel;
             std::optional<localState::GitSettings> gitSettings;  ///< `git`: what is set for Git integration.
+            /// `workspace`: what is kept on this computer of the project's workspace.
+            std::optional<localState::WorkspaceState> workspace;
             Json extra = Json::object();                         ///< Members this library does not type, kept as read.
 
             friend bool operator==(const Content&, const Content&) = default;
@@ -82,6 +85,9 @@ namespace qicad {
 
         /// See localState::Content::gitSettings.
         [[nodiscard]] const std::optional<localState::GitSettings>& gitSettings() const noexcept { return content().gitSettings; }
+
+        /// See localState::Content::workspace.
+        [[nodiscard]] const std::optional<localState::WorkspaceState>& workspace() const noexcept { return content().workspace; }
 
         /// See localState::Content::extra.
         [[nodiscard]] const Json& extra() const noexcept { return content().extra; }
@@ -153,6 +159,9 @@ namespace qicad {
 
         /// Set localState::Content::gitSettings.
         void setGitSettings(std::optional<localState::GitSettings> value) { set(&localState::Content::gitSettings, std::move(value)); }
+
+        /// Set localState::Content::workspace.
+        void setWorkspace(std::optional<localState::WorkspaceState> value) { set(&localState::Content::workspace, std::move(value)); }
 
         /// Set localState::Content::extra.
         void setExtra(Json value) { set(&localState::Content::extra, std::move(value)); }

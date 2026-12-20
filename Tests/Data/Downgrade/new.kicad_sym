@@ -1,5 +1,5 @@
 (kicad_symbol_lib
-  (version 20261015)
+  (version 20261130)
   (generator "qicad_tests")
   (symbol "S"
     (in_bom yes)

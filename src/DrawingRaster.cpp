@@ -460,6 +460,8 @@ namespace qicad::detail {
                 if (pixels.width == 0 || pixels.height == 0 || pixels.rgba.size() < static_cast<std::size_t>(pixels.width) * pixels.height * 4) {
                     return;
                 }
+                // The image's own alpha, times its opacity.
+                const double opacity = op.opacity.value_or(1.0);
                 // The unit square, x right and y down, placed in pixels.
                 const Affine place = Affine::of(_toPixels * op.matrix);
                 const std::optional<Affine> back = place.inverse();
@@ -502,7 +504,7 @@ namespace qicad::detail {
                                 const auto ix = static_cast<std::size_t>(std::clamp(std::floor(uv.x() * width), 0.0, width - 1.0));
                                 const auto iy = static_cast<std::size_t>(std::clamp(std::floor(uv.y() * height), 0.0, height - 1.0));
                                 const unsigned char* source = &pixels.rgba[(iy * pixels.width + ix) * 4];
-                                const double a = source[3] / 255.0;
+                                const double a = source[3] / 255.0 * opacity;
                                 for (int c = 0; c < 3; ++c) {
                                     sum[c] += source[c] * a;
                                 }

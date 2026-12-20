@@ -126,7 +126,8 @@ namespace qicad::detail {
         bool onPowerSymbol = false;
         bool names = true;
         bool noConnectType = false;
-        /// The annotated reference R, the displayed one U, the library base
+        /// The reference R of its component (SchematicPage::packageReferenceOf()),
+        /// that displayed for its unit U, the library base
         /// name N and the shown number P.
         std::string reference;
         std::string displayed;
@@ -208,6 +209,8 @@ namespace qicad::detail {
         /// Whether the segment `a`-`b` overlaps the area: either end in it,
         /// or crossing its outline.
         [[nodiscard]] bool overlaps(const Point2d& a, const Point2d& b, double tolerance) const;
+        /// Whether the area and `box` meet: overlap or contact.
+        [[nodiscard]] bool touches(const geo::Box2d& box) const;
     };
 
     /// The outline of a rule area whose boundary is `shape`.

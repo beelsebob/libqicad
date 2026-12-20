@@ -416,6 +416,9 @@ namespace qicad {
                             taken[o] = true;
                             matched[n] = true;
                             out[n].uuid = old[o].uuid;
+                            // The properties belong to the placed pin, so they
+                            // follow its identity, not the library pin's.
+                            out[n].customProperties = old[o].customProperties;
                             if (old[o].alternate && std::ranges::any_of(pins[n]->alternates, [&](const auto& each) { return each.name == *old[o].alternate; })) {
                                 out[n].alternate = old[o].alternate;
                             }
@@ -433,7 +436,9 @@ namespace qicad {
                     }
                     if (next < old.size()) {
                         taken[next] = true;
-                        out[n].uuid = old[next++].uuid;
+                        out[n].uuid = old[next].uuid;
+                        out[n].customProperties = old[next].customProperties;
+                        ++next;
                     } else {
                         out[n].uuid = newUuid();
                     }
@@ -1173,7 +1178,7 @@ namespace qicad {
                 continue;
             }
             const Environment sheetScope = detail::inSheetScope(project.environment, project.pages, page);
-            const detail::SheetStatus status = detail::sheetStatus(project.pages, page, project.environment.variant);
+            const detail::SheetStatus status = detail::effectiveStatus(project.pages, page, project.environment, project.environment.variant);
             const std::size_t file = project.fileOf.at(here.document);
             const auto& list = here.document->items();
             for (std::size_t item = 0; item < list.size(); ++item) {
@@ -1261,11 +1266,6 @@ namespace qicad {
 
         // What each is to be, by file and item, and the definitions they are
         // to use when those change.
-        const std::vector<std::size_t> order = detail::pageNumberOrder(project.pages);
-        std::vector<std::size_t> place(order.size());
-        for (std::size_t at = 0; at < order.size(); ++at) {
-            place[order[at]] = at;
-        }
         std::map<std::size_t, std::map<std::size_t, SymbolInstanceItem>> replacements;
         std::map<std::size_t, std::map<std::size_t, schematic::Item>> others;
         std::map<std::size_t, std::map<std::size_t, std::shared_ptr<const Symbol>>> newDefinitions;
@@ -1487,7 +1487,7 @@ namespace qicad {
                         }
                     }
                     record(project, changed, path, after);
-                    if (!firstPage || place[page] < place[*firstPage]) {
+                    if (!firstPage || detail::isFirstUse(project.pages, page, *firstPage)) {
                         firstPage = page;
                         firstReference = std::move(after);
                     }

@@ -74,11 +74,11 @@ namespace qicad {
             {Type::SolderPasteAbsoluteMargin, "solder_paste_abs_margin", OPT, LEN, ONE},
             {Type::SolderPasteRelativeMargin, "solder_paste_rel_margin", OPT, customRules::QuantityKind::General, ONE},
             {Type::TextHeight, "text_height", MIN_MAX, LEN, ONE},
-            {Type::TextThickness, "text_thickness", MIN_MAX, LEN, ONE},
+            {Type::LineWidth, "line_width", MIN_MAX, LEN, ONE},
             {Type::ThermalReliefGap, "thermal_relief_gap", MIN, LEN, PAIR},
             {Type::ThermalSpokeWidth, "thermal_spoke_width", OPT, LEN, PAIR},
             {Type::TrackWidth, "track_width", ALL, LEN, PAIR},
-            {Type::TrackAngle, "track_angle", MIN_MAX, U, PAIR},
+            {Type::TrackAngle, "track_angle", MIN_MAX, customRules::QuantityKind::Angle, PAIR},
             {Type::TrackSegmentLength, "track_segment_length", MIN_MAX, LEN, ONE},
             {Type::ViaCount, "via_count", MIN_MAX, U, ONE},
             {Type::ViaDiameter, "via_diameter", ALL, LEN, ONE},
@@ -101,7 +101,8 @@ namespace qicad {
             return typeTable.front();  // unreachable for valid enumerators
         }
 
-        constexpr std::array<std::pair<std::string_view, Type>, 3> deprecatedSpellings = {{
+        constexpr std::array<std::pair<std::string_view, Type>, 4> deprecatedSpellings = {{
+            {"text_thickness", Type::LineWidth},
             {"mechanical_clearance", Type::PhysicalClearance},
             {"mechanical_hole_clearance", Type::PhysicalHoleClearance},
             {"hole", Type::HoleSize},
@@ -519,6 +520,7 @@ namespace qicad {
                         return std::nullopt;
                     }
                     out.type = *type;
+                    out.spelledTextThickness = typeAtom.value == "text_thickness";
                     const std::string tpath = path + " " + std::string(to_string(*type));
                     const auto args = arguments(l, 1, out.extra);
                     bool ok = false;

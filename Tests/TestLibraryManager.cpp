@@ -54,7 +54,7 @@ namespace {
     }
 
     std::string libraryText(const std::string& symbols) {
-        return "(kicad_symbol_lib (version 20261015) (generator \"test\")\n" + symbols + "\n)\n";
+        return "(kicad_symbol_lib (version 20261130) (generator \"test\")\n" + symbols + "\n)\n";
     }
 
     std::string footprintText(const std::string& name) {

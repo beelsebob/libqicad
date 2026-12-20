@@ -89,7 +89,7 @@ namespace qicad::customRules {
     [[nodiscard]] Result<ValueInfo> analyzeValue(std::string_view expression);
 
     /// Check a value expression for a numeric constraint type as KiCad's reader
-    /// does: unitless types refuse every unit, only length, net_chain_length,
+    /// does: unitless types refuse every unit, an angle's takes only `deg`, only length, net_chain_length,
     /// stub_length and skew accept time units, and the other types refuse a lone
     /// unscaled number ("missing units").  No final dimension is enforced.
     [[nodiscard]] Result<ValueInfo> checkValue(ConstraintType type, std::string_view expression);

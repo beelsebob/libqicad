@@ -390,6 +390,16 @@ The simulation-command option controls analysis commands. With it disabled, omit
 
 The optional save directives are `.save all` for voltages and `.probe alli` for currents. For power, emit `.probe p(NAME)` for each eligible element having at least two model terminals and a name not beginning with A. This includes X subcircuit calls. The probe pass also visits collected disabled model items before filtering the actual element lines. These follow the model definitions. Directives use the exported sheet traversal and native screen-item traversal, without a UUID sort. No directive output is written when the collected simulation item list is empty. The events option does not itself add a directive to the exported circuit.
 
+In KiCad 11, the simulator-generated circuit inserts the project `schematic.ngspice.options`
+as a single `.options` directive after the generated models and before any generated
+save/probe directives and schematic text directives. Write the line only when the circuit has
+simulation items and at least one usable option. Emit supported options in the order listed in the
+[project format](Project%20File%20Format.md#kicad-11-project-and-local-state-changes).
+A later schematic `.options` assignment takes precedence for the same key. The ordinary
+SPICE circuit export and reusable subcircuit export, including CLI jobs, omit this generated
+project-settings line. Explicit schematic `.options` text still follows the ordinary directive
+rules in either export.
+
 ## Errors and scope
 
 A model-resolution or pin-mapping error makes the export unsuccessful and may prevent an element from being generated and is also relevant to the schematic's simulation-model ERC check. Effective schematic exclusion from simulation skips the symbol before model loading, so it contributes no error, include, model, element or probe. The legacy Sim.Enable field is different: its disabled model is still constructed and diagnosed, and its library includes are still collected. The model and element write passes suppress the resulting model if it is disabled, but the power probe pass does not check its enabled flag. Raw fallback after an internal parse error constructs a new raw model and does not copy the disabled flag to it. An error in a disabled legacy model can therefore still fail the export. Elements with no simulation model do not produce ordinary device lines. The supported simulation-model vocabulary is independent of PCB footprint types and electrical pin classifications.

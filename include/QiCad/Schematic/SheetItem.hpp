@@ -16,9 +16,10 @@
 
 namespace qicad::schematic {
 
-    /// `(pin "TEXT" SHAPE (at X Y ANGLE) (uuid U) (effects ...))` on a sheet.
-    /// `text` holds the text and its effects (see qicad::Text); the item's
-    /// position is its placement.
+    /// `(pin "TEXT" SHAPE (at X Y ANGLE) (uuid U) (effects ...)
+    /// [(custom_property "KEY" "VALUE") ...])` on a sheet.  `text` holds the
+    /// text and its effects (see qicad::Text); the item's position is its
+    /// placement, and the properties belong to this sheet port.
     struct SheetPin : qicad::PositionedItem {
     public:
         /// A pin at `position`.
@@ -30,6 +31,7 @@ namespace qicad::schematic {
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
         LabelShape shape = LabelShape::Input;  ///< One of the first five shapes.
+        CustomProperties customProperties;     ///< Its `custom_property` records.
 
         friend bool operator==(const SheetPin&, const SheetPin&) = default;
 

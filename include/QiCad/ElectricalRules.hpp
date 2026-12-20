@@ -106,6 +106,9 @@ namespace qicad {
             UnconnectedWireEndpoint,    ///< `unconnected_wire_endpoint`: unconnected wire end.
             VariantSymbolInvalid,       ///< `variant_symbol_invalid`: variant's symbol cannot be found.
             VariantSymbolIncompatible,  ///< `variant_symbol_incompatible`: variant's symbol does not fit the symbol it stands for.
+            DuplicateSheetSuffix,       ///< `duplicate_sheet_suffix`: reused sheets with the same reference suffix.
+            ReferenceSuffixMismatch,    ///< `ref_suffix_mismatch`: reference that does not match its reused sheet.
+            LibraryPartNotReleased,     ///< `lib_part_not_released`: workspace part that is not released.
             // Reported apart, with no key of its own: the pin matrix's errors,
             // which `pin_to_pin` does not set the severity of.
             PinToPinError,  ///< `pin_to_pin`: conflicting pin types connected.
@@ -192,6 +195,9 @@ namespace qicad {
             UnconnectedWireEndpoint,    ///< `ERCET_UNCONNECTED_WIRE_ENDPOINT`.
             VariantSymbolInvalid,       ///< `ERCET_VARIANT_SYMBOL_INVALID`.
             VariantSymbolIncompatible,  ///< `ERCET_VARIANT_SYMBOL_INCOMPATIBLE`.
+            DuplicateSheetSuffix,       ///< `ERCET_DUPLICATE_SHEET_SUFFIX`.
+            ReferenceSuffixMismatch,    ///< `ERCET_REF_SUFFIX_MISMATCH`.
+            LibraryPartNotReleased,     ///< `ERCET_LIB_PART_NOT_RELEASED`.
         };
 
         /// `ERCET_PIN_NOT_CONNECTED`, and so on.
@@ -485,9 +491,19 @@ namespace qicad {
             friend bool operator==(const VariantSymbol&, const VariantSymbol&) = default;
         };
 
+        /// ref_suffix_mismatch: a reference recorded without the suffix its sheet gives
+        /// it, or whose number is not that of the first use of its sheet.
+        struct ReferenceMismatch {
+            std::string reference;  ///< The reference as recorded without `suffix`; else as shown.
+            std::string suffix;     ///< The suffix it was recorded without; empty for the other finding.
+            std::string first{};    ///< The reference its symbol has on the first use of its sheet; empty for the other.
+
+            friend bool operator==(const ReferenceMismatch&, const ReferenceMismatch&) = default;
+        };
+
         /// What a violation has beyond items and locations.
         using Detail = std::variant<NoDetail, Names, MissingUnits, UnresolvedReference, Assertion, PinMapEntry, NetChain, LibrarySymbol, FootprintLink,
-                                    FootprintPad, VariantSymbol>;
+                                    FootprintPad, VariantSymbol, ReferenceMismatch>;
 
         /// Something wrong with a schematic.
         struct Violation {
@@ -516,6 +532,8 @@ namespace qicad {
             NeedsFootprintLibraries,  ///< It needs the footprint libraries, which were not given.
             /// simulation_model_issue: this library has no simulation models.
             NeedsSimulator,
+            /// lib_part_not_released: what a workspace says of its parts is not in any file.
+            NeedsWorkspace,
             NotImplemented,  ///< This library does not make it.
         };
 

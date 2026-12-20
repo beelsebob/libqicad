@@ -99,6 +99,7 @@ namespace qicad {
             r.optional("zones", v.zones, anyReal);
             r.optional("images", v.images, anyReal);
             r.optional("shapes", v.shapes, anyReal);
+            r.optional("outside_group", v.outsideGroup, anyReal);
         });
 
         const auto pcbSelectionFilter = objectOf<localState::PcbSelectionFilter>([](ObjectReader& r, localState::PcbSelectionFilter& v) {
@@ -173,6 +174,26 @@ namespace qicad {
             r.remaining(v.preferences, anyString);
         });
 
+        const auto workspaceBinding = objectOf<localState::WorkspaceBinding>([](ObjectReader& r, localState::WorkspaceBinding& v) {
+            r.optional("backend", v.backend, anyString);
+            r.optional("workspace_id", v.workspaceId, anyString);
+            r.optional("binding", v.binding, anyString);
+        });
+
+        const auto workspaceBase = objectOf<localState::WorkspaceBase>([](ObjectReader& r, localState::WorkspaceBase& v) {
+            r.optional("revision_id", v.revisionId, anyString);
+            r.optional("revision_label", v.revisionLabel, anyString);
+        });
+
+        const auto workspaceState = objectOf<localState::WorkspaceState>([](ObjectReader& r, localState::WorkspaceState& v) {
+            r.optional("disabled_here", v.disabledHere, boolean);
+            r.optional("items", v.items, mapOf(anyString));
+            r.optional("accounts", v.accounts, mapOf(anyString));
+            r.optional("login_endpoint", v.loginEndpoint, anyString);
+            r.optional("items_binding", v.itemsBinding, workspaceBinding);
+            r.optional("bases", v.bases, mapOf(workspaceBase));
+        });
+
         const auto localStateDocument = objectOf<localState::Content>([](ObjectReader& r, localState::Content& v) {
             r.optional("meta", v.metadata, MetadataParser{});
             r.optional("board", v.board, boardState);
@@ -181,6 +202,7 @@ namespace qicad {
             r.optional("open_jobsets", v.openJobsets, stringList);
             r.optional("net_inspector_panel", v.netInspectorPanel, AnyObjectParser{});
             r.optional("git", v.gitSettings, gitSettings);
+            r.optional("workspace", v.workspace, workspaceState);
         });
 
     }  // namespace

@@ -10,7 +10,9 @@
 
 namespace qicad::schematic {
 
-    /// `(image (at X Y) [(scale S)] (uuid U) (data BASE64-CHUNK ...) ...)`.
+    /// `(image (at X Y) [(rotate DEGREES)] [(scale S)] [(opacity N)] (uuid U)
+    /// (data BASE64-CHUNK ...) ...)`.  It is centred on its position, whose
+    /// angle is `rotate`, anticlockwise.
     /// For files before 20260623 the scale is converted on read to keep the
     /// displayed size, from the horizontal resolution libpng or libjpeg reports;
     /// an image neither can read keeps its stored scale.
@@ -22,6 +24,7 @@ namespace qicad::schematic {
         {}
 
         std::optional<double> scale;        ///< How much it is scaled.
+        std::optional<double> opacity;      ///< From 0, transparent, to 1, which is what absent means.
         StringList data;                    ///< Base64 chunks; concatenate before decoding.
         CustomProperties customProperties;  ///< Its `custom_property` records.
 

@@ -167,3 +167,22 @@ TEST_CASE("local state: visible_layers hexadecimal layer sets") {
         CHECK(r.error().code == qicad::ErrorCode::InvalidValue);
     }
 }
+
+TEST_CASE("local state: the workspace, and opacity outside a group") {
+    const std::string text = R"({"meta": {"version": 7}, "board": {"opacity": {"outside_group": 0.25}},
+        "workspace": {"disabled_here": true, "items": {"a.kicad_sch": "item"}, "accounts": {"mdw": "me"}, "login_endpoint": "e",
+            "items_binding": {"backend": "mdw", "workspace_id": "w", "binding": "b"},
+            "bases": {"a.kicad_sch": {"revision_id": "r", "revision_label": "v2"}}, "later": 1}})";
+    const auto read = qicad::LocalState::parse(text);
+    REQUIRE_OK(read);
+    CHECK_EQ(*read->board()->opacity->outsideGroup, 0.25);
+    REQUIRE(read->workspace());
+    CHECK(read->workspace()->disabledHere == std::optional(true));
+    CHECK_EQ(read->workspace()->items->at("a.kicad_sch"), std::string("item"));
+    CHECK_EQ(*read->workspace()->bases->at("a.kicad_sch").revisionLabel, std::string("v2"));
+    CHECK_EQ(*read->workspace()->itemsBinding->workspaceId, std::string("w"));
+    const auto out = read->toJson();
+    REQUIRE_OK(out);
+    CHECK(out->at("workspace") == qicad::Json::parse(text).at("workspace"));
+    CHECK(out->at("board") == qicad::Json::parse(text).at("board"));
+}

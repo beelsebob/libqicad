@@ -97,9 +97,9 @@ namespace qicad::detail {
         return std::max(boardVersion, footprintVersion.value_or(0)) < board::versions::imageRotation;
     }
 
-    bool changePixels(board::ImageItem& image, PixelChange change) {
+    bool changePixels(StringList& data, std::optional<double>& scale, PixelChange change) {
         std::string text;
-        for (const auto& chunk : image.data) {
+        for (const auto& chunk : data) {
             text += chunk;
         }
         const auto bytes = decodeBase64(text);
@@ -115,14 +115,18 @@ namespace qicad::detail {
         if (resolution && resolution->horizontal && resolution->unit == ResolutionUnit::PixelsPerCentimetre) {
             setResolution(*png, static_cast<std::uint32_t>(std::lround(*resolution->horizontal * 100.0)));
         } else if (const long ppi = imagePpi(resolution).corrected, unstated = ImagePpi{}.corrected; ppi != unstated) {
-            image.scale = image.scale.value_or(1.0) * static_cast<double>(unstated) / static_cast<double>(ppi);
+            scale = scale.value_or(1.0) * static_cast<double>(unstated) / static_cast<double>(ppi);
         }
         const std::string encoded = encodeBase64(*png);
-        image.data.clear();
+        data.clear();
         for (std::size_t at = 0; at < encoded.size(); at += chunkLength) {
-            image.data.push_back(encoded.substr(at, chunkLength));
+            data.push_back(encoded.substr(at, chunkLength));
         }
         return true;
+    }
+
+    bool changePixels(board::ImageItem& image, PixelChange change) {
+        return changePixels(image.data, image.scale, change);
     }
 
 }  // namespace qicad::detail

@@ -102,6 +102,10 @@ namespace qicad::schematic {
         /// The base references (`U?`, `U4`), without the suffix.
         std::string before;
         std::string after;  ///< The base reference after the change, without the suffix.
+        /// They as the schematic shows them, with the unit: `U4B`, or on a sheet whose
+        /// reference suffix is `_A`, `U4B_A`.
+        std::string shownBefore;
+        std::string shownAfter;  ///< The reference shown after the change, with the unit.
 
         friend bool operator==(const ReferenceChange&, const ReferenceChange&) = default;
     };

@@ -13,7 +13,7 @@ The root expression is:
 
 `(kicad_symbol_lib (version INTEGER) (generator STRING) (generator_version STRING) SYMBOL...)`
 
-The current writer version is `20261015`. `generator` and `generator_version` identify the producer; they do not alter semantics. A reader must reject a declared version newer than the highest version it implements, or retain the file as opaque source without claiming to understand it. The initial modern format version is `20200126`.
+The reviewed KiCad 11 writer uses `20261130`. `generator` and `generator_version` identify the producer; they do not alter semantics. A reader must reject a declared version newer than the highest version it implements, or retain the file as opaque source without claiming to understand it. The initial modern format version is `20200126`.
 
 All coordinates, text sizes, pin lengths, line widths, radii, margins, and offsets are decimal millimetres. The library coordinate system has X increasing rightward and Y increasing upward. Geometry is therefore not in the same Y orientation as a schematic sheet. Angles are decimal degrees unless a layout explicitly says tenths of a degree. Positive geometric angles are counter-clockwise in this Y-up coordinate system. A tenth-of-a-degree text angle has the same direction; only its numeric unit differs. This matches the counter-clockwise visual orientation of the resulting library-symbol text and pins on a schematic.
 
@@ -188,7 +188,7 @@ The only children of a nested body are `unit_name` and drawing primitives or pin
 
 Pins have two positional tokens—electrical type and graphical style—followed by members:
 
-`(pin ELECTRICAL-TYPE GRAPHICAL-STYLE (at X Y ANGLE) (length LENGTH) [(hide yes|no)] (name TEXT [(effects ...)]) (number TEXT [(effects ...)]) [(alternate NAME ELECTRICAL-TYPE GRAPHICAL-STYLE)] [(custom_property NAME VALUE)]...)`
+`(pin ELECTRICAL-TYPE GRAPHICAL-STYLE (at X Y ANGLE) (length LENGTH) [(hide yes|no)] (name TEXT [(effects ...)]) (number TEXT [(effects ...)]) [(number_display MODE)] [(stack_icon_on_name yes|no)] [(alternate NAME ELECTRICAL-TYPE GRAPHICAL-STYLE)] [(custom_property NAME VALUE)]...)`
 
 `at`, `length`, `name`, and `number` are required in current-writer output. A tolerant reader accepts an older or incomplete pin lacking one or more of them, using its retained source or a display default; a strict current writer must refuse to invent a missing member. Pin angles are exactly `0`, `90`, `180`, or `270`. They specify the direction from the pin’s connection end toward its body. A pin with `hide yes` remains electrically present but is not drawn.
 
@@ -196,7 +196,7 @@ Electrical types are `input`, `output`, `bidirectional`, `tri_state`, `passive`,
 
 Graphical styles are `line`, `inverted`, `clock`, `inverted_clock`, `input_low`, `clock_low`, `output_low`, `edge_clock_high`, and `non_logic`.
 
-Pin name and number are strings. Their optional effects control their displayed text size and style. An `alternate` gives an alternate pin function, positional alternate name, electrical type, and graphical style. Library pins do not have persistent UUIDs; any UUID child is unknown material, not a link target.
+The two [stack display members](#kicad-11-changes) were introduced at `20261123`. Pin name and number are strings. Their optional effects control their displayed text size and style. An `alternate` gives an alternate pin function, positional alternate name, electrical type, and graphical style. Library pins do not have persistent UUIDs; any UUID child is unknown material, not a link target.
 
 For a declared version before `20210606`, legacy overbar conversion applies to library graphic text, pin names, pin numbers, and the Value field only; it does not apply to text boxes, alternate-pin names, or other field values. The conversion is a left-to-right state machine: a lone `~` opens or closes an overbar; `~~` produces one literal `~`; a space, `}`, or `)` closes an open overbar before that character; and an unclosed overbar is closed at end of string. If the input is exactly `~`, or contains the newer `~{` sequence, leave the entire string unchanged. The writer representation is `~{text}`. Before `20250318`, a field value, pin name, or pin number consisting exactly of `~` represents empty text. A modern writer writes an actual empty string instead.
 
@@ -220,7 +220,7 @@ Each shape, graphic text, or text box can begin with positional bare `private` b
 | text | `(text [private] TEXT (at X Y TENTHS-DEGREE) (effects ...) ...)` |
 | text box | `(text_box [private] TEXT (at X Y ANGLE) (size WIDTH HEIGHT) (margins LEFT TOP RIGHT BOTTOM) (stroke ...) (fill ...) (effects ...) ...)` |
 | ellipse | `(ellipse [private] (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (stroke ...) [(fill ...)] ...)` |
-| elliptical arc | `(ellipse_arc [private] (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (start_angle A) (end_angle A) (stroke ...) [(fill ...)] ...)` |
+| elliptical arc | `(ellipse_arc [private] (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (start_angle A) (end_angle A) (stroke ...) [(start_shape ...)] [(end_shape ...)] [(fill ...)] ...)` |
 
 A Bezier has exactly four points: start, first control, second control, end. A filled polyline is closed by meaning; a writer should either repeat the first point as the last point or write a closed outline consistently. Rectangle radius is a length. `stroke` is required in current writer output. For library shapes, an entirely absent `stroke` retains the stored default width of zero and type `default`. A present `stroke` with no `width` instead starts at six mil (0.1524 mm) and type `default`; explicit `(width 0)` retains zero. These are the values used for library parity, regardless of the width substituted when drawing a zero-width stroke. The rule applies equally to standalone and cached library definitions. A current writer emits an explicit stroke.
 
@@ -279,7 +279,43 @@ The historical presence forms `(show_name)`, `(do_not_autoplace)`, `(bold)`, and
 | `20260826` | Bold/thickness semantics. |
 | `20260830` | Custom user properties. |
 | `20261015` | Custom user properties on shapes. |
+| `20261106` | Pin metadata persistence update shared with schematic files. |
+| `20261123` | Per-pin stacked number display. |
+| `20261130` | Line endings on elliptical arcs. |
 
-A current writer emits version `20261015`, quoted user strings, explicit Boolean values, modern arc/text-box spellings, and nested unit bodies. It must not claim an older target version while emitting constructs introduced later. For a requested older target, preserve the requested version only when every construct has an exact representation at that target; otherwise refuse the conversion or require an explicitly loss-aware downgrade policy.
+A current writer emits version `20261130`, quoted user strings, explicit Boolean values, modern arc/text-box spellings, and nested unit bodies. It must not claim an older target version while emitting constructs introduced later. For a requested older target, preserve the requested version only when every construct has an exact representation at that target; otherwise refuse the conversion or require an explicitly loss-aware downgrade policy.
 
 When saving an old library normally, upgrading to the current format is the safe default. Never silently lower a declared format version. If a lossless writer cannot type an unknown or future list, it must retain that list verbatim and must not claim to have canonicalized the library.
+
+## KiCad 11 changes
+
+Apply these forms both to standalone symbol libraries, including files in a `.kicad_symdir`, and to matching cached definitions inside a schematic. The latter use the schematic header version. The [review checklist](KiCad%2011%20Format%20Changes.md) also lists same-version fixes.
+
+At `20261106` the symbol-library header advances with the pin metadata persistence change. The library pin’s repeatable `(custom_property "KEY" "VALUE")` keeps its existing name/value grammar. The newly persisted instance-pin and sheet-pin placements are described in the [schematic format](Schematic%20File%20Format.md#kicad-11-changes).
+
+At `20261123`, a library pin can include these siblings of `number`.
+
+    (number_display all|first|first_and_icon|first_and_count|icon_only)
+    (stack_icon_on_name yes|no)
+
+`all` and `no` are the defaults and are normally omitted. For a stack of at least two pins, the first three non-default number modes draw the first display number alone, with a stack icon, or with the multiplicity respectively. `icon_only` draws the icon at the number position. The name-side flag independently requests an icon beside the pin name. The first display number is the natural minimum of the expanded stack. Electrical expansion, pin mapping and authored number spelling remain independent. Effective non-default notation with no equivalent in the old renderer is an appearance loss on downgrade.
+
+At `20261130`, `ellipse_arc` accepts the existing line-ending `start_shape` and `end_shape` forms after its stroke in normal output. Omit the forms for no ending, and preserve positions, colours and stroke/fill under the same rules as other line endings. Full `ellipse` has no endpoints. The same-version polygon writer also restores the duplicated final point on closed ordinary polylines, with the reader keeping one copy of that point and a closed flag internally.
+
+### Stacked-pin count and icon
+
+For `first_and_count`, draw the first displayed pin number, the stack icon, then the count as plain decimal digits. For three pins the layout is the first number, the icon and `3`, without an `x` character. The count uses three fifths of the configured number text size and its centre is one fifth of that size below the normal number-text centre. Measure the first number using the configured font, then leave one quarter of the icon size before the icon. Leave one eighth of the icon size from the icon to the count. `first_and_icon` omits the count and its gap. With `icon_only`, centre the icon on the number line before applying any outward shift needed to fit the line relative to the pin.
+
+Use the number text size for the icon's size basis. If it is zero, use the name text size, then 50 mil if that also vanishes. Cap the size basis at 1.5 mm. The icon consists of three parallel filled bars, each four fifths of that basis long and one eighth thick, with centres three tenths of the basis apart. Length runs in the text direction. Rotate with vertical text. The thickness is at least one schematic coordinate unit, and positions and sizes are quantised to the schematic grid of internal coordinates.
+
+A name-side icon uses the name's text size capped at 1.5 mm. Its centre is three quarters of that size beyond the appropriate edge of the name's text rectangle, leaving a nominal gap of 0.35 times the size. It goes farther into the body for inside names and outward for outside names. On the canvas, a visible alternate-function icon takes the first slot and moves the stack icon one more icon size outward. The plot has no such alternate-function icon. Only a valid stack of at least two pins receives these icons.
+
+### Line-ending placement and automatic size
+
+A terminal shape is anchored at the original endpoint. For a segment or an open polyline it faces outward along the adjacent segment. For circular and elliptical arcs it faces along the outward tangent at the original endpoint, even when the stroked arc stops short under the ending. An elliptical arc uses the tangent of the rotated ellipse. For a cubic Bézier with a shortened body, point from the shortened curve's visible endpoint towards the original endpoint. If that direction is unavailable, use the endpoint direction away from the adjacent control point, falling back to the first or last segment of the drawn curve for a coincident control point. For an open arrow on a Bézier, use the chord from a point one effective arrow length in along the curve back to the original endpoint, limited to the available curve length.
+
+Positive stored length and width each supply the corresponding dimension. If just one is positive, use it for both dimensions. When neither is positive, length and width are each five times the effective width of the parent stroke. For a 6 mil stroke this is 30 mil (0.762 mm) in both dimensions. The parent's effective width includes the relevant schematic or symbol line default and applicable minimum pen width. These rules apply to schematic graphics and library artwork. The ending's own stroke controls its outline and also changes where the parent stroke stops.
+
+For a closed arrow, shorten the parent stroke by the full effective ending length. For a circle or square, use half that length along the line. Subtract half the ending's own positive stroke width from this distance, clamping the result to zero. An omitted or zero ending stroke has no such reduction. An open arrow leaves the parent stroke unshortened. The ending stays anchored at the original endpoint in every case. For example, a 1 mm ending with a 0.2 mm outline shortens the parent stroke by 0.9 mm for a closed arrow or 0.4 mm for a circle or square.
+
+Measure the distance along a segment, circular arc or open Bézier. If the two ends consume the whole body, draw only the endings. For an open polyline or the drawn approximation to an elliptical arc, each end moves only along its adjacent segment, at most to the next point.

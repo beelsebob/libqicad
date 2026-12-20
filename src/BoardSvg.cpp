@@ -267,9 +267,10 @@ namespace qicad {
                                 uri = std::string(image.format == detail::ImageFormat::Jpeg ? "data:image/jpeg;base64," : "data:image/png;base64,") +
                                       detail::encodeBase64(image.encoded);
                             }
-                            file += "<image width=\"1\" height=\"1\" preserveAspectRatio=\"none\" href=\"" + uri + "\" xlink:href=\"" + uri +
-                                    "\" transform=\"matrix(" + drawingNumber(m[0, 0]) + ' ' + drawingNumber(m[0, 1]) + ' ' + drawingNumber(m[1, 0]) + ' ' +
-                                    drawingNumber(m[1, 1]) + ' ' + drawingNumber(m[2, 0]) + ' ' + drawingNumber(m[2, 1]) + ")\"/>\n";
+                            file += "<image width=\"1\" height=\"1\" preserveAspectRatio=\"none\" href=\"" + uri + "\" xlink:href=\"" + uri + "\"" +
+                                    (op.opacity ? " opacity=\"" + drawingNumber(*op.opacity) + "\"" : "") + " transform=\"matrix(" + drawingNumber(m[0, 0]) +
+                                    ' ' + drawingNumber(m[0, 1]) + ' ' + drawingNumber(m[1, 0]) + ' ' + drawingNumber(m[1, 1]) + ' ' + drawingNumber(m[2, 0]) +
+                                    ' ' + drawingNumber(m[2, 1]) + ")\"/>\n";
                         } else if constexpr (std::is_same_v<O, DrawnPage::Text>) {
                             // Transparent, at a size of 1 stretched over the
                             // unit square, its baseline 0.8 down.

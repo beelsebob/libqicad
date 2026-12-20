@@ -73,7 +73,7 @@ namespace {
         for (const Part& part : parts) {
             items += text(part);
         }
-        return "(kicad_sch (version 20261015) (generator \"test\") (uuid \"" + uuid + "\") (paper \"A4\") (lib_symbols)" + items + more +
+        return "(kicad_sch (version 20261130) (generator \"test\") (uuid \"" + uuid + "\") (paper \"A4\") (lib_symbols)" + items + more +
                " (sheet_instances (path \"/\" (page \"1\"))))";
     }
 
@@ -1769,9 +1769,8 @@ namespace {
     }
 
     qicad::Schematic withDefinitions(const std::string& items) {
-        auto result = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator \"test\") (uuid \"" + rootUuid +
-                                              "\") (paper \"A4\") (lib_symbols " + definitions() + ")" + items +
-                                              " (sheet_instances (path \"/\" (page \"1\"))))");
+        auto result = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator \"test\") (uuid \"" + rootUuid + "\") (paper \"A4\") (lib_symbols " +
+                                              definitions() + ")" + items + " (sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE_OK(result);
         return std::move(*result);
     }
@@ -1992,10 +1991,10 @@ TEST_CASE("modifyItems caches the definitions symbols are given") {
     fs::create_directories(directory);
     {
         std::ofstream out(directory / "Device.kicad_sym", std::ios::binary);
-        out << "(kicad_symbol_lib (version 20261015) (generator \"test\") (symbol \"R\" (exclude_from_sim no) (in_bom yes) (on_board yes) "
+        out << "(kicad_symbol_lib (version 20261130) (generator \"test\") (symbol \"R\" (exclude_from_sim no) (in_bom yes) (on_board yes) "
                "(in_pos_files yes) "
-            << libraryField("Reference", "R", "0 2.54 0") << libraryField("Value", "R", "0 -2.54 0") << " (symbol \"R_1_1\" "
-            << libraryPin("1", "0 3.81 270") << libraryPin("2", "0 -3.81 90") << ")))";
+            << libraryField("Reference", "R", "0 2.54 0") << libraryField("Value", "R", "0 -2.54 0") << " (symbol \"R_1_1\" " << libraryPin("1", "0 3.81 270")
+            << libraryPin("2", "0 -3.81 90") << ")))";
     }
     {
         std::ofstream out(directory / "sym-lib-table", std::ios::binary);

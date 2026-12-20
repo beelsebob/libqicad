@@ -132,8 +132,8 @@ namespace qicad {
                     return "Silkscreen too near the board edge";
                 case Check::TextHeight:
                     return "Text height out of range";
-                case Check::TextThickness:
-                    return "Text thickness out of range";
+                case Check::LineWidth:
+                    return "Line width out of range";
                 case Check::SolderMaskBridge:
                     return "Solder mask aperture bridges items with different nets";
                 case Check::LengthOutOfRange:
@@ -262,10 +262,20 @@ namespace qicad {
         /// listing them in the order it finds them.
         std::pair<std::size_t, std::string_view> groupOf(Check check) noexcept {
             static constexpr std::array<Check, 14> shown = {
-                Check::AnnularWidth,   Check::ItemsNotAllowed, Check::Clearance,        Check::ShortingItems,
-                Check::HoleClearance,  Check::CourtyardsOverlap, Check::TrackWidth,     Check::ViaDiameter,
-                Check::SolderMaskBridge, Check::DifferentialPairGapOutOfRange, Check::ViaDangling, Check::TextThickness,
-                Check::SilkscreenOverCopper, Check::UnconnectedItems};
+                Check::AnnularWidth,
+                Check::ItemsNotAllowed,
+                Check::Clearance,
+                Check::ShortingItems,
+                Check::HoleClearance,
+                Check::CourtyardsOverlap,
+                Check::TrackWidth,
+                Check::ViaDiameter,
+                Check::SolderMaskBridge,
+                Check::DifferentialPairGapOutOfRange,
+                Check::ViaDangling,
+                Check::LineWidth,
+                Check::SilkscreenOverCopper,
+                Check::UnconnectedItems};
             const Check grouped = check == Check::TrackDangling ? Check::ViaDangling : check;
             const auto at = static_cast<std::size_t>(std::ranges::find(shown, grouped) - shown.begin());
             return {at, at < shown.size() ? std::string_view{} : drc::to_string(check)};
@@ -336,8 +346,8 @@ namespace qicad {
         /// What a bound of `check` is called, a maximum or else a minimum.  *Beyond those of
         /// clearance, hole_clearance, annular_width, track_width, via_diameter, hole_to_hole and
         /// diff_pair_gap_out_of_range, which the report this form is taken from shows.
-        std::string_view boundName(Check check, bool maximum) noexcept {
-            switch (check) {
+        std::string_view boundName(const drc::Violation& violation, bool maximum) noexcept {
+            switch (violation.check) {
                 case Check::Clearance:
                 case Check::SilkscreenOverlap:
                 case Check::SilkscreenOverCopper:
@@ -371,8 +381,11 @@ namespace qicad {
                     return maximum ? "max angle" : "min angle";
                 case Check::TextHeight:
                     return maximum ? "max height" : "min height";
-                case Check::TextThickness:
-                    return maximum ? "max thickness" : "min thickness";
+                case Check::LineWidth:
+                    if (std::holds_alternative<drc::TextStrokes>(violation.detail)) {
+                        return maximum ? "max thickness" : "min thickness";
+                    }
+                    return maximum ? "max width" : "min width";
                 case Check::ConnectionWidth:
                     return "min connection width";
                 case Check::StarvedThermal:
@@ -489,8 +502,8 @@ namespace qicad {
                         case Check::SilkscreenOverCopper:
                             // The mask's zero floor, where no rule selects a clearance, is no setting.
                             return std::nullopt;
-                        case Check::TextThickness:
-                            return "board setup constraints silk text thickness";
+                        case Check::LineWidth:
+                            return "board setup constraints silk line width";
                         case Check::TextHeight:
                             return "board setup constraints silk text height";
                         default:
@@ -516,7 +529,7 @@ namespace qicad {
         std::optional<std::string> detailOf(const drc::Violation& violation, const Board& board) {
             if (violation.measurement) {
                 const drc::Measurement& measurement = *violation.measurement;
-                return std::format("{} {} {}; actual {}", sourceInTitle(measurement.source, violation.check), boundName(violation.check, measurement.maximum),
+                return std::format("{} {} {}; actual {}", sourceInTitle(measurement.source, violation.check), boundName(violation, measurement.maximum),
                                    valueShown(measurement.required, measurement.unit), valueShown(measurement.measured, measurement.unit));
             }
             if (violation.check == Check::CopperSliver) {
@@ -524,7 +537,7 @@ namespace qicad {
                 return layer ? std::optional(drc::layerName(*layer, board)) : std::nullopt;
             }
             // Only a face of outlines is too thin with nothing measured.
-            if (violation.check == Check::TextThickness) {
+            if (violation.check == Check::LineWidth) {
                 return "TrueType font characters with insufficient stroke weight";
             }
             return std::visit(

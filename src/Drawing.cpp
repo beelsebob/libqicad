@@ -60,7 +60,7 @@ namespace qicad::detail {
         const DrawnImage& image = images.images()[index];
         const double perPixel = 25.4 / static_cast<double>(image.pixelsPerInch) * scale;
         const Vector2d size(image.pixels.width * perPixel, image.pixels.height * perPixel);
-        return {index, geo::translationMatrix(center - size / 2.0) * geo::scaleMatrix(size)};
+        return {index, geo::translationMatrix(center - size / 2.0) * geo::scaleMatrix(size), std::nullopt};
     }
 
 }  // namespace qicad::detail

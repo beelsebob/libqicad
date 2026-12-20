@@ -127,6 +127,60 @@ namespace qicad::board {
         friend bool operator==(const ZoneDefaults&, const ZoneDefaults&) = default;
     };
 
+    /// The `(tolerance ...)` list of a drill symbol profile, from
+    /// board::versions::drillTolerances: how far a drill may run over and under
+    /// its nominal diameter, in mm.  Entries are in file order, and the last one
+    /// for a class or for an exact diameter and class is the one that resolves.
+    /// Backdrills take no tolerance from it.  The written format has no place
+    /// for it, and refuses one.
+    struct DrillTolerances {
+        /// How far a hole may run over (`plus`) and under (`minus`) nominal, both
+        /// magnitudes, in mm; an explicit zero is a meaningful zero.
+        struct Deviation {
+            double plus = 0.0;
+            double minus = 0.0;
+
+            friend bool operator==(const Deviation&, const Deviation&) = default;
+        };
+
+        /// One entry: the default of a class, or the exact override of a diameter
+        /// within it (`diameter` absent for the former), which replaces the class
+        /// default and any earlier entry for the same key.
+        struct Entry {
+            bool plated = true;  ///< Whether the entry is for plated drills.
+            std::optional<double> diameter;
+            Deviation deviation;
+
+            friend bool operator==(const Entry&, const Entry&) = default;
+        };
+
+        std::vector<Entry> entries;  ///< In file order, defaults and overrides alike.
+        Extra extra;                 ///< What else it holds: comments, and members this library does not type.
+
+        /// The deviation a drill of this class and nominal diameter takes: the
+        /// last entry for its diameter and class, else the last entry for its
+        /// class, else none, its tolerance being unspecified.
+        [[nodiscard]] const Deviation* resolve(bool plated, double diameter) const {
+            const Deviation* classDefault = nullptr;
+            const Deviation* override = nullptr;
+            for (const auto& entry : entries) {
+                if (entry.plated != plated) {
+                    continue;
+                }
+                if (entry.diameter) {
+                    if (*entry.diameter == diameter) {
+                        override = &entry.deviation;
+                    }
+                } else {
+                    classDefault = &entry.deviation;
+                }
+            }
+            return override ? override : classDefault;
+        }
+
+        friend bool operator==(const DrillTolerances&, const DrillTolerances&) = default;
+    };
+
     /// `setup`: board fabrication preferences.  The plot settings
     /// (`pcbplotparams`, output-dialog state) and any member not listed here are
     /// kept in `extra`.
@@ -146,6 +200,9 @@ namespace qicad::board {
         std::optional<ZoneDefaults> zoneDefaults;                ///< What a zone takes when it has none of its own.
         std::optional<Point2d> auxiliaryAxisOrigin;              ///< The origin of drill and placement files.
         std::optional<Point2d> gridOrigin;                       ///< The origin of the grid.
+        /// The tolerance list of the `drill_symbol_profile` record, taken out of
+        /// it when it is well formed; the record itself is kept in `extra`.
+        std::optional<DrillTolerances> drillTolerances;
         Extra extra;                                             ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const Setup&, const Setup&) = default;

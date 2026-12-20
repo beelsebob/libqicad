@@ -13,11 +13,20 @@
 
 namespace qicad::databaseLibrary {
 
-    /// `source`: the database connection.  When `connection_string` is nonempty
-    /// it is used; otherwise the DSN data (`dsn`, `username`, `password`) is.
-    /// Both may be stored; neither is ever derived from the other.
+    /// How a source reaches its database.
+    enum class SourceType {
+        Odbc,    ///< `odbc`: an ODBC data source, or a connection string.
+        Sqlite,  ///< `sqlite`: the SQLite file at `path`.
+        Access,  ///< `access`: the Access file at `path`, where the system has a provider for it (Windows).
+    };
+
+    /// `source`: the database connection.  An ODBC one uses `connection_string`
+    /// when that is nonempty, otherwise the DSN data (`dsn`, `username`,
+    /// `password`); both may be stored, and neither is ever derived from the
+    /// other.  The others use the file at `path`, and no login.
     struct Source {
-        std::optional<std::string> type;      ///< Default "odbc", the only defined mechanism; any string is kept.
+        std::optional<std::string> type;      ///< Default "odbc"; any string is kept, but see knownType().
+        std::optional<std::string> path;      ///< The database file of a `sqlite` or `access` source, which may name `${CWD}`; default "".
         std::optional<std::string> dsn;       ///< ODBC data-source name; default "".
         std::optional<std::string> username;  ///< Default "".
         /// Sensitive.  Kept as read and written back unless
@@ -32,17 +41,32 @@ namespace qicad::databaseLibrary {
         /// Its `type`, or `odbc` when it gives none.
         [[nodiscard]] std::string typeOrDefault() const { return type.value_or("odbc"); }
 
+        /// The mechanism its type names; none for a type this library does not
+        /// know, whose source is kept but is not to be connected to.
+        [[nodiscard]] std::optional<SourceType> knownType() const noexcept;
+
+        /// Whether it is a file, reached by `path` rather than a login.
+        [[nodiscard]] bool isFile() const noexcept {
+            const auto known = knownType();
+            return known == SourceType::Sqlite || known == SourceType::Access;
+        }
+
         /// Its `timeout_seconds`, or 2 when it gives none.
         [[nodiscard]] std::int64_t timeoutOrDefault() const noexcept { return timeoutSeconds.value_or(2); }
 
-        /// Whether the connection string (rather than the DSN data) is used.
-        [[nodiscard]] bool usesConnectionString() const noexcept { return connectionString && !connectionString->empty(); }
+        /// Whether the connection string (rather than the DSN data or a file) is used.
+        [[nodiscard]] bool usesConnectionString() const noexcept { return knownType() == SourceType::Odbc && connectionString && !connectionString->empty(); }
 
         /// The connection string with every exact `${CWD}` replaced by the
         /// lexically normalized directory containing the descriptor, with no
         /// trailing separator.  `descriptorPath` must be absolute (the caller
         /// resolves a relative one); otherwise ErrorCode::InvalidArgument.
         [[nodiscard]] Result<std::string> resolvedConnectionString(const std::filesystem::path& descriptorPath) const;
+
+        /// The database file: `path` with `${CWD}` replaced as
+        /// resolvedConnectionString() does.  ErrorCode::InvalidArgument for a
+        /// source that is not a file or gives no path, or a relative `descriptorPath`.
+        [[nodiscard]] Result<std::filesystem::path> resolvedPath(const std::filesystem::path& descriptorPath) const;
 
         friend bool operator==(const Source&, const Source&) = default;
     };

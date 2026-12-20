@@ -337,6 +337,48 @@ TEST_CASE("board: setup and stackup") {
     expectError(board("(setup (tenting sideways))"), qicad::ErrorCode::InvalidValue, "sideways");
 }
 
+TEST_CASE("board: drill tolerances and drill chart columns") {
+    const auto b =
+        qicad::Board::parse(board("(setup (drill_symbol_profile (name \"default\") (group_by diameter)\n"
+                                  "  (tolerance (plated 0.08 0.04) (non_plated 0.05 0.05) (drill plated 0.8 -0.03 -0.03))))\n"
+                                  "(drill_chart (uuid \"c1\") (layer \"Dwgs.User\") (column (id diameter) (justify right) (width 2))\n"
+                                  "  (column (id tolerance) (hide yes)) (column_count 1) (cells (table_cell \"D\" (start 0 0) (end 5 2))))"));
+    REQUIRE_OK(b);
+    REQUIRE(b->setup() && b->setup()->drillTolerances);
+    const auto& tolerances = *b->setup()->drillTolerances;
+    CHECK_EQ(tolerances.entries.size(), 3U);
+    // The input signs are ignored, and the last entry for a key is the one that resolves.
+    const auto* overridden = tolerances.resolve(true, 0.8);
+    REQUIRE(overridden);
+    CHECK_EQ(overridden->plus, 0.03);
+    CHECK_EQ(overridden->minus, 0.03);
+    const auto* byClass = tolerances.resolve(true, 1.0);
+    REQUIRE(byClass);
+    CHECK_EQ(byClass->plus, 0.08);
+    CHECK_EQ(byClass->minus, 0.04);
+    const auto* unplated = tolerances.resolve(false, 1.0);
+    REQUIRE(unplated);
+    CHECK_EQ(unplated->plus, 0.05);
+    // A class the profile says nothing about is unspecified.
+    const auto only = qicad::Board::parse(board("(setup (drill_symbol_profile (tolerance (plated 0 0))))"));
+    REQUIRE_OK(only);
+    REQUIRE(only->setup()->drillTolerances);
+    CHECK(!only->setup()->drillTolerances->resolve(false, 1.0));
+    CHECK(only->setup()->drillTolerances->resolve(true, 1.0));
+    // The chart's columns are typed, in display order.
+    const auto chart = all_of<qicad::board::DrillChartItem>(b->items()).at(0);
+    CHECK_EQ(chart.columns.size(), 2U);
+    CHECK_EQ(chart.columns[0].id, std::string("diameter"));
+    CHECK(chart.columns[0].justification == qicad::HorizontalJustification::Right);
+    CHECK_EQ(chart.columns[0].width, 2.0);
+    CHECK(!chart.columns[0].hidden);
+    CHECK_EQ(chart.columns[1].id, std::string("tolerance"));
+    CHECK(chart.columns[1].hidden);
+    // The written format has no place for the tolerance list, so writing it is
+    // refused, as the later-form refusals refuse the kept one.
+    CHECK(!b->serialize());
+}
+
 TEST_CASE("board: custom pad primitives and padstacks") {
     const std::string body =
         "(footprint \"L:F\" (layer \"F.Cu\")\n"
@@ -2076,4 +2118,42 @@ TEST_CASE("a footprint variant's exclude_from_sim may be a bare flag") {
     REQUIRE_OK(board);
     const auto& items = qicad::get<qicad::board::FootprintInstanceItemPtr>(board->items().front())->footprint.items;
     CHECK(qicad::get<qicad::board::FootprintVariant>(items.front()).excludeFromSimulation == std::optional<bool>(true));
+}
+
+TEST_CASE("board: an arc through three points on a line is a segment") {
+    const std::string id = "a0000000-0000-4000-8000-0000000000e1";
+    const auto b = qicad::Board::parse(board(
+        "(arc (start 1 1) (mid 4 1) (end 9 1) (width 0.25) (layer \"F.Cu\") (net \"GND\") (locked yes) (uuid \"" + id +
+        "\"))\n"
+        "(gr_arc (start 0 0) (mid 1 1) (end 2 2) (stroke (width 0.1) (type solid)) (layer \"Dwgs.User\") (uuid \"a0000000-0000-4000-8000-0000000000e2\"))"));
+    REQUIRE_OK(b);
+    const auto segments = all_of<qicad::board::SegmentItem>(b->items());
+    REQUIRE(segments.size() == 1U);
+    CHECK((segments[0].position().position == qicad::Point2d{1, 1}));
+    CHECK((segments[0].end == qicad::Vector2d{8, 0}));
+    CHECK_EQ(*segments[0].width, 0.25);
+    CHECK_EQ(segments[0].layer(), std::string("F.Cu"));
+    CHECK_EQ(segments[0].net->name, std::string("GND"));
+    CHECK(segments[0].locked() == std::optional(true));
+    CHECK(segments[0].uuid() == qicad::Uuid(id));
+    CHECK(all_of<qicad::board::TrackArcItem>(b->items()).empty());
+    const auto shapes = all_of<qicad::board::ShapeItem>(b->items());
+    REQUIRE(shapes.size() == 1U);
+    const auto* line = qicad::getIf<qicad::geo::Line2d>(&shapes[0].shape);
+    REQUIRE(line != nullptr);
+    CHECK((line->start == qicad::Point2d{0, 0} && line->end == qicad::Point2d{2, 2}));
+    CHECK(shapes[0].uuid() == qicad::Uuid("a0000000-0000-4000-8000-0000000000e2"));
+}
+
+TEST_CASE("board: backdrills that drill nothing are not written") {
+    const auto b = qicad::Board::parse(
+        board("(via (at 1 1) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (backdrill (size 0) (layers \"B.Cu\" \"F.Cu\")) (tertiary_drill (size 0.4)))\n"
+              "(via (at 2 1) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (backdrill (size 0.5) (layers \"B.Cu\" \"F.Cu\")))"));
+    REQUIRE_OK(b);
+    const auto text = b->serialize();
+    REQUIRE_OK(text);
+    const auto first = text->find("(backdrill");
+    CHECK(first != std::string::npos);
+    CHECK(text->find("(backdrill", first + 1) == std::string::npos);
+    CHECK(text->find("(tertiary_drill") == std::string::npos);
 }

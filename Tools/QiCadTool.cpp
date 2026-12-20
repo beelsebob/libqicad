@@ -3696,8 +3696,8 @@ namespace {
         // What changed, and what is still wrong.
         const std::string file = input.filename().string();
         for (const auto& change : done->changes) {
-            std::cout << std::format("{}: ({}, {}) on {}: {}{} -> {}{}\n", file, shownCoordinate(change.position.x()), shownCoordinate(change.position.y()),
-                                     change.sheetName, change.before, change.unitSuffix, change.after, change.unitSuffix);
+            std::cout << std::format("{}: ({}, {}) on {}: {} -> {}\n", file, shownCoordinate(change.position.x()), shownCoordinate(change.position.y()),
+                                     change.sheetName, change.shownBefore, change.shownAfter);
         }
         const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, *environment.stylesheet);
         std::size_t errors = 0;

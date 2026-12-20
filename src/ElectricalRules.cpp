@@ -102,6 +102,9 @@ namespace qicad {
             {Check::VariantSymbolInvalid, "variant_symbol_invalid", E, MarkerType::VariantSymbolInvalid, "Variant's symbol cannot be found"},
             {Check::VariantSymbolIncompatible, "variant_symbol_incompatible", W, MarkerType::VariantSymbolIncompatible,
              "Variant's symbol does not fit the symbol it stands for"},
+            {Check::DuplicateSheetSuffix, "duplicate_sheet_suffix", E, MarkerType::DuplicateSheetSuffix, "Reused sheets have the same reference suffix"},
+            {Check::ReferenceSuffixMismatch, "ref_suffix_mismatch", W, MarkerType::ReferenceSuffixMismatch, "Reference does not match its reused sheet"},
+            {Check::LibraryPartNotReleased, "lib_part_not_released", W, MarkerType::LibraryPartNotReleased, "Team library part is not released"},
             {Check::PinToPinError, "pin_to_pin", E, MarkerType::PinToPinError, "Conflicting pin types connected"},
         });
 
@@ -178,9 +181,13 @@ namespace qicad {
             "ERCET_UNCONNECTED_WIRE_ENDPOINT",
             "ERCET_VARIANT_SYMBOL_INVALID",
             "ERCET_VARIANT_SYMBOL_INCOMPATIBLE",
+            // Our convention: the documents give these checks' keys alone.
+            "ERCET_DUPLICATE_SHEET_SUFFIX",
+            "ERCET_REF_SUFFIX_MISMATCH",
+            "ERCET_LIB_PART_NOT_RELEASED",
         });
 
-        static_assert(markerNames.size() == static_cast<std::size_t>(MarkerType::VariantSymbolIncompatible) + 1, "markerNames must name every MarkerType");
+        static_assert(markerNames.size() == static_cast<std::size_t>(MarkerType::LibraryPartNotReleased) + 1, "markerNames must name every MarkerType");
 
         const CheckRow& rowOf(Check check) { return checkRows[static_cast<std::size_t>(check)]; }
 
@@ -353,6 +360,12 @@ namespace qicad {
             return "Line";
         }
 
+        /// What is wrong with a reference on a reused sheet.
+        std::string mismatchShown(const erc::ReferenceMismatch& mismatch) {
+            return mismatch.first.empty() ? "Reference " + mismatch.reference + " was saved without the suffix " + mismatch.suffix
+                                          : "Reference " + mismatch.reference + " does not share the base of " + mismatch.first;
+        }
+
         /// What a violation's detail adds to its title, in brackets; empty for none.
         std::string detailShown(const erc::Violation& violation) {
             return std::visit(
@@ -388,6 +401,8 @@ namespace qicad {
                             return "pin " + detail.pin + " on " + quotedText(detail.footprint);
                         }
                         return "map " + quotedText(detail.map) + ": pad " + detail.pad + " on " + quotedText(detail.footprint);
+                    } else if constexpr (std::is_same_v<D, erc::ReferenceMismatch>) {
+                        return mismatchShown(detail);
                     } else if constexpr (std::is_same_v<D, erc::VariantSymbol>) {
                         std::string out = "variant " + quotedText(detail.variant) + ", " + quotedText(detail.alternate);
                         return detail.finding.empty() ? out : out + ": " + detail.finding;
@@ -532,6 +547,12 @@ namespace qicad {
                     return "Variant '" + variant->variant + "': symbol '" + variant->alternate + "' not found in libraries";
                 }
                 return "Variant '" + variant->variant + "', alternate '" + variant->alternate + "': " + variant->finding;
+            }
+            if (const auto* mismatch = std::get_if<erc::ReferenceMismatch>(&violation.detail)) {
+                return mismatchShown(*mismatch);
+            }
+            if (violation.check == erc::Check::DuplicateSheetSuffix) {
+                return std::string(erc::title(violation.check));
             }
             const bool drawingSheet = !violation.items.empty() && violation.items.front().kind == erc::ItemKind::WorksheetText;
             std::string out(erc::title(violation.check));
@@ -801,6 +822,8 @@ namespace qicad {
                 case Unavailability::NeedsSymbolLibraries: return "needs symbol libraries";
                 case Unavailability::NeedsFootprintLibraries: return "needs footprint libraries";
                 case Unavailability::NeedsSimulator: return "enabling it requires simulation context";
+                case Unavailability::NeedsWorkspace:
+                    return "needs the project's workspace";
                 case Unavailability::NotImplemented: return "not implemented";
             }
             return "not implemented";
@@ -1041,6 +1064,9 @@ namespace qicad {
                                     entry["footprint_pad"][name] = *value;
                                 }
                             }
+                        } else if constexpr (std::is_same_v<D, ReferenceMismatch>) {
+                            entry["reference_mismatch"] = Json{{"reference", detail.reference}};
+                            entry["reference_mismatch"][detail.first.empty() ? "suffix" : "first"] = detail.first.empty() ? detail.suffix : detail.first;
                         } else if constexpr (std::is_same_v<D, VariantSymbol>) {
                             entry["variant_symbol"] = Json{{"variant", detail.variant}, {"alternate", detail.alternate}};
                             if (!detail.finding.empty()) {

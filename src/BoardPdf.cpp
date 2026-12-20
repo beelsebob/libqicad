@@ -210,6 +210,13 @@ namespace qicad {
                 const std::string rgb = pdfNumber(color[0] / 255.0) + ' ' + pdfNumber(color[1] / 255.0) + ' ' + pdfNumber(color[2] / 255.0);
                 return "/GS" + std::to_string(found->second) + " gs " + rgb + " rg " + rgb + " RG\n";
             }
+
+            /// The operator that selects `opacity` for what is painted after it,
+            /// as an image's own alpha is kept and multiplied by it.
+            std::string state(double opacity) {
+                const auto [found, added] = opacities.try_emplace(std::clamp(static_cast<float>(opacity), 0.0f, 1.0f), opacities.size());
+                return "/GS" + std::to_string(found->second) + " gs ";
+            }
         };
 
         /// The code points of UTF-8 `text`, each byte that doesn't start or
@@ -368,8 +375,9 @@ namespace qicad {
                         } else {
                             // An image's first row is at the top of its unit square.
                             const geo::Matrix3x3d m = toPage * op.matrix * geo::translationMatrix(Vector2d(0.0, 1.0)) * geo::scaleMatrix(Vector2d(1.0, -1.0));
-                            path.out += "q " + pdfNumber(m[0, 0]) + ' ' + pdfNumber(m[0, 1]) + ' ' + pdfNumber(m[1, 0]) + ' ' + pdfNumber(m[1, 1]) + ' ' +
-                                        pdfNumber(m[2, 0]) + ' ' + pdfNumber(m[2, 1]) + " cm /I" + std::to_string(op.image) + " Do Q\n";
+                            path.out += "q " + (op.opacity ? paint.state(*op.opacity) : "") + pdfNumber(m[0, 0]) + ' ' + pdfNumber(m[0, 1]) + ' ' +
+                                        pdfNumber(m[1, 0]) + ' ' + pdfNumber(m[1, 1]) + ' ' + pdfNumber(m[2, 0]) + ' ' + pdfNumber(m[2, 1]) + " cm /I" +
+                                        std::to_string(op.image) + " Do Q\n";
                         }
                     },
                     operation);

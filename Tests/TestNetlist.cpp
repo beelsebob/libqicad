@@ -5,10 +5,12 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "Detail/SchematicText.hpp"
 #include "NumberedSheets.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/FootprintLibraries.hpp"
@@ -91,7 +93,7 @@ namespace {
 
     /// A root schematic of `items`, `head` (a title block) before its library.
     qicad::Schematic schematic(const std::string& items, const std::string& head = "") {
-        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + head +
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + head +
                                               library() + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
@@ -554,7 +556,7 @@ TEST_CASE("netlist: sheets and components are in the order of their page numbers
         CHECK(sheet.number == static_cast<std::int64_t>(names.size()) + 1);
         names.push_back(sheet.names);
     }
-    CHECK((names == std::vector<std::string>{"/B/N/", "/A/", "/B/", "/"}));
+    CHECK((names == std::vector<std::string>{"/B/N/", "/B/", "/A/", "/"}));
     CHECK(made->design.sheets[0].tstamps == sheets.pathN.substr(std::string(sheets.rootPath).size()) + "/");
     CHECK(made->design.sheets[3].tstamps == "/");
 
@@ -562,7 +564,7 @@ TEST_CASE("netlist: sheets and components are in the order of their page numbers
     for (const auto& c : made->components) {
         components.push_back(c.reference + " " + c.value + " " + c.sheetNames);
     }
-    CHECK((components == std::vector<std::string>{"R1 1k /B/N/", "R9 on N /B/N/", "R2 1k /A/", "R9 on A /A/", "R3 1k /B/", "R4 1k /"}));
+    CHECK((components == std::vector<std::string>{"R1 1k /B/N/", "R9 on N /B/N/", "R3 1k /B/", "R2 1k /A/", "R9 on A /A/", "R4 1k /"}));
 
     // What a sheet takes from those placing it does not depend on the order.
     CHECK((net(*made, "/B/N/X").nodes == std::vector<qicad::netlist::Node>{{"R1", "1", std::nullopt, "passive"}}));
@@ -575,7 +577,7 @@ TEST_CASE("netlist: sheets and components are in the order of their page numbers
     auto files = sheets.root.netlistFiles(sheets.environment, options(Format::OrcadPcb2));
     REQUIRE_OK(files);
     std::vector<std::size_t> at;
-    for (const char* reference : {"  R1 1k", "  R2 1k", "  R3 1k", "  R4 1k"}) {
+    for (const char* reference : {"  R1 1k", "  R3 1k", "  R2 1k", "  R4 1k"}) {
         at.push_back(files->text.find(reference));
     }
     CHECK(at.back() != std::string::npos);
@@ -669,6 +671,182 @@ TEST_CASE("netlist: component classes from symbols' own fields and rule areas to
     CHECK(netlist.warnings.empty());
 }
 
+TEST_CASE("netlist: rule areas leave out and mark what they touch, each variant clearing only its own area's flags") {
+    const auto area = [](const std::string& flags, double x, const std::string& variant) {
+        const std::string path = std::string("/") + rootUuid;
+        return "(rule_area " + flags +
+               (variant.empty() ? "" : " (instances (project \"p\" (path \"" + path + "\" (variant (name \"Full\") " + variant + "))))") +
+               " (polyline (pts (xy " + num(x) + " 5) (xy " + num(x + 10) + " 5) (xy " + num(x + 10) + " 15) (xy " + num(x) +
+               " 15)) (stroke (width 0) (type dash)) (fill (type none)) " + uuid() + "))";
+    };
+    const std::string full = " (variant (name \"Full\") (dnp no))";
+    // Their fields, which are all at the origin, would count if they were shown.
+    std::string resistors = resistor("R1", 10, 10, 1, "1k") + resistor("R2", 30, 10, 2, "1k") + resistor("R3", 50, 10, 3, "1k") +
+                            replaced(resistor("R4", 70, 10, 4, "1k"), "(dnp no)", "(dnp yes)") + resistor("R5", 90, 10, 5, "1k");
+    for (std::size_t at = resistors.find("(effects"); at != std::string::npos; at = resistors.find("(effects", at + 20)) {
+        resistors.insert(at, "(hide yes) ");
+    }
+    const auto root = schematic(resistors + area("(dnp yes)", 5, "(dnp no)") + area("(in_bom no)", 25, "") + area("(on_board no)", 45, "") +
+                                area("(dnp yes)", 65, "(dnp no)"));
+    const auto has = [](const qicad::netlist::Component& c, const char* name) {
+        return std::ranges::any_of(c.properties, [&](const auto& p) { return p.name == name; });
+    };
+    const auto base = tree(root);
+    // On the board-transfer netlist R3 is left out.
+    REQUIRE(base.components.size() == 4);
+    CHECK(has(component(base, "R1"), "dnp"));
+    CHECK(has(component(base, "R2"), "exclude_from_bom"));
+    CHECK(has(component(base, "R4"), "dnp"));
+    CHECK(!has(component(base, "R5"), "dnp"));
+    CHECK((base.variants == std::vector<qicad::netlist::Variant>{{"Full", ""}}));
+    // Full clears the area's flag on R1, but not R4's own.
+    REQUIRE(component(base, "R1").variants.size() == 1);
+    CHECK((component(base, "R1").variants[0].properties == std::vector<qicad::netlist::Property>{{"dnp", "0"}}));
+    CHECK(component(base, "R4").variants.empty());
+
+    auto bom = options(Format::Xml);
+    bom.bom = true;
+    bom.variant = "Full";
+    const auto listed = tree(root, bom);
+    CHECK(listed.components.size() == 4);
+    CHECK(!has(component(listed, "R1"), "dnp"));
+    CHECK(has(component(listed, "R4"), "dnp"));
+    CHECK(std::ranges::none_of(listed.components, [](const auto& c) { return c.reference == "R2"; }));
+}
+
+TEST_CASE("netlist: a rule area touching a sheet symbol gives its flags to the whole branch") {
+    // Outside the first sheet's box but for its edge, and clear of the second's.
+    const std::string area = "(rule_area (dnp yes) (instances (project \"p\" (path \"/" + std::string(rootUuid) +
+                             "\" (variant (name \"Full\") (dnp no) (exclude_from_sim yes))))) (polyline (pts (xy 70 2) (xy 80 2) (xy 80 8) (xy 70 8))"
+                             " (stroke (width 0) (type dash)) (fill (type none)) " +
+                             uuid() + "))";
+    Hierarchy hierarchy("", area);
+    auto made = hierarchy.root.netlist(hierarchy.environment, options());
+    REQUIRE_OK(made);
+    const auto has = [&](const char* reference) {
+        const auto& properties = component(*made, reference).properties;
+        return std::ranges::any_of(properties, [](const auto& p) { return p.name == "dnp"; });
+    };
+    CHECK(has("R1"));
+    CHECK(!has("R2"));
+    REQUIRE(component(*made, "R1").variants.size() == 1);
+    CHECK((component(*made, "R1").variants[0].properties == std::vector<qicad::netlist::Property>{{"dnp", "0"}, {"exclude_from_sim", "1"}}));
+}
+
+TEST_CASE("netlist: text shows the flags of the rule areas, but not that nets are named by") {
+    const auto area = [](const std::string& at, const std::string& flags) {
+        return "(rule_area (dnp yes) " + flags + " (instances (project \"p\" (path \"/" + std::string(rootUuid) +
+               "\" (variant (name \"Full\") (dnp no))))) (polyline (pts " + at + ") (stroke (width 0) (type dash)) (fill (type none)) " + uuid() + "))";
+    };
+    // One touches the first sheet, the other a symbol of the root, outside it.
+    std::string near = symbol("L:R", "R9", 1, 200, 100, symbolUuid(9), property("Value", "1k") + property("Note", "[${DNP}] [${EXCLUDE_FROM_BOM}]"));
+    for (std::size_t at = near.find("(effects"); at != std::string::npos; at = near.find("(effects", at + 20)) {
+        near.insert(at, "(hide yes) ");
+    }
+    // Pin 1 is named by what the symbol says of itself alone.
+    Hierarchy hierarchy("", near + wire(190, 100, 197.46, 100) + label("label", "N${R9:DNP}", 190, 100) + area("(xy 70 2) (xy 80 2) (xy 80 8) (xy 70 8)", "") +
+                                area("(xy 195 95) (xy 205 95) (xy 205 105) (xy 195 105)", "(in_bom no)"));
+    const auto shown = [&](const std::optional<std::string>& variant, const std::string& text) {
+        qicad::Environment environment = hierarchy.environment;
+        environment.variant = variant;
+        const auto pages = qicad::detail::schematicPages(hierarchy.root, environment);
+        return qicad::detail::schematicCrossReference(pages, environment, text).value_or("(none)");
+    };
+    CHECK_EQ(shown(std::nullopt, "R9:DNP"), std::string("DNP"));
+    CHECK_EQ(shown(std::nullopt, "R9:EXCLUDE_FROM_BOM"), std::string("Excluded from BOM"));
+    CHECK_EQ(shown(std::nullopt, "R9:Note"), std::string("[DNP] [Excluded from BOM]"));
+    CHECK_EQ(shown("Full", "R9:DNP"), std::string());
+    // From the area touching the sheet it is on, and not the other's.
+    CHECK_EQ(shown(std::nullopt, "R1:DNP"), std::string("DNP"));
+    CHECK_EQ(shown(std::nullopt, "R2:DNP"), std::string());
+
+    auto made = hierarchy.root.netlist(hierarchy.environment, options(Format::Xml));
+    REQUIRE_OK(made);
+    const auto& fields = component(*made, "R9").fields;
+    const auto field = std::ranges::find(fields, "Note", &qicad::netlist::Field::name);
+    REQUIRE(field != fields.end());
+    CHECK_EQ(field->text, std::string("[DNP] [Excluded from BOM]"));
+    CHECK(std::ranges::any_of(made->nets, [](const auto& net) { return net.name == "/N"; }));
+    CHECK(std::ranges::none_of(made->nets, [](const auto& net) { return net.name == "/NDNP"; }));
+}
+
+TEST_CASE("netlist: units on sheets of different suffixes are one component") {
+    Hierarchy hierarchy;
+    const std::string prefix = std::string("/") + rootUuid + "/";
+    // Unit 1 is U8 on S1 and U7 on S2, and unit 2 the other way about.
+    const auto unit = [&](int n, const std::string& first, const std::string& second) {
+        std::string out = symbol("L:U", first, n, 100, 40.0 * n, symbolUuid(20 + n), property("Value", "LM358"), prefix + Hierarchy::s1);
+        out.insert(out.rfind(")))"), " (path \"" + prefix + Hierarchy::s2 + "\" (reference \"" + second + "\") (unit " + std::to_string(n) + "))");
+        return out;
+    };
+    const auto made = [&](const std::string& items, bool named = true) {
+        const auto child = schematic(items).serialize();
+        REQUIRE_OK(child);
+        std::ofstream(hierarchy.directory / "child.kicad_sch") << (named ? *child : replaced(*child, "(name \"A\"", "(name \"\""));
+        const auto written = hierarchy.root.serialize();
+        REQUIRE_OK(written);
+        std::string text = *written;
+        for (const std::string suffix : {"_A", "_B"}) {
+            const auto at = text.find("\"Supplier\" \"Acme\"");
+            REQUIRE(at != std::string::npos);
+            text.replace(at, std::string("\"Supplier\" \"Acme\"").size(), "\"Reference Suffix\" \"" + suffix + "\"");
+        }
+        auto root = qicad::Schematic::parse(text);
+        REQUIRE_OK(root);
+        return std::move(*root);
+    };
+    const auto references = [](const qicad::netlist::Netlist& netlist) {
+        std::set<std::string> out;
+        for (const auto& each : netlist.components) {
+            out.insert(each.reference);
+        }
+        return out;
+    };
+    // As KiCad 11 writes them, and as older files do, with the package's suffix.
+    const auto nets = [](const qicad::netlist::Netlist& netlist) {
+        std::set<std::string> out;
+        for (const auto& each : netlist.nets) {
+            out.insert(each.name);
+        }
+        return out;
+    };
+    for (const auto& items : {unit(1, "U8_A", "U7_B") + unit(2, "U7_A", "U8_B"), unit(1, "U8_A", "U7_A") + unit(2, "U7_A", "U8_A")}) {
+        const qicad::Schematic root = made(items);
+        qicad::Environment environment;
+        environment.projectPath = hierarchy.environment.projectPath;
+        environment = environment.forSchematic(root, (hierarchy.directory / "p.kicad_sch").string());
+        const auto netlist = root.netlist(environment, options());
+        REQUIRE_OK(netlist);
+        CHECK((references(*netlist) == std::set<std::string>{"U7_A", "U8_A"}));
+        // A net is named by its unit and a pin's name, or without one by the package and the pad.
+        CHECK((nets(*netlist) ==
+               std::set<std::string>{"unconnected-(U7A_B-A-Pad1)", "unconnected-(U7B_A-B-Pad2)", "unconnected-(U8A_A-A-Pad1)", "unconnected-(U8B_B-B-Pad2)"}));
+        const qicad::Schematic nameless = made(items, false);
+        qicad::Environment afresh;
+        afresh.projectPath = hierarchy.environment.projectPath;
+        const auto byPad = nameless.netlist(afresh.forSchematic(nameless, (hierarchy.directory / "p.kicad_sch").string()), options());
+        REQUIRE_OK(byPad);
+        CHECK((nets(*byPad) ==
+               std::set<std::string>{"unconnected-(U7_A-Pad1)", "unconnected-(U7B_A-B-Pad2)", "unconnected-(U8_A-Pad1)", "unconnected-(U8B_B-B-Pad2)"}));
+        // Each unit is shown with the suffix of its own sheet.
+        const auto pages = qicad::detail::schematicPages(root, environment);
+        const auto shown = [&](const std::string& text) {
+            return qicad::detail::schematicCrossReference(pages, environment, text).value_or("(none)");
+        };
+        CHECK_EQ(shown("U7A_B:REFERENCE"), std::string("U7A_B"));
+        CHECK_EQ(shown("U7B_A:REFERENCE"), std::string("U7B_A"));
+        CHECK_EQ(shown("U7A_B:SHORT_REFERENCE"), std::string("U7_B"));
+    }
+    // Each sheet with a whole package of one number: two packages.
+    const qicad::Schematic root = made(unit(1, "U7_A", "U7_B") + unit(2, "U7_A", "U7_B"));
+    qicad::Environment environment;
+    environment.projectPath = hierarchy.environment.projectPath;
+    environment = environment.forSchematic(root, (hierarchy.directory / "p.kicad_sch").string());
+    const auto netlist = root.netlist(environment, options());
+    REQUIRE_OK(netlist);
+    CHECK((references(*netlist) == std::set<std::string>{"U7_A", "U7_B"}));
+}
+
 TEST_CASE("netlist: the project's declared variants, with descriptions") {
     const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "schematic": {"variants": [
         {"name": "Lite", "description": "first"}, {"name": "Bare"}, {"name": "Lite", "description": "Cut down"}]}})json");
@@ -760,4 +938,36 @@ TEST_CASE("netlist: references equal by number are one component on a sheet") {
     REQUIRE(netlist.components.size() == 1);
     CHECK(netlist.components[0].reference == "R01");
     CHECK((netlist.components[0].uuids == qicad::StringList{symbolUuid(2), symbolUuid(1)}));
+}
+
+TEST_CASE("netlist: pads that are no component's match pins by number as others do") {
+    const fs::path directory = scratch("non_component");
+    fs::create_directories(directory / "F.pretty");
+    // Of S1's [3,1] only 3 is a pad's, beside one no pin has.
+    const auto contacts = [&](const std::string& type) {
+        std::ofstream(directory / "F.pretty" / "S3.kicad_mod", std::ios::binary)
+            << "(footprint \"S3\" (version 20261217) (layer \"F.Cu\") (pad \"3\" " + type + " rect (at 0 0) (size 1 1) (layers \"F.Cu\"))"
+            << " (pad \"9\" smd rect (at 2 0) (size 1 1) (layers \"F.Cu\")))";
+        std::ofstream(directory / "fp-lib-table", std::ios::binary)
+            << "(fp_lib_table (version 7) (lib (name \"F\")(type \"KiCad\")(uri \"${KIPRJMOD}/F.pretty\")(options \"\")(descr \"\")))\n";
+        auto libraries = qicad::FootprintLibraries::open(std::nullopt, directory / "fp-lib-table");
+        REQUIRE(libraries.has_value());
+        qicad::Environment environment;
+        environment.footprintLibraries = libraries->value;
+        const auto netlist = tree(schematic(symbol("L:S", "S1", 1, 10, 10, symbolUuid(1), property("Value", "S") + property("Footprint", "F:S3")) +
+                                            wire(0, 10, 7.46, 10) + label("label", "P", 0, 10)),
+                                  options(), environment);
+        std::vector<std::string> pins;
+        for (const auto& net : netlist.nets) {
+            for (const auto& node : net.nodes) {
+                pins.push_back(node.pin);
+            }
+        }
+        return pins;
+    };
+    const auto matched = contacts("smd");
+    const auto free = contacts("non_component");
+    fs::remove_all(directory);
+    CHECK((matched == std::vector<std::string>{"3", "1"}));
+    CHECK(free == matched);
 }

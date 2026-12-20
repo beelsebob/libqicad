@@ -115,7 +115,7 @@ namespace qicad::detail::dru {
             }
 
             Result<List> constraint(const customRules::Constraint& c, const std::string& path) {
-                const std::string type(to_string(c.type));
+                const std::string type(c.spelledTextThickness && c.type == customRules::ConstraintType::LineWidth ? "text_thickness" : to_string(c.type));
                 if (type.empty()) {
                     return std::unexpected(Error{ErrorCode::InvalidValue, path + ": the constraint type has no spelling"});
                 }
@@ -128,6 +128,7 @@ namespace qicad::detail::dru {
                 unused(tpath, "resolved_spokes", c.type != customRules::ConstraintType::MinResolvedSpokes && c.resolvedSpokes);
                 unused(tpath, "zone_connection", c.type != customRules::ConstraintType::ZoneConnection && c.zoneConnection);
                 unused(tpath, "disallow", c.type != customRules::ConstraintType::Disallow && !c.disallow.empty());
+                unused(tpath, "the text_thickness spelling", c.type != customRules::ConstraintType::LineWidth && c.spelledTextThickness);
                 unused(tpath, "expression", c.type != customRules::ConstraintType::Assertion && c.expression);
                 unused(tpath, "layer and net", c.type != customRules::ConstraintType::ReturnPath && (c.layer || c.net));
 
@@ -143,7 +144,7 @@ namespace qicad::detail::dru {
                         // and does not rely on the `-1` loophole.
                         const auto kind = customRules::quantityKind(c.type);
                         const auto info = customRules::analyzeValue(**value);
-                        if (info && kind != customRules::QuantityKind::Unitless &&
+                        if (info && kind != customRules::QuantityKind::Unitless && kind != customRules::QuantityKind::Angle &&
                             (info->infersUnits || (info->numeric && info->dimension == customRules::Dimension::None))) {
                             violation(tpath + "/" + name, c.type == customRules::ConstraintType::SolderPasteRelativeMargin
                                                               ? "\"" + **value +

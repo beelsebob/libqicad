@@ -22,6 +22,7 @@
 #include "Detail/Spice.hpp"
 #include "Detail/SpiceExpansion.hpp"
 #include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Netlist.hpp"
 #include "TestFramework.hpp"
@@ -112,7 +113,7 @@ namespace {
     }
 
     qicad::Schematic schematic(const std::string& items) {
-        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
                                               library() + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE_OK(parsed);
         return std::move(*parsed);
@@ -2732,4 +2733,25 @@ TEST_CASE("simulation models: what cannot be expanded") {
         doubling += ".subckt T" + std::to_string(k) + " a b\nX1 a b " + next + "\nX2 a b " + next + "\n.ends\n";
     }
     CHECK(failure(doubling + ".subckt T20 a b\nR1 a b 1\n.ends\n").find("too many elements") != std::string::npos);
+}
+
+TEST_CASE("spice: the project's simulator options") {
+    const Workspace workspace("options");
+    const auto root = schematic(part("L:R", "R1", 1, 1, property("Value", "1k")) + on(1, 0, "A") + on(1, 1, "GND"));
+    const auto project = qicad::Project::parse(
+        R"({"schematic": {"ngspice": {"options": {"reltol": "1e-4", "method": "gear", "itl1": "0", "gmin": "1 .control", "temp": "27", "later": "1"}}}})");
+    REQUIRE_OK(project);
+    auto environment = workspace.environment(root);
+    environment.project = &*project;
+    // In the order the format lists them, those that are not valid left out.
+    const auto simulated = [](qicad::netlist::SpiceOptions& options) {
+        options.projectOptions = true;
+    };
+    CHECK(spice(root, environment, Format::Spice, simulated).text.find(".options method=gear reltol=1e-4 temp=27\n") != std::string::npos);
+    // An exported netlist has none, nor has a subcircuit, nor one with nothing to simulate.
+    CHECK(spice(root, environment).text.find(".options") == std::string::npos);
+    CHECK(spice(root, environment, Format::SpiceModel, simulated).text.find(".options") == std::string::npos);
+    CHECK(spice(schematic(""), environment, Format::Spice, simulated).text.find(".options") == std::string::npos);
+    environment.project = nullptr;
+    CHECK(spice(root, environment, Format::Spice, simulated).text.find(".options") == std::string::npos);
 }

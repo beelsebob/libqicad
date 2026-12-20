@@ -210,7 +210,7 @@ namespace qicad {
         [[nodiscard]] CopperKind copperKind(const Board& board, const board::ItemReference& reference);
 
         /// Whether `glyph`, a glyph of an outline face as a resolved shape, has a stroke narrower
-        /// than `minimum`, as `text_thickness` tests one.  Thinned on every side by half of it, with
+        /// than `minimum`, as `line_width` tests one.  Thinned on every side by half of it, with
         /// square corners, it has other than as many outer loops and holes as before, or, thickened
         /// again as far, its area is more than a tenth more or less than before.
         [[nodiscard]] bool glyphTooThin(const geo::BRep2d& glyph, double minimum);

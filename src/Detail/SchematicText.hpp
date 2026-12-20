@@ -6,21 +6,40 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "QiCad/Common.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Connectivity.hpp"
-#include "QiCad/Schematic/SheetItem.hpp"
 #include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/RuleAreaItem.hpp"
+#include "QiCad/Schematic/SheetItem.hpp"
 #include "QiCad/Schematic/SymbolInstanceItem.hpp"
 #include "QiCad/Symbol.hpp"
 
 namespace qicad::detail {
+
+    /// The rule areas of a page that touch what is on it and have flags to give
+    /// (see ruleAreaReach()).
+    struct RuleAreaReach {
+        std::map<const schematic::SymbolInstanceItem*, std::vector<const schematic::RuleAreaItem*>> symbols;
+        std::map<const schematic::SheetItem*, std::vector<const schematic::RuleAreaItem*>> sheets;
+    };
+
+    /// That of a page in each variant it was asked for in.
+    struct RuleAreaReaches {
+        std::mutex mutex;
+        std::map<std::optional<std::string>, RuleAreaReach> byVariant;
+    };
 
     /// One use of a sheet in a project's hierarchy: a page of its plot.  A
     /// top-level sheet is the root of a tree of them; a project can have
@@ -49,6 +68,41 @@ namespace qicad::detail {
         /// hierarchy in turn, in the order of the project's list, and each
         /// sheet's children in the order of its items.
         std::size_t walk = 0;
+        /// What ends the references of its symbols (see referenceSuffix()).
+        std::string referenceSuffix;
+
+        /// What findReferenceSuffixes() says of a unit of a package: of those whose
+        /// package ends otherwise than they do, or that record its suffix.
+        struct PackageUnit {
+            /// The reference it records, which this is true of.
+            std::string recorded;
+            /// That without the suffix it ends in, its page's or its package's.
+            std::string base;
+            /// What its package's reference ends in.
+            std::string packageSuffix;
+            /// Whether what it records ends in the suffix of a package on another sheet.
+            bool recognised = false;
+        };
+
+        std::map<const schematic::SymbolInstanceItem*, PackageUnit> packageUnits;
+        /// What its rule areas touch, kept as it is found.  Copies of the page share it.
+        std::shared_ptr<RuleAreaReaches> ruleAreaReaches = std::make_shared<RuleAreaReaches>();
+
+        /// `recorded`, the reference `symbol` records for its use on the page, less the
+        /// suffix it ends in: its page's, or its package's.  One that ends in
+        /// neither is the base as it is.
+        [[nodiscard]] std::string baseOf(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const;
+        /// The reference `symbol` has that records `recorded`: its base, then the
+        /// page's suffix unless it ends in `?`.  So on a page of `_A`, `R7_A` is
+        /// itself, `R7` is `R7_A` and `R7_B` is `R7_B_A`.
+        [[nodiscard]] std::string referenceOf(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const;
+        /// The reference of the component `symbol` is, or is a unit of: its base, then
+        /// its package's suffix (see packageSuffixes()).
+        [[nodiscard]] std::string packageReferenceOf(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const;
+        /// Whether `symbol` should record a suffix that `recorded` does not have.
+        [[nodiscard]] bool lacksSuffix(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const;
+        /// What packageUnits has of `symbol`, if that is of `recorded`; else null.
+        [[nodiscard]] const PackageUnit* packageUnit(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const;
     };
 
     /// Given the error in reading a sheet, with the instance path of the sheet
@@ -108,8 +162,8 @@ namespace qicad::detail {
     [[nodiscard]] std::vector<std::size_t> projectWalk(const std::vector<SchematicPage>& pages);
 
     /// The indices of `pages` in the order of their page values alone, whatever
-    /// sheet places them (schematicPages() keeps subtrees together), then of
-    /// hierarchyWalk().  A sheet can so be before the one placing it, and the
+    /// sheet places them (schematicPages() keeps subtrees together), `01` before
+    /// `1`, then of hierarchyWalk().  A sheet can so be before the one placing it, and the
     /// root need not be first.
     ///
     /// Our convention: equal places in two top-level sheets' walks are in the
@@ -138,6 +192,56 @@ namespace qicad::detail {
     /// it; then the fields of the sheet symbols placing each ancestor in turn.
     [[nodiscard]] Environment inSheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index);
 
+    /// The sheet field that gives the references of the symbols below it a suffix.
+    inline constexpr std::string_view referenceSuffixField = "Reference Suffix";
+
+    /// What ends the references of the symbols on `pages[index]`: the `Reference
+    /// Suffix` of each sheet symbol it is below, the outermost first, joined with
+    /// nothing between.  Each is shown with the fields of its own sheet symbol, then
+    /// those of the ones that is below; no variant has others.
+    [[nodiscard]] std::string referenceSuffix(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index);
+
+    /// Gives each of `pages` its SchematicPage::referenceSuffix and packageUnits.
+    ///
+    /// A unit can record the suffix of its package in place of its sheet's, as older
+    /// files do: one that comes before its sheet's, when there is a package
+    /// on a sheet of that suffix with its base and library symbol and not its unit.
+    void findReferenceSuffixes(std::vector<SchematicPage>& pages, const Environment& environment);
+
+    /// `reference`, as an instance records it, without the suffix of its sheet: as
+    /// it is if it does not end in `suffix`, is no more than that, or ends in `?`.
+    [[nodiscard]] std::string withoutReferenceSuffix(const std::string& reference, std::string_view suffix);
+
+    /// `base` with the suffix of its sheet, which one ending in `?` is given none of.
+    [[nodiscard]] std::string withReferenceSuffix(const std::string& base, std::string_view suffix);
+
+    /// The reference shown for a unit: `base`, `unit` (unitSuffix()), then the suffix
+    /// of its sheet (`U7A_B`), which one whose base ends in `?` is given none of.
+    [[nodiscard]] std::string displayedReference(const std::string& base, std::string_view unit, std::string_view suffix);
+
+    /// A unit of a symbol of several, as packageSuffixes() takes it.
+    struct SuffixedUnit {
+        std::string base;
+        std::string libraryId;
+        std::int64_t unit = 1;
+        std::string suffix;
+    };
+
+    /// What the reference of the package each of `units` is in ends in.  Those of one
+    /// base and library symbol are a package, whose suffix is the least of theirs (none
+    /// is least of all), unless some unit is there twice: each then has its own.
+    [[nodiscard]] std::vector<std::string> packageSuffixes(const std::vector<SuffixedUnit>& units);
+
+    /// The reference `symbol` records for the use of its sheet at `sheetPath`, in any
+    /// project, else its Reference field's (empty without one); and the unit it shows there.
+    [[nodiscard]] std::string recordedReference(const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath);
+    [[nodiscard]] std::int64_t recordedUnit(const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath);
+
+    /// Whether `pages[a]` is before `pages[b]` as the use of a sheet that its
+    /// symbols' own references and units are of: by page number, then by path.
+    /// The first use others share a number with is that of pageNumberOrder().
+    [[nodiscard]] bool isFirstUse(const std::vector<SchematicPage>& pages, std::size_t a, std::size_t b);
+
     /// The suffix that names unit `unit` of `definition` in a reference: none
     /// for a definition of a single unit (or none); else its body's
     /// `unit_name`, if it has one; else, when the first identifier of
@@ -147,19 +251,51 @@ namespace qicad::detail {
     /// follows the settings' separator, when they give a nonzero one.
     [[nodiscard]] std::string unitSuffix(const Symbol* definition, std::int64_t unit, const Environment& environment);
 
-    /// Status a symbol takes from the sheets enclosing it: each flag set when
-    /// any sheet symbol placing the page or an ancestor sets it (a variant's
-    /// overrides winning).
+    /// What a symbol takes from the sheets enclosing it: its page, and each flag
+    /// set when any sheet symbol placing the page or an ancestor sets it (a
+    /// variant's overrides winning).
     struct SheetStatus {
         bool dnp = false;
         bool excludeFromBom = false;
         bool excludeFromBoard = false;
         bool excludeFromSim = false;
+        /// The page it is on, one of those sheetStatus() is given, which says what
+        /// ends its reference; null to take references as they are recorded.
+        const SchematicPage* page = nullptr;
+        /// What the rule areas touching each symbol of the page add to its flags
+        /// (effectiveStatus()); null for nothing.
+        std::shared_ptr<const std::map<const schematic::SymbolInstanceItem*, SheetStatus>> touched = nullptr;
+
+        /// Sets the flags `other` has.
+        void add(const SheetStatus& other) {
+            dnp = dnp || other.dnp;
+            excludeFromBom = excludeFromBom || other.excludeFromBom;
+            excludeFromBoard = excludeFromBoard || other.excludeFromBoard;
+            excludeFromSim = excludeFromSim || other.excludeFromSim;
+        }
     };
 
     /// The status the sheets placing `pages[index]` give its symbols, drawn
     /// in `variant`.
     [[nodiscard]] SheetStatus sheetStatus(const std::vector<SchematicPage>& pages, std::size_t index, const std::optional<std::string>& variant);
+
+    /// That with what rule areas give: to each symbol of the page those that touch
+    /// it, and to all of them those that touch the sheet symbols placing it.
+    /// This is for text that is shown.  Inside a ConnectivityInputScope or an
+    /// OwnFlagsScope it is sheetStatus().
+    ///
+    /// What an area touches is found with text that shows no area's flags, as a
+    /// `${DNP}` does not bring its own symbol into an area.  KiCad can also use what it
+    /// measured or found before an edit, which this does not follow.
+    [[nodiscard]] SheetStatus effectiveStatus(const std::vector<SchematicPage>& pages, std::size_t index, const Environment& environment,
+                                              const std::optional<std::string>& variant);
+
+    /// Whether `area` gives what it touches a flag, in base or in some variant.
+    [[nodiscard]] bool givesFlags(const schematic::RuleAreaItem& area);
+
+    /// The flags `area` gives what it touches on the use of its sheet at `sheetPath`, in `variant`.
+    [[nodiscard]] SheetStatus areaFlags(const schematic::RuleAreaItem& area, std::string_view sheetPath, const Environment& environment,
+                                        const std::optional<std::string>& variant);
 
     /// The values `symbol`, placed in `document` (whose cache holds its
     /// definition), gives its text on the use of its sheet whose instance
@@ -167,9 +303,9 @@ namespace qicad::detail {
     /// - each non-private field (the first of a name), with
     ///   `environment.variant`'s field values for that use in place of their
     ///   own;
-    /// - `Reference` and `REFERENCE`, the displayed reference: the base
-    ///   reference recorded for that use (in any project, else the field's)
-    ///   followed by unitSuffix(); `SHORT_REFERENCE`, the base reference;
+    /// - `Reference` and `REFERENCE`, the displayed reference: that recorded
+    ///   for that use (in any project, else the field's) as `status.page` has it
+    ///   (displayedReference()); `SHORT_REFERENCE`, it without the unit;
     ///   and `UNIT`, the suffix;
     /// - `VALUE`, `FOOTPRINT`, `DATASHEET` and `DESCRIPTION`, the fields;
     ///   `FOOTPRINT_LIBRARY` and `FOOTPRINT_NAME`, the footprint field split
@@ -251,6 +387,19 @@ namespace qicad::detail {
         ~ConnectivityInputScope();
         ConnectivityInputScope(const ConnectivityInputScope&) = delete;
         ConnectivityInputScope& operator=(const ConnectivityInputScope&) = delete;
+    };
+
+    /// While one exists, the text this thread resolves shows no rule area's flags
+    /// (effectiveStatus()), whatever was being resolved around it.
+    struct OwnFlagsScope {
+        OwnFlagsScope();
+        ~OwnFlagsScope();
+        OwnFlagsScope(const OwnFlagsScope&) = delete;
+        OwnFlagsScope& operator=(const OwnFlagsScope&) = delete;
+
+    private:
+        int _depth;
+        std::set<std::tuple<const schematic::SymbolInstanceItem*, std::string, std::string>> _resolving;
     };
 
     /// The pin-qualified net function `member` (`NET_NAME(PIN)`,

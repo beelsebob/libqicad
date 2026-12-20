@@ -49,7 +49,7 @@ namespace {
         return out + ")";
     }
 
-    qicad::Schematic parsed(const std::string& items, const std::string& uuid = rootUuid, int version = 20261015) {
+    qicad::Schematic parsed(const std::string& items, const std::string& uuid = rootUuid, int version = 20261130) {
         auto result = qicad::Schematic::parse(
             "(kicad_sch (version " + std::to_string(version) + ") (generator \"test\") (uuid \"" + uuid + "\") (paper \"A4\") (lib_symbols)" + items + ")",
             qicad::ReadOptions{.projectName = "demo"});
@@ -116,6 +116,14 @@ TEST_CASE("page numbers: missing and repeated ones are repaired") {
     CHECK((numbered(root({"5", "5", "2", "2"}, ownPage("1")), environment) == Lines{"/ 1", "/S3/ 2", "/S4/ 3", "/S2/ 4", "/S1/ 5"}));
     // Those with none come after numbers, and before what is no number.
     CHECK((numbered(root({"A", "A", "", "3", "3"}, ownPage("1")), environment) == Lines{"/ 1", "/S5/ 2", "/S4/ 3", "/S3/ 4", "/S2/ 5", "/S1/ A"}));
+    // Two that are one number are in the order of their spelling, not of their
+    // places: plotted, in the project's order, and for which is repaired first.
+    CHECK((numbered(root({"2", "02"}, ownPage("1")), environment) == Lines{"/ 1", "/S2/ 02", "/S1/ 2"}));
+    CHECK((numbered(root({"x1", "x01"}, ownPage("1")), environment) == Lines{"/ 1", "/S2/ x01", "/S1/ x1"}));
+    const auto ordered = qicad::detail::byPageNumber(qicad::detail::schematicPages(root({"2", "02"}, ownPage("1")), environment));
+    REQUIRE(ordered.size() == 3);
+    CHECK_EQ(ordered[1].sheetPath, std::string("/S2/"));
+    CHECK((numbered(root({"7", "7", "07", "07"}, ownPage("1")), environment) == Lines{"/ 1", "/S4/ 2", "/S2/ 3", "/S3/ 07", "/S1/ 7"}));
     // Numbers are compared as they are written.
     CHECK((numbered(root({"01", "1 "}, ownPage("1")), environment) == Lines{"/ 1", "/S1/ 01", "/S2/ 1 "}));
 

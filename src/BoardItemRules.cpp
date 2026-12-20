@@ -60,6 +60,10 @@ namespace qicad::detail {
         /// What arithmetic alone makes of an angle between directions on the board's grid, in
         /// degrees: far less than a nanometre turns a metre by.
         constexpr double angleNoise = 1e-9;
+        /// The least width of the silkscreen's lines where the project gives none, in millimetres.
+        constexpr double builtInSilkscreenLineWidth = 0.08;
+        /// The width of an unfilled graphic stored without one, in millimetres.
+        constexpr double defaultGraphicWidth = 0.1;
         /// A glyph whose area, thinned by half a minimum and thickened again, is more than this
         /// part of it more or less than before has strokes narrower than the minimum.
         constexpr double materialGlyphChange = 0.1;
@@ -575,7 +579,7 @@ namespace qicad::detail {
 
         std::vector<Track> tracks;
         std::vector<Joint> joints;
-        /// The items to ask what their text measures.
+        /// The items to ask how wide their lines are, and what their text measures.
         std::vector<board::ItemReference> texts;
         /// Every item, for what `disallow` and `assertion` rules say.
         std::vector<board::ItemReference> items;
@@ -609,6 +613,17 @@ namespace qicad::detail {
             return Requirement{found->second, {SourceKind::Project, {}}, std::nullopt};
         }
 
+        /// What lines on `layer` are to be, by `bounds` or else, on the silkscreen, by the
+        /// project, whose limit had another name up to schema 3 of its board settings, else
+        /// by what KiCad has for a project that gives none.
+        [[nodiscard]] Limits lineWidthLimits(const board::RuleBounds& bounds, bool onSilk) const {
+            Limits out = limitsOf(bounds, !onSilk ? nullptr : projectMinimum("min_silk_line_width") ? "min_silk_line_width" : "min_text_thickness");
+            if (onSilk && !bounds.selected() && !out.min) {
+                out.min = Requirement{builtInSilkscreenLineWidth, {SourceKind::BuiltIn, {}}, std::nullopt};
+            }
+            return out;
+        }
+
         /// The bounds of `bounds`, or if no rule was selected the project's limit `name`, if it
         /// has one, which a selected rule replaces whichever of its values it states.
         [[nodiscard]] Limits limitsOf(const board::RuleBounds& bounds, const char* name) const {
@@ -639,8 +654,8 @@ namespace qicad::detail {
         /// Adds a violation of `check` by the item at `reference`, if what it measures breaks `limits`.
         /// `setting`, where given, is the net-class setting whose implicit rule the check selects
         /// where no custom rule is (see selectNetClassRule()).
-        void testItem(Check check, const board::ItemReference& reference, double measured, const Limits& limits, std::vector<drc::Violation>& found, const std::optional<Point2d>& at = std::nullopt,
-                      std::string_view setting = {}) const {
+        void testItem(Check check, const board::ItemReference& reference, double measured, const Limits& limits, std::vector<drc::Violation>& found,
+                      const std::optional<Point2d>& at = std::nullopt, std::string_view setting = {}, drc::Detail detail = drc::NoDetail{}) const {
             bool maximum = false;
             const Requirement* broken = brokenBound(limits, measured, maximum);
             if (!broken) {
@@ -649,6 +664,7 @@ namespace qicad::detail {
             const Reporting reporting = reportingOf(inputs, check, broken->severity);
             drc::Violation violation = ofItem(check, reporting.severity, reference, drc::WholeItem{}, at);
             violation.measurement = drc::Measurement{measured, broken->value, maximum, drc::Unit::Millimetres, broken->source};
+            violation.detail = std::move(detail);
             if (!setting.empty()) {
                 selectNetClassRule(inputs, violation, netOf(inputs.board, reference), setting);
             }
@@ -713,10 +729,72 @@ namespace qicad::detail {
             finish(inputs, std::move(violation), reporting.excluded, found);
         }
 
+        /// Whether a graphic without a fill is one whose file means it to be solid, as older ones did:
+        /// a circle or rectangle without a width, or a polygon that is not the board's outline.
+        [[nodiscard]] static bool solidOfOld(const board::ShapeItem& graphic, double width) {
+            if (graphic.fill && graphic.fill->type) {
+                return false;
+            }
+            if (qicad::holdsAlternative<geo::Circle2d>(graphic.shape) || qicad::holdsAlternative<geo::Box2d>(graphic.shape) ||
+                qicad::holdsAlternative<geo::RoundBox2d>(graphic.shape)) {
+                return width <= 0.0;
+            }
+            return qicad::holdsAlternative<geo::BRep2d>(graphic.shape) && graphic.layer() != "Edge.Cuts";
+        }
+
+        /// The width of the line `item` is drawn in on the board: a graphic's, unless it is filled
+        /// solid, or the border of a text box that has one.  An outline without a width, or one
+        /// that is not positive, has KiCad's default, but a hatched shape's is as it is stored.
+        [[nodiscard]] static std::optional<double> lineWidthOf(const board::Item& top, const board::ItemReference& reference) {
+            const auto of = [&](const auto& value) -> std::optional<double> {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, board::ShapeItem>) {
+                    const double stored = value.stroke ? value.stroke->width.value_or(0.0) : 0.0;
+                    const board::FillType fill = value.fill ? value.fill->type.value_or(board::FillType::None) : board::FillType::None;
+                    if (fill == board::FillType::Solid || solidOfOld(value, stored)) {
+                        return std::nullopt;
+                    }
+                    if (stored <= 0.0) {
+                        return fill == board::FillType::None ? defaultGraphicWidth : stored;
+                    }
+                    return reference.child ? value.toBoardSpace().stroke->width : stored;
+                } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
+                    if (!value.border.value_or(false) || !value.stroke || !value.stroke->width) {
+                        return std::nullopt;
+                    }
+                    return reference.child ? value.toBoardSpace().stroke->width : value.stroke->width;
+                } else {
+                    return std::nullopt;
+                }
+            };
+            if (reference.cell) {
+                return std::nullopt;
+            }
+            if (!reference.child) {
+                return qicad::visit(of, top);
+            }
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+            return footprint ? qicad::visit(of, footprint->footprint.items[*reference.child]) : std::nullopt;
+        }
+
+        void checkLine(const board::ItemReference& reference, std::vector<drc::Violation>& found) const {
+            if (!runs(Check::LineWidth)) {
+                return;
+            }
+            const auto width = lineWidthOf(inputs.board.items()[reference.item], reference);
+            if (!width) {
+                return;
+            }
+            const std::string layer = soleLayerOf(inputs.board, reference).value_or(std::string());
+            const bool onSilk = layer == "F.SilkS" || layer == "B.SilkS";
+            testItem(Check::LineWidth, reference, *width, lineWidthLimits(inputs.clearances.ruleBounds(ConstraintType::LineWidth, reference, layer), onSilk),
+                     found);
+        }
+
         void checkText(const board::ItemReference& reference, std::vector<drc::Violation>& found) const {
             const board::Item& shown = inputs.shown.of(inputs.board.itemIds()[reference.item], inputs.board.items()[reference.item]);
             const qicad::Text* text = textOf(shown, reference);
-            if (!text || text->hidden.value_or(false)) {
+            if (!text || text->text.empty() || text->hidden.value_or(false)) {
                 return;
             }
             const std::string layer = soleLayerOf(inputs.board, reference).value_or(std::string());
@@ -725,12 +803,12 @@ namespace qicad::detail {
                 testItem(Check::TextHeight, reference, std::abs(*text->font.height),
                          limitsOf(inputs.clearances.ruleBounds(ConstraintType::TextHeight, reference, layer), onSilk ? "min_text_height" : nullptr), found);
             }
-            if (!runs(Check::TextThickness)) {
+            if (!runs(Check::LineWidth)) {
                 return;
             }
-            const Limits limits = limitsOf(inputs.clearances.ruleBounds(ConstraintType::TextThickness, reference, layer), onSilk ? "min_text_thickness" : nullptr);
+            const Limits limits = lineWidthLimits(inputs.clearances.ruleBounds(ConstraintType::LineWidth, reference, layer), onSilk);
             if (strokeFont(text->font)) {
-                testItem(Check::TextThickness, reference, textPen(*text), limits, found);
+                testItem(Check::LineWidth, reference, textPen(*text), limits, found, std::nullopt, {}, drc::TextStrokes{});
                 return;
             }
             // A face of outlines has no pen to measure, only strokes that may not bear a minimum.
@@ -747,9 +825,10 @@ namespace qicad::detail {
                 return;
             }
             if (std::ranges::any_of(*glyphs, [&](const BRep2d& glyph) { return glyphTooThin(glyph.simplified(), limits.min->value); })) {
-                const Reporting reporting = reportingOf(inputs, Check::TextThickness, limits.min->severity);
-                drc::Violation violation = ofItem(Check::TextThickness, reporting.severity, reference);
+                const Reporting reporting = reportingOf(inputs, Check::LineWidth, limits.min->severity);
+                drc::Violation violation = ofItem(Check::LineWidth, reporting.severity, reference);
                 violation.source = limits.min->source;
+                violation.detail = drc::TextStrokes{};
                 finish(inputs, std::move(violation), reporting.excluded, found);
             }
         }
@@ -1085,7 +1164,7 @@ namespace qicad::detail {
             case Check::TrackSegmentLength:
             case Check::TrackAngle:
             case Check::TextHeight:
-            case Check::TextThickness:
+            case Check::LineWidth:
             case Check::ItemsNotAllowed:
             case Check::AssertionFailure:
             case Check::ViaDangling:
@@ -1108,7 +1187,7 @@ namespace qicad::detail {
 
         const bool trackSizes = data.runs(Check::TrackSegmentLength) || data.runs(Check::TrackWidth);
         const bool angles = data.runs(Check::TrackAngle) && resolver.hasRule(ConstraintType::TrackAngle);
-        const bool textSizes = data.runs(Check::TextHeight) || data.runs(Check::TextThickness);
+        const bool textSizes = data.runs(Check::TextHeight) || data.runs(Check::LineWidth);
         data.disallowRules = data.runs(Check::ItemsNotAllowed) && resolver.hasRule(ConstraintType::Disallow);
         data.assertionRules = data.runs(Check::AssertionFailure) && resolver.hasRule(ConstraintType::Assertion);
 
@@ -1370,12 +1449,29 @@ namespace qicad::detail {
         if (data.runs(Check::AssertionFailure) && data.inputs.clearances.assertionsUntestable()) {
             report.skipped.insert({Check::AssertionFailure, drc::Unavailability::NeedsGeneratedData});
         }
-        const bool done = inBatches(data.inputs, report, data.tracks.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkTrack(data.tracks[k], found); }, advanced) &&
-                          inBatches(data.inputs, report, data.joints.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkJoint(data.joints[k], found); }, advanced) &&
-                          inBatches(data.inputs, report, data.texts.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkText(data.texts[k], found); }, advanced) &&
-                          inBatches(data.inputs, report, data.items.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkRules(data.items[k], found); }, advanced) &&
-                          inBatches(data.inputs, report, data.footprintsInKeepouts.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.lookForFootprint(data.footprintsInKeepouts[k], found); }, advanced) &&
-                          inBatches(data.inputs, report, data.vias.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.reportVia(data.vias[k], found); }, advanced);
+        const bool done =
+            inBatches(
+                data.inputs, report, data.tracks.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkTrack(data.tracks[k], found); },
+                advanced) &&
+            inBatches(
+                data.inputs, report, data.joints.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkJoint(data.joints[k], found); },
+                advanced) &&
+            inBatches(
+                data.inputs, report, data.texts.size(),
+                [&](std::size_t k, std::vector<drc::Violation>& found) {
+                    data.checkText(data.texts[k], found);
+                    data.checkLine(data.texts[k], found);
+                },
+                advanced) &&
+            inBatches(
+                data.inputs, report, data.items.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkRules(data.items[k], found); },
+                advanced) &&
+            inBatches(
+                data.inputs, report, data.footprintsInKeepouts.size(),
+                [&](std::size_t k, std::vector<drc::Violation>& found) { data.lookForFootprint(data.footprintsInKeepouts[k], found); }, advanced) &&
+            inBatches(
+                data.inputs, report, data.vias.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.reportVia(data.vias[k], found); },
+                advanced);
         report.warnings.insert(report.warnings.end(), data.problems.begin(), data.problems.end());
         return done;
     }

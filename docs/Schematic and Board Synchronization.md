@@ -571,3 +571,9 @@ to Q2.
 
 See the [KiCad 10 forward and back annotation manual](https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html#forward-and-back-annotation)
 for the editor commands and options.
+
+### KiCad 11 rule-area flags and non-component pads
+
+For a schematic-to-board update, resolve the symbol's rule-area flags and inherited sheet flags before generating the component record. Apply the [schematic rule-area rules](Schematic%20File%20Format.md#effective-rule-area-flags) per sheet instance and active variant. Effective board exclusion omits the symbol from the transfer. Effective DNP and BOM status are attributes of a participating component.
+
+A `non_component` pad in a footprint participating in net update follows normal number matching. A copper pad takes the matching incoming net, or loses its previous net if there is no matching incoming pin. The pad's independent type does not exempt it. A numbered copper pad with no match and no old net can receive the normal missing-pin warning. Net-tie and jumper pad groups use pad numbers with the usual membership checks, without a separate exclusion for this pad type.

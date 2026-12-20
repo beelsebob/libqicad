@@ -103,7 +103,7 @@ namespace {
             }
             return out + ")";
         };
-        return "(kicad_sch (version 20261015) (generator \"test\") (uuid \"" + uuid + "\") (paper \"A4\") (lib_symbols " + symbol("R", 1) + symbol("C", 1) +
+        return "(kicad_sch (version 20261130) (generator \"test\") (uuid \"" + uuid + "\") (paper \"A4\") (lib_symbols " + symbol("R", 1) + symbol("C", 1) +
                symbol("U", 4) + ")" + items + "(sheet_instances (path \"/\" (page \"" + page + "\"))))";
     }
 
@@ -563,7 +563,7 @@ TEST_CASE("annotation: numbering from the sheet's number") {
     CHECK(reference(*negative.child(), 11, pathB) == "R201");
 }
 
-TEST_CASE("annotation: pages of one number are taken by where their sheets are") {
+TEST_CASE("annotation: pages of one number are taken as they are written") {
     qicad::Environment where = environment();
     const fs::path directory = where.projectPath->parent_path();
     const auto cache = [&](const std::string& file, const std::string& items) {
@@ -579,12 +579,13 @@ TEST_CASE("annotation: pages of one number are taken by where their sheets are")
     AnnotationOptions options;
     options.numbering = AnnotationNumbering::SheetTimes100;
     {
-        // B is left of A, though after it in the file.
+        // x01 is before x1, though B is right of A and after it in the file.
         cache("child.kicad_sch", parts(childParts("R?", "R?")));
-        qicad::Schematic root = parsed(sheet(sheetA, "A", "child.kicad_sch", "x1", 50) + sheet(sheetB, "B", "child.kicad_sch", "x01", 20));
+        qicad::Schematic root = parsed(sheet(sheetA, "A", "child.kicad_sch", "x1", 20) + sheet(sheetB, "B", "child.kicad_sch", "x01", 50));
         REQUIRE_OK(root.annotate(where, options));
         CHECK(reference(*child(), 11, pathB) == "R201");
         CHECK(reference(*child(), 11, pathA) == "R301");
+        // The field follows the first use in that order.
         CHECK(field(*child(), 11) == "R201");
     }
     {
@@ -902,12 +903,12 @@ TEST_CASE("annotation: top-level sheets that do not match the project's list") {
         const qicad::Project settings = project("{\"top_level_sheets\": [" + list + "]}");
         qicad::Environment where = environment();
         where.project = &settings;
-        // Pages x1 and x01 are no numbers and neither is before the other, so in
-        // the list's order.
-        auto other = qicad::Schematic::parse(document(parts({{.n = 2, .reference = "R?", .uses = {{"/" + otherUuid, "R?"}}}}), otherUuid, "x01"));
+        // Both claim page 1, from the same place in their own trees, so the first
+        // in the list keeps it.
+        auto other = qicad::Schematic::parse(document(parts({{.n = 2, .reference = "R?", .uses = {{"/" + otherUuid, "R?"}}}}), otherUuid, "1"));
         REQUIRE_OK(other);
         where.schematicCache->set(where.projectPath->parent_path() / "b.kicad_sch", std::make_shared<const qicad::Schematic>(std::move(*other)));
-        auto result = qicad::Schematic::parse(document(parts({{.n = 1, .reference = "R?"}}), rootUuid, "x1"));
+        auto result = qicad::Schematic::parse(document(parts({{.n = 1, .reference = "R?"}}), rootUuid, "1"));
         REQUIRE_OK(result);
         qicad::Schematic schematic = std::move(*result);
         auto done = schematic.annotate(where);
@@ -984,4 +985,171 @@ TEST_CASE("annotation: the project's settings") {
     const auto wrong = qicad::Project::parse(R"({"schematic": {"used_designators": 3}})");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == qicad::ErrorCode::TypeMismatch);
+}
+
+namespace {
+
+    /// A root with a child sheet file placed twice, as A and B, with `suffixA` and `suffixB`.
+    std::string suffixed(const std::string& suffixA, const std::string& suffixB) {
+        const auto placing = [](const std::string& uuid, const std::string& name, const std::string& page, const std::string& suffix, double x) {
+            std::string out = sheet(uuid, name, "child.kicad_sch", page, x);
+            const std::string field = " (property \"Reference Suffix\" \"" + suffix + "\" (at 10 23 0) " + effects + ")";
+            return out.insert(out.find(" (instances"), field);
+        };
+        return placing(sheetA, "A", "2", suffixA, 20) + placing(sheetB, "B", "3", suffixB, 50);
+    }
+
+    /// Annotates the child of suffixed() in memory, and gives it back.
+    std::shared_ptr<const qicad::Schematic> annotatedChild(const std::string& root, const std::string& child, const qicad::Project* project,
+                                                           const AnnotationOptions& options = {}) {
+        qicad::Environment where = environment();
+        where.project = project;
+        const fs::path file = where.projectPath->parent_path() / "child.kicad_sch";
+        auto parsedChild = qicad::Schematic::parse(document(child, "b0000000-0000-4000-8000-000000000001"));
+        REQUIRE_OK(parsedChild);
+        where.schematicCache->set(file, std::make_shared<const qicad::Schematic>(std::move(*parsedChild)));
+        qicad::Schematic schematic = parsed(root);
+        REQUIRE_OK(schematic.annotate(where, options));
+        auto read = where.schematicCache->get(file, "demo");
+        REQUIRE_OK(read);
+        return *read;
+    }
+
+}  // namespace
+
+TEST_CASE("annotation: references end in the suffix of their sheet") {
+    const auto child = annotatedChild(suffixed("_A", "_B"), parts(childParts("R?", "R?")), nullptr);
+    CHECK_EQ(reference(*child, 11, pathA), std::string("R1_A"));
+    CHECK_EQ(reference(*child, 12, pathA), std::string("R2_A"));
+    CHECK_EQ(reference(*child, 11, pathB), std::string("R3_B"));
+    CHECK_EQ(reference(*child, 12, pathB), std::string("R4_B"));
+}
+
+TEST_CASE("annotation: reused sheets share their symbols' numbers, where the project says so") {
+    const auto reusing = project(R"({"annotation": {"reused_sheet_suffixes": true}})");
+    const auto child = annotatedChild(suffixed("_A", "_B"), parts(childParts("R?", "R?")), &reusing);
+    CHECK_EQ(reference(*child, 11, pathA), std::string("R1_A"));
+    CHECK_EQ(reference(*child, 12, pathA), std::string("R2_A"));
+    CHECK_EQ(reference(*child, 11, pathB), std::string("R1_B"));
+    CHECK_EQ(reference(*child, 12, pathB), std::string("R2_B"));
+    // But they are not free for another symbol, whose sheet has no suffix.
+    const auto beside = annotatedChild(suffixed("_A", "_B") + parts({{.n = 1, .reference = "R1"}}), parts(childParts("R?", "R?")), &reusing);
+    CHECK_EQ(reference(*beside, 11, pathA) + reference(*beside, 12, pathA) + reference(*beside, 11, pathB) + reference(*beside, 12, pathB),
+             std::string("R2_AR3_AR2_BR3_B"));
+    // The first use's number replaces a later one's, whichever is annotated.
+    const std::vector<Part> had = {
+        {.n = 11, .reference = "R5_A", .x = 10, .uses = {{pathA, "R5_A"}, {pathB, "R9_B"}}},
+        {.n = 12, .reference = "R?", .x = 20, .uses = {{pathA, "R?"}, {pathB, "R8_B"}}}};
+    AnnotationOptions later;
+    later.scope.extent = AnnotationScope::Extent::Sheet;
+    later.scope.sheetPath = pathB;
+    for (const AnnotationOptions& options : {AnnotationOptions{}, later}) {
+        const auto shared = annotatedChild(suffixed("_A", "_B"), parts(had), &reusing, options);
+        CHECK_EQ(reference(*shared, 11, pathA) + reference(*shared, 11, pathB), std::string("R5_AR5_B"));
+        CHECK_EQ(reference(*shared, 12, pathA) + reference(*shared, 12, pathB), std::string("R1_AR1_B"));
+    }
+}
+
+TEST_CASE("annotation: reused sheets with the same suffix cannot share numbers") {
+    const auto reusing = project(R"({"annotation": {"reused_sheet_suffixes": true}})");
+    for (const char* suffix : {"_A", ""}) {
+        qicad::Environment where = environment();
+        where.project = &reusing;
+        auto child = qicad::Schematic::parse(document(parts(childParts("R?", "R?")), "b0000000-0000-4000-8000-000000000001"));
+        REQUIRE_OK(child);
+        where.schematicCache->set(where.projectPath->parent_path() / "child.kicad_sch", std::make_shared<const qicad::Schematic>(std::move(*child)));
+        qicad::Schematic schematic = parsed(suffixed(suffix, suffix) + parts({{.n = 1, .reference = "R?"}}));
+        const auto report = schematic.annotate(where);
+        REQUIRE(!report);
+        CHECK(report.error().message.find("/A/ and /B/") != std::string::npos);
+        CHECK(reference(schematic, 1) == "R?");
+        // The root alone has no file used twice.
+        AnnotationOptions root;
+        root.scope.extent = AnnotationScope::Extent::Sheet;
+        root.scope.sheetPath = rootPath;
+        root.scope.recursive = false;
+        REQUIRE_OK(schematic.annotate(where, root));
+        CHECK(reference(schematic, 1) == "R1");
+    }
+}
+
+TEST_CASE("annotation: copies that show different units are numbered apart, and packaged") {
+    const auto reusing = project(R"({"annotation": {"reused_sheet_suffixes": true}})");
+    std::string copies = parts(
+        {{.n = 11, .reference = "U?", .x = 10, .library = "L:U", .uses = {{pathA, "U?"}, {pathB, "U?"}}},
+         {.n = 12, .reference = "U?", .x = 20, .library = "L:U", .unit = 2, .uses = {{pathA, "U?"}, {pathB, "U?"}}}});
+    // Both symbols are unit 1 and 2 on A, and 2 and 1 on B.
+    const auto setUnit = [&](std::size_t from, const std::string& unit) {
+        const auto at = copies.find("(unit ", copies.find(pathB, from));
+        copies[at + 6] = unit.front();
+        return at;
+    };
+    setUnit(setUnit(0, "2"), "1");
+    const auto child = annotatedChild(suffixed("_A", "_B"), copies, &reusing);
+    CHECK_EQ(reference(*child, 11, pathA) + reference(*child, 12, pathA), std::string("U1_AU1_A"));
+    CHECK_EQ(reference(*child, 11, pathB) + reference(*child, 12, pathB), std::string("U2_BU2_B"));
+}
+
+TEST_CASE("annotation: a number whose suffixed reference is taken is passed over") {
+    // On a sheet of suffix 1, R1 would be R11, which the root has.
+    const auto child = annotatedChild(suffixed("1", "_B") + parts({{.n = 1, .reference = "R11"}}), parts(childParts("R?", "R?")), nullptr);
+    CHECK_EQ(reference(*child, 11, pathA) + reference(*child, 12, pathA), std::string("R21R31"));
+}
+
+TEST_CASE("annotation: annotated power symbols have their sheet's suffix") {
+    const std::vector<Part> had = {{.n = 11, .reference = "#PWR01", .x = 10, .uses = {{pathA, "#PWR01"}, {pathB, "#PWR?"}}}};
+    const auto child = annotatedChild(suffixed("_A", "_B"), parts(had), nullptr);
+    CHECK_EQ(reference(*child, 11, pathA), std::string("#PWR01_A"));
+    CHECK_EQ(reference(*child, 11, pathB), std::string("#PWR?"));
+}
+
+TEST_CASE("annotation: the units of a package on suffixed sheets keep its number, each with its own suffix") {
+    // Unit 2 is on B, but records A's suffix with unit 1, as older files do.
+    const std::vector<Part> had = {
+        {.n = 11, .reference = "U4_A", .x = 10, .library = "L:U", .uses = {{pathA, "U4_A"}, {pathB, "U5_B"}}},
+        {.n = 12, .reference = "U4_A", .x = 20, .library = "L:U", .unit = 2, .uses = {{pathA, "U?"}, {pathB, "U4_A"}}}};
+    const auto child = annotatedChild(suffixed("_A", "_B"), parts(had), nullptr);
+    CHECK_EQ(reference(*child, 11, pathA) + reference(*child, 12, pathB), std::string("U4_AU4_B"));
+    CHECK_EQ(reference(*child, 11, pathB), std::string("U5_B"));
+}
+
+TEST_CASE("annotation: references annotated with their suffix are kept") {
+    const std::vector<Part> had = {{.n = 11, .reference = "R7_A", .x = 10, .uses = {{pathA, "R7_A"}, {pathB, "R?"}}}};
+    const auto child = annotatedChild(suffixed("_A", "_B"), parts(had), nullptr);
+    CHECK_EQ(reference(*child, 11, pathA), std::string("R7_A"));
+    CHECK_EQ(reference(*child, 11, pathB), std::string("R1_B"));
+}
+
+TEST_CASE("annotation: a suffix is made of those of the sheets above, the outermost first") {
+    using namespace qicad::detail;
+    CHECK_EQ(withReferenceSuffix("R1", "_A"), std::string("R1_A"));
+    CHECK_EQ(withReferenceSuffix("R?", "_A"), std::string("R?"));
+    CHECK_EQ(withoutReferenceSuffix("R1_A", "_A"), std::string("R1"));
+    CHECK_EQ(withReferenceSuffix("#PWR1", "_A"), std::string("#PWR1_A"));
+    CHECK_EQ(withoutReferenceSuffix("R_A", "_A"), std::string("R"));
+    CHECK_EQ(withoutReferenceSuffix("_A", "_A"), std::string("_A"));
+    CHECK_EQ(withoutReferenceSuffix("R?", "?"), std::string("R?"));
+    CHECK_EQ(withoutReferenceSuffix("R1_B", "_A"), std::string("R1_B"));
+    CHECK_EQ(displayedReference("U7", "A", "_B"), std::string("U7A_B"));
+    CHECK_EQ(displayedReference("U?", "A", "_B"), std::string("U?A"));
+}
+
+TEST_CASE("annotation: a package's suffix is the least of its units', unless one is there twice") {
+    using qicad::detail::packageSuffixes;
+    CHECK((packageSuffixes({{"U7", "L:U", 1, "_B"}, {"U7", "L:U", 2, "_A"}, {"U8", "L:U", 3, "_C"}, {"U7", "M:U", 3, "_D"}}) ==
+           std::vector<std::string>{"_A", "_A", "_C", "_D"}));
+    CHECK((packageSuffixes({{"U7", "L:U", 1, "_B"}, {"U7", "L:U", 2, ""}}) == std::vector<std::string>{"", ""}));
+    CHECK((packageSuffixes({{"U7", "L:U", 1, "_B"}, {"U7", "L:U", 2, "_B"}, {"U7", "L:U", 1, "_A"}}) == std::vector<std::string>{"_B", "_B", "_A"}));
+}
+
+TEST_CASE("annotation: references recorded without their sheet's suffix are given it, and numbered again if they have no number") {
+    // R7_B has the suffix the other sheet has now, and R8 was annotated before there were any.
+    const std::vector<Part> had = {
+        {.n = 11, .reference = "R7_B", .x = 10, .uses = {{pathA, "R7_B"}, {pathB, "R9_B"}}},
+        {.n = 12, .reference = "R8", .x = 20, .uses = {{pathA, "R8"}, {pathB, "R?"}}}};
+    const auto child = annotatedChild(suffixed("_A", "_B"), parts(had), nullptr);
+    CHECK_EQ(reference(*child, 11, pathA), std::string("R7_B1_A"));
+    CHECK_EQ(reference(*child, 12, pathA), std::string("R8_A"));
+    CHECK_EQ(reference(*child, 11, pathB), std::string("R9_B"));
+    CHECK_EQ(reference(*child, 12, pathB), std::string("R1_B"));
 }

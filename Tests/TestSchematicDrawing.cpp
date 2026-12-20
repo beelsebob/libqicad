@@ -44,7 +44,7 @@ namespace {
     /// common artwork, a De Morgan body for unit 1, and an alternate on pin 1)
     /// and `L:Nand`, which extends it by its local name, placing `placed`, on
     /// `paper`.
-    qicad::Schematic gates(const std::string& placed, const std::string& version = "20261015", const std::string& paper = "A4") {
+    qicad::Schematic gates(const std::string& placed, const std::string& version = "20261130", const std::string& paper = "A4") {
         const std::string pin = "(effects (font (size 1.27 1.27)))";
         const std::string text = "(kicad_sch (version " + version + ") (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"" + paper + "\")"
             "(lib_symbols"
@@ -634,14 +634,20 @@ namespace {
             const std::string effects = "(effects (font (size 1.27 1.27)))";
             const std::string s1 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000001";
             const std::string s2 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000002";
-            auto child = gates("(text \"page ${#} of ${##} in ${SHEETNAME}\" (at 0 40 0) " + effects + " (uuid \"c0000000-0000-4000-8000-000000000001\"))"
-                               "(symbol (lib_id \"L:Gate\") (at 10 20 0) (unit 1) (body_style 1)"
-                               " (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)"
-                               " (uuid \"c0000000-0000-4000-8000-000000000002\")"
-                               " (property \"Reference\" \"U?\" (at 10 15 0) " + effects + ")"
-                               " (instances (project \"p\" (path \"" + s1 + "\" (reference \"U1\") (unit 1))"
-                               " (path \"" + s2 + "\" (reference \"U2\") (unit 1)))))" + childMore,
-                               "20261015", "A3");
+            auto child = gates("(text \"page ${#} of ${##} in ${SHEETNAME}\" (at 0 40 0) " + effects +
+                                   " (uuid \"c0000000-0000-4000-8000-000000000001\"))"
+                                   "(symbol (lib_id \"L:Gate\") (at 10 20 0) (unit 1) (body_style 1)"
+                                   " (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)"
+                                   " (uuid \"c0000000-0000-4000-8000-000000000002\")"
+                                   " (property \"Reference\" \"U?\" (at 10 15 0) " +
+                                   effects +
+                                   ")"
+                                   " (instances (project \"p\" (path \"" +
+                                   s1 +
+                                   "\" (reference \"U1\") (unit 1))"
+                                   " (path \"" +
+                                   s2 + "\" (reference \"U2\") (unit 1)))))" + childMore,
+                               "20261130", "A3");
             REQUIRE_OK(child.write(directory / "child.kicad_sch"));
             root = gates(placedSheet("b0000000-0000-4000-8000-000000000001", "S1", "child.kicad_sch", "2", pins) +
                          placedSheet("b0000000-0000-4000-8000-000000000002", "S2", "child.kicad_sch", "3", pins) + more +
@@ -686,7 +692,7 @@ TEST_CASE("schematic drawing: a page for each use of a sheet, in hierarchy order
     CHECK(drawing->background == hierarchy.environment.stylesheet->schematic.background.color);
 }
 
-TEST_CASE("schematic drawing: a sheet's pages follow it, those with equal numbers by position") {
+TEST_CASE("schematic drawing: a sheet's pages follow it, those of one number as it is written") {
     const test::NumberedSheets sheets("drawing");
     const auto drawing = qicad::detail::drawSchematic(sheets.root, sheets.environment);
     REQUIRE(drawing.has_value());
@@ -694,8 +700,8 @@ TEST_CASE("schematic drawing: a sheet's pages follow it, those with equal number
     for (const auto& page : drawing->pages) {
         titles.push_back(page.title);
     }
-    // A is above B on the root, though after it in the file; N follows B, though its number is the lowest.
-    CHECK((titles == std::vector<std::string>{"/", "/A/", "/B/", "/B/N/"}));
+    // B, page 03, is before A, page 3, though below it on the root; N follows B, though its number is the lowest.
+    CHECK((titles == std::vector<std::string>{"/", "/B/", "/B/N/", "/A/"}));
     // A reference is still looked for by page number, as ERC and netlists do.
     CHECK(shown(drawing->pages[0].operations, "R9 is on N") != nullptr);
 }
@@ -706,7 +712,7 @@ TEST_CASE("schematic drawing: page numbers are repaired, and count across the wh
         test::NumberedSheets sheets("drawing", page);
         const std::string effects = "(effects (font (size 1.27 1.27)))";
         const auto global = qicad::Schematic::parse(
-            "(kicad_sch (version 20261015) (generator test) (uuid \"a0000000-0000-4000-8000-00000000000f\")"
+            "(kicad_sch (version 20261130) (generator test) (uuid \"a0000000-0000-4000-8000-00000000000f\")"
             " (paper \"A4\") (global_label \"G\" (shape input) (at 90 20 0) " +
             effects + " (uuid \"e0000000-0000-4000-8000-00000000000f\") (property \"Intersheetrefs\"" + " \"${INTERSHEET_REFS}\" (at 100 20 0) " + effects +
             ")) (text \"page ${#}\" (at 90 30 0) " + effects + " (uuid \"e0000000-0000-4000-8000-00000000000e\")))");
@@ -877,7 +883,8 @@ TEST_CASE("schematic drawing: pdfData writes a page for each use, named by its i
 
 TEST_CASE("schematic drawing: a symbol's background fills lie under its common artwork") {
     // The text is in common unit 0, before unit 1's filled box in the file.
-    const std::string text = "(kicad_sch (version 20261015) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+    const std::string text =
+        "(kicad_sch (version 20261130) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
         "(lib_symbols (symbol \"L:Box\" (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)"
         " (symbol \"Box_0_1\" (text \"LABEL\" (at 0 0 0) (effects (font (size 1 1)))))"
         " (symbol \"Box_1_1\" (rectangle (start -5 5) (end 5 -5) (stroke (width 0) (type default)) (fill (type background))))))"
@@ -1043,9 +1050,11 @@ TEST_CASE("schematic drawing: dashes and pin decorations as the documents size t
     // An inverted pin: its circle of radius half the number size, touching
     // the body end, and its line from the circle's far side.
     const auto inverted = qicad::Schematic::parse(
-        "(kicad_sch (version 20261015) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+        "(kicad_sch (version 20261130) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
         "(lib_symbols (symbol \"L:Inv\" (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)"
-        " (symbol \"Inv_1_1\" (pin input inverted (at 0 0 0) (length 5) (name \"\" " + effects + ") (number \"1\" " + effects + ")))))"
+        " (symbol \"Inv_1_1\" (pin input inverted (at 0 0 0) (length 5) (name \"\" " +
+        effects + ") (number \"1\" " + effects +
+        ")))))"
         "(symbol (lib_id \"L:Inv\") (at 100 100 0) (unit 1) (body_style 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)"
         " (uuid \"a0000000-0000-4000-8000-000000000002\")))");
     REQUIRE(inverted.has_value());
@@ -1199,4 +1208,136 @@ TEST_CASE("schematic drawing: an overlapping DNP symbol's cross is drawn again")
     }
     // Two strokes a cross, drawn twice.
     CHECK(crosses == 4);
+}
+
+TEST_CASE("schematic drawing: a stacked pin's number as it asks to be shown") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const auto stacked = [&](const std::string& number, const std::string& more) {
+        auto parsed = qicad::Schematic::parse(
+            "(kicad_sch (version 20261130) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+            "(lib_symbols (symbol \"L:S\" (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)"
+            " (symbol \"S_1_1\" (pin input line (at 0 0 0) (length 5) (name \"NAME\" " +
+            effects + ") (number \"" + number + "\" " + effects + ") " + more +
+            "))))"
+            "(symbol (lib_id \"L:S\") (at 100 100 0) (unit 1) (body_style 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)"
+            " (uuid \"a0000000-0000-4000-8000-000000000002\")))");
+        REQUIRE_OK(parsed);
+        return drawn(*parsed);
+    };
+    // The boxes of the icon's bars.
+    const auto bars = [](const std::vector<DrawnPage::Operation>& operations) {
+        std::vector<qicad::geo::Box2d> out;
+        for (const auto& operation : operations) {
+            if (const auto* bar = std::get_if<DrawnPage::Fill>(&operation)) {
+                // Not a text's glyphs, which are filled too.
+                const auto box = bar->shape.boundingBox();
+                if (bar->shape.loops.size() == 1 && bar->shape.loops.front().edges.size() == 4 && std::abs(box.size().x() - 1.27 * 0.8) < 2e-4) {
+                    out.push_back(box);
+                }
+            }
+        }
+        std::ranges::sort(out, {}, [](const auto& box) { return box.min().y(); });
+        return out;
+    };
+    const auto whole = stacked("[10,2,A3]", "");
+    CHECK(shown(whole, "[10,2,A3]") != nullptr);
+    const auto first = stacked("[10,2,A3]", "(number_display first)");
+    CHECK(shown(first, "2") != nullptr);
+    CHECK(shown(first, "[10,2,A3]") == nullptr);
+    CHECK(bars(first).empty());
+    const auto counted = stacked("[10,2,A3]", "(number_display first_and_count)");
+    CHECK(shown(counted, "2") != nullptr);
+    const auto* count = shown(counted, "3");
+    REQUIRE(count != nullptr);
+    const auto heightOf = [](const DrawnPage::Text* line) {
+        return qicad::geo::transformDirection(line->matrix, Vector2d(0.0, 1.0)).magnitude();
+    };
+    CHECK(std::abs(heightOf(count) / heightOf(shown(counted, "2")) - 0.6) < 1e-6);
+    // Three bars along the text, each 4/5 of its size long and 1/8 thick, 3/10 apart.
+    const auto icon = bars(counted);
+    REQUIRE(icon.size() == 3U);
+    for (const auto& bar : icon) {
+        CHECK(std::abs(bar.size().y() - 1.27 / 8.0) < 2e-4);
+    }
+    CHECK(std::abs(icon[1].min().y() - icon[0].min().y() - 1.27 * 0.3) < 2e-4);
+    const auto uncounted = stacked("[10,2,A3]", "(number_display first_and_icon)");
+    CHECK(shown(uncounted, "2") != nullptr);
+    CHECK(shown(uncounted, "3") == nullptr);
+    CHECK(bars(uncounted).size() == 3U);
+    // Alone, it is in the middle of the pin.
+    const auto alone = stacked("[10,2,A3]", "(number_display icon_only)");
+    CHECK(shown(alone, "2") == nullptr);
+    REQUIRE(bars(alone).size() == 3U);
+    CHECK(std::abs((bars(alone)[1].min().x() + bars(alone)[1].max().x()) / 2.0 - 102.5) < 2e-4);
+    const auto onName = stacked("[10,2,A3]", "(stack_icon_on_name yes)");
+    CHECK(shown(onName, "[10,2,A3]") != nullptr);
+    REQUIRE(bars(onName).size() == 3U);
+    CHECK(bars(onName)[0].min().x() > 105.0);
+    // One that is not of several contacts is drawn as it is spelled, with no icon.
+    const auto single = stacked("7", "(number_display first_and_icon) (stack_icon_on_name yes)");
+    CHECK(shown(single, "7") != nullptr);
+    CHECK(bars(single).empty());
+}
+
+TEST_CASE("schematic drawing: a curve's line endings face along it") {
+    const auto parsed = qicad::Schematic::parse(
+        "(kicad_sch (version 20261130) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+        "(ellipse_arc (center 50 50) (major_radius 10) (minor_radius 5) (rotation_angle 0) (start_angle 0) (end_angle 90) (stroke (width 0.2) (type solid))"
+        " (fill (type none)) (start_shape arrow (length 2) (width 1)) (uuid \"a0000000-0000-4000-8000-000000000002\")))");
+    REQUIRE_OK(parsed);
+    // The arc starts at (60, 50), where it runs straight up or down the page.
+    bool found = false;
+    for (const auto& operation : drawn(*parsed)) {
+        if (const auto* head = std::get_if<DrawnPage::Fill>(&operation)) {
+            const auto box = head->shape.boundingBox();
+            found = true;
+            CHECK(std::abs(box.min().x() - 59.5) < 1e-6);
+            CHECK(std::abs(box.max().x() - 60.5) < 1e-6);
+            CHECK(std::abs(box.size().y() - 2.0) < 1e-6);
+        }
+    }
+    CHECK(found);
+}
+
+TEST_CASE("schematic drawing: the size of a line ending, and the line that stops under it") {
+    const auto boxes = [](const std::string& more) {
+        const auto parsed = qicad::Schematic::parse(
+            "(kicad_sch (version 20261130) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+            "(polyline (pts (xy 50 50) (xy 70 50)) (stroke (width 0.2) (type solid)) (fill (type none)) " +
+            more + " (uuid \"a0000000-0000-4000-8000-000000000002\")))");
+        REQUIRE_OK(parsed);
+        std::pair<std::optional<qicad::geo::Box2d>, std::vector<qicad::geo::Box2d>> out;
+        for (const auto& operation : drawn(*parsed)) {
+            if (const auto* head = std::get_if<DrawnPage::Fill>(&operation)) {
+                out.first = head->shape.boundingBox();
+            } else if (const auto* line = std::get_if<DrawnPage::Stroke>(&operation)) {
+                out.second.push_back(std::get<qicad::geo::BRep2d>(line->shape).boundingBox());
+            }
+        }
+        return out;
+    };
+    const auto near = [](double a, double b) {
+        return std::abs(a - b) < 1e-6;
+    };
+    // Neither given, or neither positive: five times the line's width.
+    for (const std::string more : {"(end_shape arrow)", "(end_shape arrow (length 0) (width 0))"}) {
+        const auto [head, lines] = boxes(more);
+        REQUIRE(head.has_value());
+        CHECK(near(head->min().x(), 69.0));
+        CHECK(near(head->size().y(), 1.0));
+        REQUIRE(lines.size() == 1U);
+        CHECK(near(lines[0].max().x(), 69.0));
+    }
+    // Either for both.
+    const auto one = boxes("(end_shape circle (width 2))");
+    REQUIRE(one.first.has_value());
+    CHECK(near(one.first->min().x(), 69.0));
+    CHECK(near(one.first->max().x(), 71.0));
+    // Its own stroke is its outline's alone.
+    const auto outlined = boxes("(end_shape square (length 1) (width 2) (stroke (width 0.4) (type solid)))");
+    REQUIRE(outlined.first.has_value());
+    CHECK(near(outlined.first->size().x(), 1.0));
+    CHECK(near(outlined.first->size().y(), 2.0));
+    REQUIRE(outlined.second.size() == 2U);
+    CHECK(near(outlined.second[0].max().x(), 69.7));
 }

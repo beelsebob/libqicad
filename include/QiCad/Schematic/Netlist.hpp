@@ -70,6 +70,11 @@ namespace qicad::netlist {
         /// The instance path (SchematicSheet::path) of the sheet whose subtree
         /// is exported; none exports the whole hierarchy.
         std::optional<std::string> currentSheet;
+        /// Whether the project's simulator options (NgspiceSettings::options) are written as
+        /// a `.options` line, as KiCad 11 gives its own simulator: after the models, before
+        /// what is saved and the schematic's directives, whose options so win.  Its
+        /// exported netlists have none, and nor does a subcircuit in any case.
+        bool projectOptions = false;
         /// Where libraries embedded in the schematic (`kicad_embed://NAME`)
         /// are extracted to be included, each as `kicad_embedded_CHECKSUM.EXT`
         /// once verified.  None is KiCad's own cache,

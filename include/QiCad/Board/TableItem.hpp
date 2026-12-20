@@ -14,6 +14,29 @@
 
 namespace qicad::board {
 
+    /// `(column (id ID) [(name STRING)] [(justify left|center|right)] [(width L)]
+    /// [(hide B)])`: one column of a generated table, of a stackup table or of a
+    /// drill chart.
+    struct TableColumn {
+        /// The column's identity: for a stackup table, `layer`, `type`,
+        /// `material`, `thickness`, `color`, `epsilon_r` or `loss_tangent`; for
+        /// a drill chart, one of its own.
+        std::string id;
+        /// The heading; absent means the default for `id`.
+        std::optional<std::string> name;
+        /// Absent means right for `thickness`, `epsilon_r` and `loss_tangent` in
+        /// a stackup table, and right for `tolerance` in a drill chart, and left
+        /// for the others.
+        std::optional<HorizontalJustification> justification;
+        /// From 0, which means automatic, to 1000.
+        double width = 0.0;
+        /// A hidden column keeps its place here, but has no cells.
+        bool hidden = false;
+        Extra extra;  ///< What else it holds: comments, and members this library does not type.
+
+        friend bool operator==(const TableColumn&, const TableColumn&) = default;
+    };
+
     /// `(table_cell TEXT (start X Y) (end X Y) ...)`: a text box in a table,
     /// whose `text` is held as a TextBoxItem's: its start is the position, and
     /// `end` and `points` stay in board coordinates.

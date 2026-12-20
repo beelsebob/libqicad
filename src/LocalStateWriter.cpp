@@ -26,6 +26,9 @@ namespace qicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const localState::FileState& v);
     static Json encode(WriteContext& ctx, const std::string& path, const localState::ProjectState& v);
     static Json encode(WriteContext& ctx, const std::string& path, const localState::GitSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const localState::WorkspaceBinding& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const localState::WorkspaceBase& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const localState::WorkspaceState& v);
 
     // 32 lowercase hexadecimal digits, most significant first, with an
     // underscore every eight digits counting from the right.
@@ -53,6 +56,7 @@ namespace qicad::detail {
         w.optional("zones", v.zones);
         w.optional("images", v.images);
         w.optional("shapes", v.shapes);
+        w.optional("outside_group", v.outsideGroup);
         return w.take();
     }
 
@@ -148,6 +152,32 @@ namespace qicad::detail {
         return w.take();
     }
 
+    static Json encode(WriteContext& ctx, const std::string& path, const localState::WorkspaceBinding& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("backend", v.backend);
+        w.optional("workspace_id", v.workspaceId);
+        w.optional("binding", v.binding);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const localState::WorkspaceBase& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("revision_id", v.revisionId);
+        w.optional("revision_label", v.revisionLabel);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const localState::WorkspaceState& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("disabled_here", v.disabledHere);
+        w.optional("items", v.items);
+        w.optional("accounts", v.accounts);
+        w.optional("login_endpoint", v.loginEndpoint);
+        w.optional("items_binding", v.itemsBinding);
+        w.optional("bases", v.bases);
+        return w.take();
+    }
+
     static Json encode(WriteContext& ctx, const std::string& path, const LocalState& v, bool omitGit) {
         ObjectWriter w(ctx, path, v.extra());
         w.optional("meta", v.metadata());
@@ -157,6 +187,7 @@ namespace qicad::detail {
         w.optional("open_jobsets", v.openJobsets());
         w.optional("net_inspector_panel", v.netInspectorPanel());
         w.optional("git", v.gitSettings());
+        w.optional("workspace", v.workspace());
         Json document = w.take();
         if (omitGit) {
             document.erase("git");

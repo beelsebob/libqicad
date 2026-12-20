@@ -13,26 +13,6 @@
 
 namespace qicad::board {
 
-    /// `(column (id ID) [(name STRING)] [(justify left|center|right)] [(width L)]
-    /// [(hide B)])`
-    struct StackupTableColumn {
-        /// `layer`, `type`, `material`, `thickness`, `color`, `epsilon_r` or
-        /// `loss_tangent`.
-        std::string id;
-        /// The heading; absent means the default for `id`.
-        std::optional<std::string> name;
-        /// Absent means right for `thickness`, `epsilon_r` and `loss_tangent`, and
-        /// left for the others.
-        std::optional<HorizontalJustification> justification;
-        /// From 0, which means automatic, to 1000.
-        double width = 0.0;
-        /// A hidden column keeps its place here, but has no cells.
-        bool hidden = false;
-        Extra extra;  ///< What else it holds: comments, and members this library does not type.
-
-        friend bool operator==(const StackupTableColumn&, const StackupTableColumn&) = default;
-    };
-
     /// The unit a stackup table shows a thickness in.
     enum class StackupTableUnits {
         Millimetres,  ///< Millimetres.
@@ -53,7 +33,7 @@ namespace qicad::board {
         /// In order of display; none means all seven, in the order `id` lists them.
         /// Columns with an unknown `id`, or one already used, are not shown, and are
         /// kept in `extra`.
-        std::vector<StackupTableColumn> columns;
+        std::vector<TableColumn> columns;
         /// What each row of cells is of, by its index, 0 being the heading:
         /// `L:F.Cu` for a layer, `D:F.Cu:0` for the first sublayer of the dielectric
         /// below one.

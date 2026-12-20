@@ -25,12 +25,15 @@ namespace qicad::schematic {
         friend bool operator==(const Mirror&, const Mirror&) = default;
     };
 
-    /// A placed pin: exactly `(pin NUMBER (uuid U) [(alternate NAME)])`.  The
-    /// UUID is the placed pin's own identity (library pins have none).
+    /// A placed pin: exactly `(pin NUMBER (uuid U) [(custom_property "KEY" "VALUE")
+    /// ...] [(alternate NAME)])`.  The UUID is the placed pin's own identity
+    /// (library pins have none), and the properties belong to this placed pin,
+    /// not to the library pin it came from.
     struct SymbolInstancePin {
         std::string number;                    ///< The pin's number.
         std::optional<Uuid> uuid;              ///< Its UUID, if it has one.
         std::optional<std::string> alternate;  ///< The name of the alternate function it is given.
+        CustomProperties customProperties;     ///< Its `custom_property` records.
 
         friend bool operator==(const SymbolInstancePin&, const SymbolInstancePin&) = default;
     };

@@ -6,11 +6,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <numbers>
-#include <variant>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "QiCad/Board.hpp"
@@ -21,6 +23,8 @@
 #include "QiCad/Schematic/ItemModification.hpp"
 #include "QiCad/Schematic/Items.hpp"
 #include "TestFramework.hpp"
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -58,13 +62,13 @@ namespace {
         return std::move(*parsed);
     }
 
-    qicad::Result<qicad::schematic::ItemModificationReport> modified(qicad::Schematic& document, const std::string& predicate,
-                                                                     const std::string& transform) {
+    qicad::Result<qicad::schematic::ItemModificationReport> modified(qicad::Schematic& document, const std::string& predicate, const std::string& transform,
+                                                                     const qicad::Environment& environment = {}) {
         auto test = qicad::schematic::parseItemPredicate(predicate);
         REQUIRE_OK(test);
         auto change = qicad::schematic::parseItemTransform(transform);
         REQUIRE_OK(change);
-        return document.modifyItems({}, *test, *change);
+        return document.modifyItems(environment, *test, *change);
     }
 
     template <class T>
@@ -499,4 +503,38 @@ TEST_CASE("Board::modifyItems turns and fades images") {
     CHECK(near(image->position().position.x(), 5));
     CHECK(image->opacity == 0.5);
     CHECK(!modified(document, "@type == 'Image'", "@opacity = 2"));
+}
+
+TEST_CASE("Schematic::modifyItems turns and fades images") {
+    qicad::Schematic document = schematic("(image (at 5 5) (uuid \"" + uuid(77) + "\") (data AAAA))");
+    REQUIRE_OK(modified(document, "@type == 'Image' && @orientation == 0 && @opacity == 1", "[@orientation = 90, @opacity = 0.5]"));
+    const auto* image = all<qicad::schematic::ImageItem>(document).at(0);
+    CHECK(near(image->position().angle.degrees(), 90));
+    CHECK(near(image->position().position.x(), 5));
+    CHECK(image->opacity == 0.5);
+    CHECK(!modified(document, "@type == 'Image'", "@opacity = 2"));
+}
+
+TEST_CASE("Schematic::modifyItems: a sheet's reference suffix must be one that references can end in") {
+    qicad::Schematic document = schematic(std::format(
+        "(sheet (at 10 10) (size 10 10) (stroke (width 0) (type solid)) (fill (color 0 0 0 0)) (uuid \"{}\") (property \"Sheetname\" \"A\" (at 10 9 0)) "
+        "(property \"Sheetfile\" \"a.kicad_sch\" (at 10 21 0)))\n",
+        uuid(13)));
+    const fs::path directory = fs::temp_directory_path() / "qicad-reference-suffix";
+    fs::create_directories(directory);
+    std::ofstream(directory / "a.kicad_sch") << schematicText("");
+    qicad::Environment environment;
+    environment.projectPath = directory / "root.kicad_pro";
+    environment = environment.forSchematic(document, (directory / "root.kicad_sch").string());
+    for (const std::string wrong : {"1A", "A B", "A?", "A,B"}) {
+        const auto refused = modified(document, "@type == 'Sheet'", "[Reference Suffix = '" + wrong + "']", environment);
+        REQUIRE(!refused);
+        CHECK(refused.error().message.find("must not start with a digit") != std::string::npos);
+    }
+    const auto set = modified(document, "@type == 'Sheet'", "[Reference Suffix = '_A1']", environment);
+    fs::remove_all(directory);
+    REQUIRE_OK(set);
+    const auto* suffix = fieldNamed(all<qicad::schematic::SheetItem>(document).at(0)->properties, "Reference Suffix");
+    REQUIRE(suffix != nullptr);
+    CHECK_EQ(suffix->text.text, std::string("_A1"));
 }

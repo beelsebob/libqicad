@@ -71,7 +71,7 @@ namespace {
             properties += property(name, value, false);
         }
         auto result = qicad::Schematic::parse(
-            "(kicad_sch (version 20261015) (generator \"test\") (uuid \"" + root +
+            "(kicad_sch (version 20261130) (generator \"test\") (uuid \"" + root +
             "\") (paper \"A4\") (lib_symbols) (symbol (lib_id \"Device:C\") (at 10 20 0) (unit 1) (body_style 1) (exclude_from_sim no) (in_bom yes) "
             "(on_board yes) (in_pos_files yes) (dnp no) (uuid \"e0000000-0000-4000-8000-000000000001\")" +
             properties + " (instances" + more + " (project \"demo\" (path \"/" + root + "\" (reference \"C1\") (unit 1)" + variant(lite) +

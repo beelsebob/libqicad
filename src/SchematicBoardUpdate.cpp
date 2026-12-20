@@ -58,9 +58,14 @@ namespace qicad {
             /// The footprint path that names it: the sheet path below the
             /// top-level sheet, then the symbol's UUID.
             std::string path;
-            /// Its reference there, as stored, and its unit.
+            /// The reference of its component, and its unit.
             std::string reference;
             std::int64_t unit = 1;
+            /// The reference of its own, that its instance records, and what that and
+            /// its component's end in.
+            std::string own = {};
+            std::string suffix = {};
+            std::string packageSuffix = {};
         };
 
         /// The UUID prefix of `pages[page]`: `/`, then each sheet UUID below
@@ -325,7 +330,11 @@ namespace qicad {
                     continue;
                 }
                 Use use{page, project.fileOf.at(here.document), item, prefix + symbol->uuid()->str(), {}, symbol->unit.value_or(1)};
-                use.reference = schematic::SymbolUse(*symbol, here.sheet.path, project.projectName).field("Reference", true);
+                const std::string recorded = schematic::SymbolUse(*symbol, here.sheet.path, project.projectName).field("Reference", true);
+                use.reference = here.packageReferenceOf(*symbol, recorded);
+                use.own = here.referenceOf(*symbol, recorded);
+                use.suffix = here.referenceSuffix;
+                use.packageSuffix = use.reference.substr(std::min(here.baseOf(*symbol, recorded).size(), use.reference.size()));
                 for (const auto& each : symbol->instances) {
                     for (const auto& instance : each.paths) {
                         if (instance.path == here.sheet.path && instance.unit) {
@@ -476,7 +485,11 @@ namespace qicad {
                         auto& projects = symbol.instances;
                         const auto isUse = [&path](const schematic::SymbolSheetInstance& instance) { return instance.path == path; };
                         const auto [own, index] = project.recordOf(projects, path, isUse);
-                        projects[own].paths[index].reference = reference;
+                        // A unit on a sheet of another suffix than its package's records its own.
+                        const std::string base = detail::withoutReferenceSuffix(reference, use.packageSuffix);
+                        projects[own].paths[index].reference = use.suffix != use.packageSuffix && (use.packageSuffix.empty() || base != reference)
+                                                                   ? detail::withReferenceSuffix(base, use.suffix)
+                                                                   : reference;
                         if (!projects[own].paths[index].unit) {
                             projects[own].paths[index].unit = use.unit;
                         }
@@ -716,7 +729,7 @@ namespace qicad {
                             const auto [own, index] = project.recordOf(projects, path, isUse);
                             auto& record = projects[own].paths[index];
                             if (!record.reference) {
-                                record.reference = uses[*use].reference;
+                                record.reference = uses[*use].own;
                             }
                             record.unit = unit;
                             if (!symbol.unit || usesOfSheet(uses[*use]) == 1) {

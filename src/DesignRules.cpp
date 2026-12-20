@@ -111,9 +111,10 @@ namespace qicad {
             {Check::SilkscreenEdgeClearance, "silk_edge_clearance", Severity::Warning, MarkerType::SilkscreenEdgeClearance, unstable,
              constraints<ConstraintType::SilkscreenClearance>},
             {Check::TextHeight, "text_height", Severity::Warning, MarkerType::TextHeight, stable, constraints<ConstraintType::TextHeight>},
-            {Check::TextThickness, "text_thickness", Severity::Warning, MarkerType::TextThickness, stable, constraints<ConstraintType::TextThickness>},
+            {Check::LineWidth, "line_width", Severity::Warning, MarkerType::LineWidth, stable, constraints<ConstraintType::LineWidth>},
             // The web's width is the board's setting: a solder_mask_sliver rule is not consulted.
-            {Check::SolderMaskBridge, "solder_mask_bridge", Severity::Error, MarkerType::SolderMaskBridge, stableItems, constraints<ConstraintType::BridgedMask>},
+            {Check::SolderMaskBridge, "solder_mask_bridge", Severity::Error, MarkerType::SolderMaskBridge, stableItems,
+             constraints<ConstraintType::BridgedMask>},
             {Check::LengthOutOfRange, "length_out_of_range", Severity::Error, MarkerType::LengthOutOfRange, unstable, constraints<ConstraintType::Length>},
             {Check::NetChainStubLength, "net_chain_stub_length", Severity::Error, MarkerType::NetChainStubTooLong, unstable,
              constraints<ConstraintType::StubLength>},
@@ -232,7 +233,7 @@ namespace qicad {
             "DRCET_SILK_EDGE_CLEARANCE",
             "DRCET_SOLDERMASK_BRIDGE",
             "DRCET_TEXT_HEIGHT",
-            "DRCET_TEXT_THICKNESS",
+            "DRCET_LINE_WIDTH",
             "DRCET_LENGTH_OUT_OF_RANGE",
             "DRCET_SKEW_OUT_OF_RANGE",
             "DRCET_VIA_COUNT_OUT_OF_RANGE",
@@ -531,8 +532,8 @@ namespace qicad {
                     return one ? "Track angle out of range" : "Track angles out of range";
                 case Check::TextHeight:
                     return one ? "Text height out of range" : "Text heights out of range";
-                case Check::TextThickness:
-                    return one ? "Text thickness out of range" : "Text thicknesses out of range";
+                case Check::LineWidth:
+                    return one ? "Line width out of range" : "Line widths out of range";
                 case Check::ItemsNotAllowed:
                     return one ? "Item not allowed" : "Items not allowed";
                 case Check::AssertionFailure:
@@ -669,6 +670,18 @@ namespace qicad {
                 items.push_back(std::move(entry));
             }
             out["items"] = std::move(items);
+            // The violation's own place, when it has one: its first location's
+            // layer, and its point unless the layer is unknown and the point
+            // is the origin's.  The locations keep their own, as they were.
+            if (!violation.locations.empty()) {
+                const auto& location = violation.locations.front();
+                if (location.layer) {
+                    out["layer"] = *location.layer;
+                    out["pos"] = Json::array({location.point.x(), location.point.y()});
+                } else if (location.point.x() != 0.0 || location.point.y() != 0.0) {
+                    out["pos"] = Json::array({location.point.x(), location.point.y()});
+                }
+            }
             Json locations = Json::array();
             for (const auto& location : violation.locations) {
                 Json entry = Json::object();
@@ -768,7 +781,7 @@ namespace qicad {
                 case Check::InvalidOutline:
                 case Check::TextOnEdgeCuts:
                 case Check::TextHeight:
-                case Check::TextThickness:
+                case Check::LineWidth:
                 case Check::CourtyardsOverlap:
                 case Check::MalformedCourtyard:
                 case Check::MissingCourtyard:
@@ -854,6 +867,9 @@ namespace qicad {
         }
 
         std::optional<Check> check(std::string_view identifier) noexcept {
+            if (identifier == "text_thickness") {
+                return Check::LineWidth;
+            }
             if (identifier == "hole_near_hole") {
                 return Check::HoleToHole;
             }
@@ -880,6 +896,10 @@ namespace qicad {
         }
 
         std::optional<MarkerType> markerType(std::string_view identifier) noexcept {
+            // Its name up to KiCad 10.
+            if (identifier == "DRCET_TEXT_THICKNESS") {
+                return MarkerType::LineWidth;
+            }
             const auto found = std::ranges::find(markerNames, identifier);
             return found == markerNames.end() ? std::nullopt : std::optional(static_cast<MarkerType>(found - markerNames.begin()));
         }
@@ -1137,6 +1157,12 @@ namespace qicad {
             };
             if (const auto order = fault(a) <=> fault(b); order != 0) {
                 return order < 0;
+            }
+            // So is each width of a text box: its border's, and its text's.
+            const bool strokesA = std::holds_alternative<TextStrokes>(a.detail);
+            const bool strokesB = std::holds_alternative<TextStrokes>(b.detail);
+            if (strokesA != strokesB) {
+                return strokesB;
             }
             // Two assertions an item fails are each a failure of their own.
             const auto expression = [](const Violation& violation) -> std::optional<std::string_view> {

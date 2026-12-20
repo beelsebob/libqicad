@@ -255,7 +255,7 @@ namespace qicad {
                                 }
                                 path.out += drawingNumber(op.width * scale) + " setlinewidth stroke\ngrestore\n";
                             } else if constexpr (std::is_same_v<O, DrawnPage::Image>) {
-                                // No opacity: see-through pixels are blended with the background.
+                                // No opacity: see-through pixels, and a faded image's, are blended with the background.
                                 const detail::DecodedImage& pixels = drawing.images[op.image].pixels;
                                 const geo::Matrix3x3d m = toPage * op.matrix;
                                 const std::string w = std::to_string(pixels.width);
@@ -266,7 +266,7 @@ namespace qicad {
                                 constexpr std::string_view hex = "0123456789abcdef";
                                 std::size_t column = 0;
                                 for (std::size_t at = 0; at + 3 < pixels.rgba.size(); at += 4) {
-                                    const double a = pixels.rgba[at + 3] / 255.0;
+                                    const double a = pixels.rgba[at + 3] / 255.0 * op.opacity.value_or(1.0);
                                     for (std::size_t c = 0; c < 3; ++c) {
                                         const auto v = static_cast<unsigned>(std::lround(pixels.rgba[at + c] * a + drawing.background[c] * (1.0 - a)));
                                         path.out += hex[(v >> 4U) & 0xFU];

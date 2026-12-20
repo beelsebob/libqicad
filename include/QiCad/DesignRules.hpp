@@ -12,7 +12,7 @@
 /// `padstack_invalid`; the board's edge and physical clearance, which are
 /// `copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`
 /// and `physical_clearance`; and items one at a time, which are `track_width`,
-/// `track_segment_length`, `track_angle`, `text_height`, `text_thickness`,
+/// `track_segment_length`, `track_angle`, `text_height`, `line_width`,
 /// `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`; how
 /// copper connects, which are `unconnected_items`, `track_dangling`, `isolated_copper` and
 /// `starved_thermal`; copper's shape, which is `copper_sliver`; footprints' courtyards, which are `courtyards_overlap`,
@@ -116,7 +116,7 @@ namespace qicad {
             SilkscreenOverCopper,                    ///< `silk_over_copper`: silkscreen over an opening in the solder mask.
             SilkscreenEdgeClearance,                 ///< `silk_edge_clearance`: silkscreen too close to the board's edge.
             TextHeight,                              ///< `text_height`: text too low or too high.
-            TextThickness,                           ///< `text_thickness`: text too thin or too thick.
+            LineWidth,                               ///< `line_width`, once `text_thickness`: text, graphics or borders too thin or too thick.
             SolderMaskBridge,                        ///< `solder_mask_bridge`: one opening in the solder mask over copper of different nets.
             LengthOutOfRange,                        ///< `length_out_of_range`: a net routed too short or too long.
             NetChainStubLength,                      ///< `net_chain_stub_length`: a branch off a net chain's trunk too short or too long.
@@ -240,7 +240,7 @@ namespace qicad {
             SilkscreenEdgeClearance,                 ///< `DRCET_SILK_EDGE_CLEARANCE`.
             SolderMaskBridge,                        ///< `DRCET_SOLDERMASK_BRIDGE`.
             TextHeight,                              ///< `DRCET_TEXT_HEIGHT`.
-            TextThickness,                           ///< `DRCET_TEXT_THICKNESS`.
+            LineWidth,                               ///< `DRCET_TEXT_THICKNESS`.
             LengthOutOfRange,                        ///< `DRCET_LENGTH_OUT_OF_RANGE`.
             SkewOutOfRange,                          ///< `DRCET_SKEW_OUT_OF_RANGE`.
             ViaCountOutOfRange,                      ///< `DRCET_VIA_COUNT_OUT_OF_RANGE`.
@@ -659,9 +659,15 @@ namespace qicad {
             friend bool operator==(const ClearanceStretches&, const ClearanceStretches&) = default;
         };
 
+        /// line_width: that what was measured is the strokes of text, not a line.  So a text
+        /// box whose border and text are both too thin has two violations.
+        struct TextStrokes {
+            friend bool operator==(const TextStrokes&, const TextStrokes&) = default;
+        };
+
         /// What a violation has beyond items, locations and a measurement.
-        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault, OutlineProblem, MissingProfile,
-                                    ClearanceStretches>;
+        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault, OutlineProblem,
+                                    MissingProfile, ClearanceStretches, TextStrokes>;
 
         /// Something wrong with a board.
         struct Violation {

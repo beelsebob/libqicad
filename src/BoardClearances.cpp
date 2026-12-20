@@ -370,7 +370,7 @@ namespace qicad {
             /// A rule gives `silk_clearance`, which also holds against what is on the courtyard and
             /// fabrication layers.
             bool silkRules = false;
-            /// A rule asks of any item whatever: `text_height`, `text_thickness`, `disallow` or
+            /// A rule asks of any item whatever: `text_height`, `line_width`, `disallow` or
             /// `assertion`.  So every item has to be known, on any layer.
             bool everyItem = false;
             /// The constraints with a rule that can be applied.
@@ -1026,11 +1026,11 @@ namespace qicad {
             return type == ConstraintType::HoleToHole || type == ConstraintType::HoleSize || type == ConstraintType::HoleAspectRatio ||
                    type == ConstraintType::AnnularWidth || type == ConstraintType::ViaDiameter || type == ConstraintType::MicroviaStackDepth ||
                    type == ConstraintType::TrackWidth || type == ConstraintType::TrackSegmentLength || type == ConstraintType::TrackAngle ||
-                   type == ConstraintType::TextHeight || type == ConstraintType::TextThickness || type == ConstraintType::ConnectionWidth ||
+                   type == ConstraintType::TextHeight || type == ConstraintType::LineWidth || type == ConstraintType::ConnectionWidth ||
                    type == ConstraintType::SolderMaskExpansion || type == ConstraintType::Length || type == ConstraintType::Skew ||
                    type == ConstraintType::ViaCount || type == ConstraintType::DifferentialPairGap || type == ConstraintType::DifferentialPairUncoupled ||
-                   type == ConstraintType::NetChainLength || type == ConstraintType::StubLength ||
-                   type == ConstraintType::SolderPasteAbsoluteMargin || type == ConstraintType::SolderPasteRelativeMargin;
+                   type == ConstraintType::NetChainLength || type == ConstraintType::StubLength || type == ConstraintType::SolderPasteAbsoluteMargin ||
+                   type == ConstraintType::SolderPasteRelativeMargin;
         }
 
         /// Whether a constraint's values are plain numbers rather than lengths.
@@ -1157,6 +1157,9 @@ namespace qicad {
                         const auto value = customRules::checkValue(constraint->type, text);
                         const bool plain = unitless(constraint->type);
                         const auto dimension = plain ? customRules::Dimension::None : customRules::Dimension::Length;
+                        if (constraint->type == ConstraintType::TrackAngle && value && value->value && value->dimension == customRules::Dimension::Angle) {
+                            return value->value;
+                        }
                         const bool time = timed && value && value->value && value->dimension == customRules::Dimension::Time;
                         if (!time && (!value || !value->value || value->dimension != dimension)) {
                             warn("its " + std::string(customRules::to_string(constraint->type)) + " is not a fixed " + (plain ? "number" : "length") +
@@ -1378,8 +1381,10 @@ namespace qicad {
                                                         return constraint.type == customRules::ConstraintType::SilkscreenClearance;
                                                     }));
                 data.everyItem = data.everyItem || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
-                                                        return constraint.type == customRules::ConstraintType::TextHeight || constraint.type == customRules::ConstraintType::TextThickness ||
-                                                               constraint.type == customRules::ConstraintType::Disallow || constraint.type == customRules::ConstraintType::Assertion;
+                                                        return constraint.type == customRules::ConstraintType::TextHeight ||
+                                                               constraint.type == customRules::ConstraintType::LineWidth ||
+                                                               constraint.type == customRules::ConstraintType::Disallow ||
+                                                               constraint.type == customRules::ConstraintType::Assertion;
                                                     }));
             }
         }

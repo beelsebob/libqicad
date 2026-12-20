@@ -44,7 +44,7 @@ namespace qicad::detail {
         std::size_t item = 0;
         const schematic::SymbolInstanceItem* symbol = nullptr;
         const ResolvedSymbol* resolved = nullptr;
-        /// Its base reference, without a unit suffix, and that lowered (ASCII).
+        /// Its reference (SchematicPage::packageReferenceOf()), without a unit suffix, and that lowered (ASCII).
         std::string reference;
         std::string key;
         std::int64_t unit = 1;
@@ -54,11 +54,13 @@ namespace qicad::detail {
         /// How many logical units its definition has (at least 1).
         std::int64_t units = 1;
         /// Its flags in base and in the active variant: its own (with its
-        /// variant record), and in effect (with its enclosing sheets').
+        /// variant record), and in effect (see NetlistDesign::effectiveFlags()).
         AssemblyFlags baseOwn;
         AssemblyFlags activeOwn;
         AssemblyFlags base;
         AssemblyFlags active;
+        /// The rule areas of its page that touch it and have flags to give.
+        std::vector<const schematic::RuleAreaItem*> areas;
     };
 
     /// A pin of a placed symbol on a net.
@@ -101,6 +103,9 @@ namespace qicad::detail {
         /// top-level sheet's, shown by the project alone, if it is one of several.
         std::vector<std::string> humanPaths;
         SchematicGraph graph;
+        /// For each page, the rule areas of its parent's that touch the sheet
+        /// symbol placing it and have flags to give.
+        std::vector<std::vector<const schematic::RuleAreaItem*>> sheetAreas;
         /// Page by page, in document order.
         std::vector<NetlistPlacement> placements;
         /// By page and item.
@@ -108,7 +113,7 @@ namespace qicad::detail {
         /// The named scalar nets, in the connectivity's order.
         std::vector<NetlistNet> nets;
         /// The variants declared: those the project's `schematic.variants`
-        /// names and those symbol and sheet instances record, by name, with
+        /// names and those symbols, sheets and rule areas record, by name, with
         /// their descriptions (empty for none).
         std::map<std::string, std::string> variants;
         std::string source;
@@ -139,6 +144,23 @@ namespace qicad::detail {
         /// That text as shown (empty when there is none).
         [[nodiscard]] std::string shownField(std::size_t placement, std::string_view name, const std::optional<std::string>& variantName) const;
 
+        /// The flags the sheets a page is in give what is on it in `variantName`
+        /// (none for base): those of the sheet symbol placing it, of the rule
+        /// areas touching that, and so on of each above it.  Each source is
+        /// resolved in the variant alone; a flag any of them sets is set, so an
+        /// area's variant can clear only what the area itself sets.
+        [[nodiscard]] SheetStatus sheetFlags(std::size_t page, const std::optional<std::string>& variantName) const;
+        /// Those and the flags of the rule areas touching a placement.
+        [[nodiscard]] SheetStatus flagsAround(const NetlistPlacement& placement, const std::optional<std::string>& variantName) const;
+        /// The flags in effect for a placement in `variantName`: its own, those of
+        /// the rule areas touching it, and its page's (sheetFlags()).  Areas say
+        /// nothing of position files.
+        [[nodiscard]] AssemblyFlags effectiveFlags(const NetlistPlacement& placement, const std::optional<std::string>& variantName) const;
+
+        /// The extents of what is drawn on a page under the active variant; those
+        /// missing when it cannot be drawn, which adds to `problems` the first time.
+        [[nodiscard]] const PageMarks& marks(std::size_t page, std::vector<Error>& problems) const;
+
         /// A placement's base or active flags.
         [[nodiscard]] const AssemblyFlags& flags(std::size_t placement, bool activeVariant) const {
             return activeVariant ? placements[placement].active : placements[placement].base;
@@ -161,6 +183,8 @@ namespace qicad::detail {
     private:
         mutable std::map<std::pair<std::size_t, std::string>, Environment> _symbolScopes;
         mutable std::map<std::size_t, Environment> _sheetScopes;
+        mutable std::map<std::size_t, PageMarks> _marks;
+
         mutable std::map<std::string, std::optional<std::set<std::string>>> _footprintPads;
         mutable std::map<std::pair<std::string, std::string>, std::string> _referenceFootprints;
     };

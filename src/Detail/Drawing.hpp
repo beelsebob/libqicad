@@ -96,6 +96,8 @@ namespace qicad::detail {
         struct Image {
             std::size_t image;
             geo::Matrix3x3d matrix;
+            /// Its opacity, 0 to 1; absent is 1.
+            std::optional<double> opacity;
         };
         /// A line of `text` (UTF-8), invisible, for finding and copying: it
         /// spans the unit square (x right along the line, y down) placed by

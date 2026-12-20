@@ -38,7 +38,7 @@ namespace {
     }
 
     constexpr int kiCad10Format = 20251024;
-    constexpr int kiCad11Format = 20261015;
+    constexpr int kiCad11Format = 20261130;
 
     SymbolLibrary library(std::string_view symbols, int version = kiCad10Format) {
         auto out = SymbolLibrary::parse(std::format(R"((kicad_symbol_lib (version {}) (generator "test") {}))", version, symbols));

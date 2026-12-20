@@ -119,8 +119,8 @@ namespace {
     }
 
     qicad::Schematic schematic(const std::string& items) {
-        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + library() +
-                                              items + "(sheet_instances (path \"/\" (page \"1\"))))");
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
+                                              library() + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
     }

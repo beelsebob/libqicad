@@ -9,7 +9,7 @@ namespace qicad::symbolLibrary {
     /// Format versions that change how a symbol library is read.
     namespace versions {
         /// Newest format this library reads, and the format it writes.
-        inline constexpr std::int64_t current = 20261015;
+        inline constexpr std::int64_t current = 20261130;
         /// The initial modern (S-expression) symbol-library format.
         inline constexpr std::int64_t oldest = 20200126;
         inline constexpr std::int64_t generator = 20200827;           ///< `generator` replaced `host`
@@ -26,6 +26,9 @@ namespace qicad::symbolLibrary {
         inline constexpr std::int64_t stackedPins = 20250901;         ///< Stacked-pin notation `[ITEM,...]`
         inline constexpr std::int64_t stackedPinEscapes = 20260622;   ///< Escapes in stacked-pin items
         inline constexpr std::int64_t fontBaseThickness = 20260826;   ///< Bold stroke-font thickness is the base width
+        inline constexpr std::int64_t pinMetadata = 20261106;         ///< Advanced with the schematic's pin `custom_property`
+        inline constexpr std::int64_t pinStackDisplay = 20261123;     ///< Pin `number_display` and `stack_icon_on_name`
+        inline constexpr std::int64_t ellipseArcEndings = 20261130;   ///< Line endings on elliptical arcs
     }  // namespace versions
 
 }  // namespace qicad::symbolLibrary

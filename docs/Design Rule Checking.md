@@ -211,7 +211,9 @@ selection; it does not alter the custom-rule or board setting.
 | courtyards_overlap, malformed_courtyard, pth_inside_courtyard, npth_inside_courtyard | error | Courtyard geometry |
 | missing_courtyard | ignore | Missing courtyard |
 | item_on_disabled_layer, invalid_outline | error | Board validity |
-| silk_overlap, silk_over_copper, silk_edge_clearance, text_height, text_thickness | warning | Silk/text checks |
+| silk_overlap, silk_over_copper, silk_edge_clearance, text_height | warning | Silk and text-height checks |
+| text_thickness | warning | KiCad 10 text stroke check |
+| line_width | warning | KiCad 11 text strokes, graphics and enabled text-box borders |
 | solder_mask_bridge, solder_mask_sliver | error | Mask apertures; the latter is the persisted-name alias of the former. |
 | length_out_of_range, net_chain_stub_length, net_chain_return_path, net_chain_tuning_profiles, skew_out_of_range, too_many_vias, diff_pair_gap_out_of_range, diff_pair_uncoupled_length_too_long | error | Route length, chain, skew, via-count, or differential-pair constraint |
 | mirrored_text_on_front_layer, nonmirrored_text_on_back_layer | warning | Readability |
@@ -314,7 +316,8 @@ not be offered as a durable marker exclusion.
 | silk_edge_clearance | DRCET_SILK_EDGE_CLEARANCE |
 | solder_mask_bridge, solder_mask_sliver | DRCET_SOLDERMASK_BRIDGE |
 | text_height | DRCET_TEXT_HEIGHT |
-| text_thickness | DRCET_TEXT_THICKNESS |
+| text_thickness (KiCad 10) | DRCET_TEXT_THICKNESS |
+| line_width (KiCad 11) | DRCET_LINE_WIDTH (reads the DRCET_TEXT_THICKNESS alias) |
 | length_out_of_range | DRCET_LENGTH_OUT_OF_RANGE |
 | skew_out_of_range | DRCET_SKEW_OUT_OF_RANGE |
 | too_many_vias | DRCET_VIA_COUNT_OUT_OF_RANGE |
@@ -401,7 +404,9 @@ so a negative custom clearance remains meaningful.
 | length, skew, via_count, net_chain_length, stub_length, return_path | custom rule; matching chain/tuning profile | no requirement when absent |
 | thermal_relief_gap, thermal_spoke_width | pad/local override; custom rule; footprint inheritance; zone setting | no separate project floor |
 | connection_width | custom rule | `rules.min_connection`, then no positive floor |
-| text_height, text_thickness | custom rule | `rules.min_text_height` / `rules.min_text_thickness` on F.SilkS and B.SilkS only |
+| text_height | custom rule | `rules.min_text_height` on F.SilkS and B.SilkS only |
+| text_thickness (KiCad 10) | custom rule | `rules.min_text_thickness` on F.SilkS and B.SilkS only |
+| line_width (KiCad 11) | custom rule, including the old `text_thickness` spelling | `rules.min_silk_line_width`, default 0.08 mm on F.SilkS and B.SilkS only |
 | courtyard_clearance | custom rule | 0 |
 | silk_clearance | custom rule | `rules.min_silk_clearance` only when the target is F.SilkS or B.SilkS; otherwise no positive requirement |
 | solder_mask_expansion, track_angle, track_segment_length, microvia_stack_depth | custom rule | no requirement when absent |
@@ -453,9 +458,12 @@ item order and
 duplicate/tie behavior are not board-file-defined; its marker is at the
 segment intersection.
 
-`text_height` and `text_thickness` apply to fields, ordinary text, text boxes,
-table cells, and dimensions. They skip any item whose effective text is hidden;
-they do not separately exclude an empty or whitespace-only shown string. Height
+In KiCad 10, `text_height` and `text_thickness` apply to fields, ordinary text,
+text boxes, table cells, and dimensions. They skip items whose effective text is
+hidden and do not separately exclude an empty or whitespace-only shown string.
+In the reviewed KiCad 11 revision, the text checks skip empty shown strings and
+still use the same effective text dimensions. See [line width in KiCad 11](#line-width-in-kicad-11)
+for the additional graphic receivers. Height
 is the stored text-height component. For a stroke font, thickness is the text
 engine's effective pen width, including its defaulting and clamping behavior;
 it is not merely the literal `thickness` member. Outline-font text has no
@@ -2493,3 +2501,11 @@ only four selected items. The native selection for an unstable check is not
 portable; the clean-room fallback above sorts the complete selected set and
 then retains its first four members. This truncation is part of the persisted
 marker compatibility boundary.
+
+## Line width in KiCad 11
+
+The severity and JSON report type are `line_width`. The title is **Line width out of range**. The current structured exclusion writes `DRCET_LINE_WIDTH` in its marker `error_type`. Both enum spellings represent value 53, so the current reader also accepts `DRCET_TEXT_THICKNESS`. Use the old spelling for a KiCad 10 marker. For graphic and border findings, the detailed message has the form `(RULE min width LIMIT; actual WIDTH)` or the corresponding `max width` form. The corresponding numeric text-stroke message uses `min thickness` or `max thickness`. The outline-font test retains the insufficient-stroke-weight diagnostic. Each result has the tested item as its sole item, with the marker at that item's position and on its layer. A detailed message can replace the generic title in report output.
+
+With no applicable custom rule, both silkscreen layers get the Board Setup minimum. If the project omits `min_silk_line_width` and no migrated value supplies it, the minimum is 0.08 mm. Explicit zero is a different setting. The implicit minimum imposes no line-width requirement on other layers. A custom rule can limit widths on other layers.
+
+Check an ordinary graphic against the width it has **after file loading**. With no fill, an absent width or a nonpositive width is normalised to the PCB graphic default, 0.10 mm. Omitted fill can have legacy meaning. A zero-width circle or rectangle, including a `gr_rect` or `fp_rect` with rounded corners, becomes solid filled. A polygon outside Edge.Cuts also defaults to solid with omitted fill. Solid-filled outlines are skipped. For an explicitly unfilled rounded rectangle with zero width, the 0.10 mm loaded width is tested. Hatched, reverse-hatched and cross-hatched outlines participate, and a zero stored width in a hatched shape remains zero for the check. An enabled text-box border is tested with the loaded border width. Its text is tested separately when eligible. Both failures are reported even if the two widths are equal, subject to the ordinary check limits, severity and exclusions. A disabled border has no border test.

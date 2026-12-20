@@ -1,6 +1,6 @@
 # A hand-written symbol library exercising every typed member.
 (kicad_symbol_lib
-	(version 20261015)
+	(version 20261130)
 	(generator "kicad_symbol_editor")
 	(generator_version "10.99")
 	(symbol "R"

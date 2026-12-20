@@ -57,6 +57,7 @@ namespace qicad::detail {
         // An explicit unit or body style of 0 selects the artwork of every
         // unit or style; an absent body style is 1.
         resolved.unit = selectedUnit(symbol, sheetPath);
+        resolved.version = schematic.version();
         resolved.bodyStyle = symbol.bodyStyle.value_or(1);
         const auto selected = [](std::int64_t stored, std::int64_t wanted) { return stored == 0 || wanted == 0 || stored == wanted; };
         for (const auto& child : resolved.artwork->items()) {
@@ -124,6 +125,7 @@ namespace qicad::detail {
         }
         DrawnPage::Image placed = placedImage(images, *index, Vector2d(0.0), image.scale.value_or(1.0));
         placed.matrix = image.position().matrix() * placed.matrix;
+        placed.opacity = image.opacity;
         return placed;
     }
 

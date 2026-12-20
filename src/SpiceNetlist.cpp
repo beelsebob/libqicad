@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -26,6 +27,7 @@
 #include "Detail/Spice.hpp"
 #include "Detail/SpiceExpansion.hpp"
 #include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Items.hpp"
 #include "QiCad/Symbol.hpp"
@@ -367,7 +369,7 @@ namespace qicad::detail {
                     if (_options.currentSheet && path != *_options.currentSheet && !path.starts_with(*_options.currentSheet + "/")) {
                         continue;
                     }
-                    if (!sheetStatus(pages, page, _design.variant).excludeFromSim) {
+                    if (!_design.sheetFlags(page, _design.variant).excludeFromSim) {
                         _pages.push_back(page);
                     }
                 }
@@ -1816,6 +1818,36 @@ namespace qicad::detail {
                 return "kicad";
             }
 
+            /// The project's valid simulator options, each after a space, in the order
+            /// the project format lists them.
+            std::string simulatorOptions() const {
+                const Project* project = _design.base.project;
+                if (!project || !project->schematicSettings() || !project->schematicSettings()->ngspiceSettings ||
+                    !project->schematicSettings()->ngspiceSettings->options) {
+                    return {};
+                }
+                const StringMap& options = *project->schematicSettings()->ngspiceSettings->options;
+                static const std::regex number(R"([+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?[A-Za-z]*)");
+                static const std::regex count(R"(\+?0*[1-9][0-9]*)");
+                std::string out;
+                for (const char* name :
+                     {"method", "reltol", "abstol", "vntol", "chgtol", "trtol", "gmin", "gshunt", "rshunt", "itl1", "itl4", "temp", "tnom"}) {
+                    const auto found = options.find(name);
+                    if (found == options.end()) {
+                        continue;
+                    }
+                    const std::string& value = found->second;
+                    const std::string_view key = name;
+                    const bool valid = key == "method"                  ? value == "trap" || value == "gear"
+                                       : key == "itl1" || key == "itl4" ? std::regex_match(value, count)
+                                                                        : std::regex_match(value, number);
+                    if (valid) {
+                        out += " " + std::string(key) + "=" + value;
+                    }
+                }
+                return out;
+            }
+
             std::string text() const {
                 std::string out;
                 if (_subcircuit) {
@@ -1834,6 +1866,11 @@ namespace qicad::detail {
                 }
                 for (const auto& line : _models) {
                     out += line + "\n";
+                }
+                if (_options.projectOptions && !_subcircuit && !_items.empty()) {
+                    if (const std::string options = simulatorOptions(); !options.empty()) {
+                        out += ".options" + options + "\n";
+                    }
                 }
                 if (_options.saveAllVoltages) {
                     out += ".save all\n";

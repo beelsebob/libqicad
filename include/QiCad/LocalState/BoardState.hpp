@@ -24,6 +24,8 @@ namespace qicad::localState {
         std::optional<double> zones;   ///< `zones`: how opaque zones are, from 0 to 1.
         std::optional<double> images;  ///< `images`: how opaque images are, from 0 to 1.
         std::optional<double> shapes;  ///< `shapes`: how opaque filled shapes are, from 0 to 1.
+        /// `outside_group`: how opaque what is outside the group entered is, from 0 to 1; 1 if unset.
+        std::optional<double> outsideGroup;
         Json extra = Json::object();   ///< Members this library does not type, kept as read.
 
         friend bool operator==(const LayerOpacity&, const LayerOpacity&) = default;

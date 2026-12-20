@@ -207,7 +207,7 @@ TEST_CASE("excellon writer: header, tools, hits and slots") {
          .generator = "qicad test",
          .creationDate = "2026-01-01T00:00:00+00:00",
          .headerAttributes = {"TF.FileFunction,Plated,1,2,PTH"}});
-    const int t1 = writer.addTool({0.3, {"TA.AperFunction,Plated,PTH,ViaDrill"}});
+    const int t1 = writer.addTool({0.3, {"TA.AperFunction,ViaDrill"}});
     const int t2 = writer.addTool({0.8});
     writer.hit(t1, {1, -2});
     writer.hit(t1, {3, -4});
@@ -215,7 +215,7 @@ TEST_CASE("excellon writer: header, tools, hits and slots") {
     const std::string out = writer.finish();
     CHECK(
         out.starts_with("M48\n; Drill file written by qicad test on 2026-01-01T00:00:00+00:00\n; Coordinates: absolute, millimetres, 3:3, decimal point\n"));
-    CHECK(has(out, "; #@! TF.FileFunction,Plated,1,2,PTH\nFMAT,2\nMETRIC\n; #@! TA.AperFunction,Plated,PTH,ViaDrill\nT1C0.300\nT2C0.800\n%\nG90\nG05\n"));
+    CHECK(has(out, "; #@! TF.FileFunction,Plated,1,2,PTH\nFMAT,2\nMETRIC\n; #@! TA.AperFunction,ViaDrill\nT1C0.300\n; #@! TD\nT2C0.800\n%\nG90\nG05\n"));
     CHECK(has(out, "T1\nX1.0Y-2.0\nX3.0Y-4.0\nT2\nX5.0Y-6.0G85X5.0Y-7.0\nM30\n"));
 
     qicad::excellon::Writer routed(
@@ -572,9 +572,9 @@ TEST_CASE("board drill: combined Excellon, tools ordered, slots after hits") {
     CHECK(through.starts_with("M48\n"));
     CHECK(has(through, "; #@! TF.FileFunction,MixedPlating,1,4\n"));
     CHECK(has(through, "METRIC\n"));
-    CHECK(has(through, "; #@! TA.AperFunction,Plated,PTH,ViaDrill\nT1C0.300\n"));
-    CHECK(has(through, "; #@! TA.AperFunction,Plated,PTH,ComponentDrill\nT2C0.800\n"));
-    CHECK(has(through, "; #@! TA.AperFunction,NonPlated,NPTH,ComponentDrill\nT3C1.200\n"));
+    CHECK(has(through, "; #@! TA.AperFunction,ViaDrill\nT1C0.300\n"));
+    CHECK(has(through, "; #@! TA.AperFunction,ComponentDrill\nT2C0.800\n"));
+    CHECK(has(through, "; #@! TA.AperFunction,MechanicalDrill\nT3C1.200\n"));
     CHECK(has(through, "T1\nX10.0Y-10.0\nT3\nX26.0Y-10.0\nT2\nX23.0Y-9.6G85X23.0Y-10.4\nM30\n"));
     const std::string blind = slurp((*written)[1]);
     CHECK(has(blind, "; #@! TF.FileFunction,Plated,1,2,Blind\n"));
@@ -765,5 +765,42 @@ TEST_CASE("board drill: the report keeps a shared file's tool numbers") {
     const std::string report = slurp(directory / "board-drill.rpt");
     CHECK(has(report, "File board.drl:\n"));
     CHECK(has(report, "  Non-plated through holes:\n    tool 3: 1.200 mm (0.0472 in), 1 hole\n"));
+    fs::remove_all(directory);
+}
+
+TEST_CASE("board drill: pads' backdrills go with those of vias of their span") {
+    auto parsed = qicad::Board::parse(
+        "(kicad_pcb (version 20260206)\n"
+        "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal))\n"
+        "  (via (at 1 1) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (backdrill (size 0.5) (layers \"B.Cu\" \"In2.Cu\")))\n"
+        "  (footprint \"L:F\" (layer \"F.Cu\") (at 10 10 90)\n"
+        "    (pad \"1\" thru_hole circle (at 2 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (backdrill (size 1.1) (layers \"B.Cu\" \"In2.Cu\"))\n"
+        "      (tertiary_drill (size 1.2) (layers \"F.Cu\" \"In1.Cu\")))))");
+    REQUIRE(parsed.has_value());
+    const fs::path directory = scratch("drill_pad_back");
+    const auto written = parsed->exportDrill(directory, environment, drillOptions());
+    REQUIRE(written.has_value());
+    const std::string back = slurp(directory / "board_Backdrills_Drill_4_3.drl");
+    CHECK(has(back, "; #@! TA.AperFunction,BackDrill\nT1C0.500\n; #@! TA.AperFunction,BackDrill\nT2C1.100\n"));
+    CHECK(has(back, "T1\nX1.0Y-1.0\nT2\nX10.0Y-8.0\n"));
+    const std::string front = slurp(directory / "board_Backdrills_Drill_1_2.drl");
+    CHECK(has(front, "T1C1.200\n"));
+    // Its own hole stays in the file of through holes, the others out of it.
+    const std::string through = slurp(directory / "board.drl");
+    CHECK(has(through, "T2C0.800\n"));
+    CHECK(!has(through, "BackDrill"));
+
+    auto gerber = drillOptions();
+    gerber.format = qicad::board::DrillOptions::Format::Gerber;
+    REQUIRE(parsed->exportDrill(directory, environment, gerber).has_value());
+    const std::string drawn = slurp(directory / "board_Backdrills_Drill_4_3-drl.gbr");
+    CHECK(has(drawn, "%TF.FileFunction,NonPlated,3,4,Blind*%"));
+    CHECK(has(drawn, "%TA.AperFunction,BackDrill*%"));
+    CHECK(has(drawn, "X10000000Y-8000000D03*"));
+
+    auto minimal = drillOptions();
+    minimal.minimalHeader = true;
+    REQUIRE(parsed->exportDrill(directory, environment, minimal).has_value());
+    CHECK(!has(slurp(directory / "board.drl"), "#@!"));
     fs::remove_all(directory);
 }

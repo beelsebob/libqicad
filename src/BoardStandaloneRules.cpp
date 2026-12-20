@@ -133,7 +133,7 @@ namespace qicad::detail {
         }
 
         /// The copper layer the item `value` is placed on that the board does not have, if any:
-        /// a graphic's, text's or track's own; a surface or connector pad's principal layer, the
+        /// a graphic's, text's or track's own; a pad's that goes through nothing its principal layer, the
         /// first of all it resolves to by canonical ID; a via's top or bottom.  A through-hole pad or
         /// a zone is never on one, and a table's cells are looked at apart.
         template <class T>
@@ -149,7 +149,7 @@ namespace qicad::detail {
                 }
                 return std::nullopt;
             } else if constexpr (std::is_same_v<T, board::PadItem>) {
-                if (value.type != board::PadType::Smd && value.type != board::PadType::Connect) {
+                if (value.type != board::PadType::Smd && value.type != board::PadType::Connect && value.type != board::PadType::NonComponent) {
                     return std::nullopt;
                 }
                 const std::optional<std::string> principal = principalLayer(value, board);

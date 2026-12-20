@@ -114,7 +114,7 @@ version than it understands.
 Nested setting groups have independent `meta.version` members. See the
 [project and local-state migration rules](KiCad%20File-Format%20Conventions.md#project-and-local-state-migration)
 and [KiCad 10 target revisions](KiCad%20File-Format%20Conventions.md#kicad-10-compatibility-target)
-when converting. Current versions are 5 for `net_settings`, 3 for `board.design_settings`, 1 for `erc`,
+when converting. Current versions are 5 for `net_settings`, 4 for `board.design_settings` (3 before the KiCad 11 line-width migration), 1 for `erc`,
 2 for `tuning_profiles`, 1 for `schematic`, and 0 for `component_class_settings`
 and `schematic.ngspice`.  A consumer may
 accept an older version by applying the semantic defaults in this document.
@@ -481,7 +481,8 @@ ratio is dimensionless. The recognized `min_` members are:
 | `min_groove_width` | Minimum routed groove width. |
 | `min_resolved_spokes` | Resolved thermal-spoke count; an integer. |
 | `min_text_height` | Silkscreen text height. |
-| `min_text_thickness` | Silkscreen text stroke thickness. |
+| `min_text_thickness` | Silkscreen text stroke thickness through board settings schema 3. |
+| `min_silk_line_width` | Silkscreen line width from board settings schema 4, including shapes and enabled text-box borders. |
 | `min_copper_edge_clearance` | Copper-to-Edge.Cuts clearance. |
 
 These are implicit constraints, not unconditional floors. A selected explicit
@@ -671,3 +672,21 @@ manager lists, exclusions, or per-user UI state.  A lossless editor should
 parse the complete JSON tree, update only recognized paths, preserve all other
 members at every nesting level, and retain the original schema version unless
 performing an explicit documented migration.
+
+## KiCad 11 project and local-state changes
+
+The project root remains schema 4, `schematic.meta.version` remains 1, `erc.meta.version` remains 1, and `.kicad_prl` remains schema 7. See the [commit and implementation inventory](KiCad%2011%20Format%20Changes.md).
+
+| JSON path | Stored meaning |
+|---|---|
+| `board.design_settings.meta.version` | Advances from 3 to 4 with the line-width migration. In `rule_severities`, rename `text_thickness` to `line_width`. In `rules`, rename `min_text_thickness` to `min_silk_line_width`. The new key wins if both exist, and the obsolete key is removed. The numeric minimum is in mm, default 0.08. Drawing defaults such as `defaults.silk_text_thickness` keep their meaning. |
+| `schematic.annotation.reused_sheet_suffixes` | Boolean, default false. Annotation can use sheet suffixes when assigning references in reused designs. |
+| `schematic.annotation.increment_pasted_suffix` | Boolean, default true. Pasting a sheet can increment its suffix. |
+| `erc.rule_severities.duplicate_sheet_suffix`, `ref_suffix_mismatch`, `lib_part_not_released` | ERC severity keys for reused suffix conflicts, instance references that disagree with the suffix, and an unreleased workspace part. Defaults are error, warning and warning respectively. |
+| `schematic.ngspice.options` | Optional object from supported option names to strings, default empty. The nested ngspice schema remains 0. The supported names are `method`, `reltol`, `abstol`, `vntol`, `chgtol`, `trtol`, `gmin`, `gshunt`, `rshunt`, `itl1`, `itl4`, `temp` and `tnom`. Valid nonempty values contribute to the simulator-generated `.options` directive. The ordinary circuit and subcircuit exports do not add it. See [SPICE netlist export](SPICE%20Netlist%20Export.md#schematic-directives). `method` allows `trap` and `gear`, `itl1` and `itl4` take positive integers, and the other values follow SPICE numeric syntax with optional alphabetic suffixes. Do not claim KiCad 10 simulation equivalence for effective later options. |
+| `workspace` in `.kicad_pro` | String `backend`, `workspace_id` and `binding`. The optional `library_sources` array carries entries with string `id`, `backend_id`, `locator`, `name`, `prefix`, and optional `pin` with string `token` and `label`. Preserve unrecognised members. Entries are keyed by backend and locator for current execution. Credentials are stripped from persisted locators. Workspace links on placed symbols use a hidden ordinary schematic field named `MDW_Part`. |
+| `workspace` in `.kicad_prl` | Optional `disabled_here` Boolean, `items` and `accounts` string maps, `login_endpoint` string, `items_binding` with `backend`, `workspace_id` and `binding` strings, and `bases` mapping paths to `revision_id` and `revision_label` strings. Restore this as local state, including binding context. Current project writes remove stale project-scope `workspace.items` and `workspace.bases`. |
+| `board.opacity.outside_group` in `.kicad_prl` | Numeric opacity for items outside the entered group. Default is 1. New project local opacity defaults can come from the application-wide `project_defaults.board_opacity` preferences. |
+| `board.active_layer` in `.kicad_prl` | Accept the full current PCB-layer enum range. During local-state migration 3 → 4, convert the integer active layer from the legacy PCB layer IDs. Preserve the `board.visible_layers` hexadecimal mask across this migration. Separately add filled-shape visibility to a nonempty `board.visible_items` array or remove an unusable member so defaults can apply. |
+
+Legacy 5.1 project import writes courtyard booleans in the legacy severity slots and translates them to the current missing-courtyard and overlapping-footprint severities. A true Boolean becomes `error` and false becomes `ignore`. Remove the consumed `legacy_no_courtyard_defined` and `legacy_courtyards_overlap` keys from `board.design_settings.rule_severities`. Remove the malformed keys `rule_severitieslegacy_no_courtyard_defined` and `rule_severitieslegacy_courtyards_overlap` directly under `board.design_settings`. They are discarded without interpreting them as preferences. Remove the old `hole_near_hole` severity from `rule_severities` after accepting it as a fallback for `hole_to_hole`. The current key takes precedence. Retain other severity keys. The KiCad 10 compatibility table must distinguish the wider scope of the KiCad 11 silk line-width check from a pure JSON rename.

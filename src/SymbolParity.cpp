@@ -321,6 +321,7 @@ namespace qicad::detail {
             out.near.push_back(units(item.stroke ? item.stroke->width.value_or(defaultShapeStrokeWidth) : 0.0));
             out.exact.push_back(static_cast<I>(item.stroke && item.stroke->type ? *item.stroke->type : StrokeType::Default));
             out.exact.push_back(item.fill && item.fill->type ? static_cast<I>(*item.fill->type) : 0);
+            // Its line endings are not compared.
             return out;
         }
 
@@ -392,7 +393,8 @@ namespace qicad::detail {
                 return std::tuple(units(at.position.x()), units(at.position.y()), tenths(at.angle.degrees()));
             };
             if (placement(a) != placement(b) || units(a.length.value_or(defaultPinLength)) != units(b.length.value_or(defaultPinLength)) ||
-                a.style != b.style || a.type != b.type || textSize(a.number) != textSize(b.number) || textSize(a.name) != textSize(b.name)) {
+                a.style != b.style || a.type != b.type || a.numberDisplay != b.numberDisplay || a.stackIconOnName != b.stackIconOnName ||
+                textSize(a.number) != textSize(b.number) || textSize(a.name) != textSize(b.name)) {
                 return false;
             }
             if (on.pinVisibilities && a.hide.value_or(false) != b.hide.value_or(false)) {

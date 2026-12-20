@@ -394,23 +394,23 @@ TEST_CASE("text height: under a rule on any layer, or the project's limit on sil
 
 TEST_CASE("text thickness: its pen as drawn, stated or not, and none for an outline face") {
     const std::string rule = "(rule t (constraint text_thickness (min 0.15mm)))";
-    CHECK(near(only(checked(parsed(text(1, 2, "F.Cu", "(font (size 1 1) (thickness 0.1))")), Check::TextThickness, rule)).measurement->measured, 0.1));
+    CHECK(near(only(checked(parsed(text(1, 2, "F.Cu", "(font (size 1 1) (thickness 0.1))")), Check::LineWidth, rule)).measurement->measured, 0.1));
     // With none stated, an eighth of its width, or a fifth if bold, and no more than a quarter.
-    CHECK(near(only(checked(parsed(text(1, 2, "F.Cu", "(font (size 1 1))")), Check::TextThickness, rule)).measurement->measured, 0.125));
-    CHECK(checked(parsed(text(1, 2, "F.Cu", "(font (size 1 1) bold)")), Check::TextThickness, rule).violations.empty());
-    CHECK(near(only(checked(parsed(text(1, 2, "F.Cu", "(font (size 0.4 0.4) (thickness 0.3))")), Check::TextThickness, rule)).measurement->measured, 0.1));
+    CHECK(near(only(checked(parsed(text(1, 2, "F.Cu", "(font (size 1 1))")), Check::LineWidth, rule)).measurement->measured, 0.125));
+    CHECK(checked(parsed(text(1, 2, "F.Cu", "(font (size 1 1) bold)")), Check::LineWidth, rule).violations.empty());
+    CHECK(near(only(checked(parsed(text(1, 2, "F.Cu", "(font (size 0.4 0.4) (thickness 0.3))")), Check::LineWidth, rule)).measurement->measured, 0.1));
     // The stroke faces have a pen.
-    CHECK(checked(parsed(text(1, 2, "F.Cu", "(font (face \"KiCad Font\") (size 1 1) (thickness 0.1))")), Check::TextThickness, rule).violations.size() == 1);
-    CHECK(checked(parsed(text(1, 2, "F.Cu", "(font (face \"Default Font\") (size 1 1) (thickness 0.1))")), Check::TextThickness, rule).violations.size() == 1);
+    CHECK(checked(parsed(text(1, 2, "F.Cu", "(font (face \"KiCad Font\") (size 1 1) (thickness 0.1))")), Check::LineWidth, rule).violations.size() == 1);
+    CHECK(checked(parsed(text(1, 2, "F.Cu", "(font (face \"Default Font\") (size 1 1) (thickness 0.1))")), Check::LineWidth, rule).violations.size() == 1);
     // A file of this version stores a bold stroke font's base width, and is drawn wider.
     auto bold = qicad::Board::parse(
         "(kicad_pcb (version 20260826) (layers (0 \"F.Cu\" signal)) (gr_text \"note\" (at 1 2) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (size 1 1) (thickness 0.1) bold))))");
     REQUIRE_OK(bold);
-    CHECK(near(only(checked(*bold, Check::TextThickness, "(rule t (constraint text_thickness (min 0.2mm)))")).measurement->measured, 0.16));
+    CHECK(near(only(checked(*bold, Check::LineWidth, "(rule t (constraint text_thickness (min 0.2mm)))")).measurement->measured, 0.16));
 
     const qicad::Project p = limited("min_text_thickness", 0.2);
-    CHECK(checked(parsed(text(1, 2, "F.SilkS")), Check::TextThickness, "", &p).violations.size() == 1);
-    CHECK(checked(parsed(text(1, 2, "F.Cu")), Check::TextThickness, "", &p).violations.empty());
+    CHECK(checked(parsed(text(1, 2, "F.SilkS")), Check::LineWidth, "", &p).violations.size() == 1);
+    CHECK(checked(parsed(text(1, 2, "F.Cu")), Check::LineWidth, "", &p).violations.empty());
 }
 
 TEST_CASE("text size: text boxes, footprint text and fields, and table cells take part") {
@@ -440,19 +440,23 @@ TEST_CASE("text size: text boxes, footprint text and fields, and table cells tak
     CHECK(checked(parsed(barcode), Check::TextHeight, rule).violations.empty());
 }
 
-TEST_CASE("text size: hidden text is not measured, and blank text is") {
+TEST_CASE("text size: neither hidden text nor text that shows nothing is measured") {
     const std::string rule = "(rule t (constraint text_height (min 2mm)))";
     const std::string hiddenUser = "(fp_text user \"note\" (at 1 1) (layer \"F.SilkS\") (hide yes) (uuid \"" + lowUuid + "\") (effects (font (size 1 1))))";
     CHECK(checked(parsed(footprint(10, 20, hiddenUser)), Check::TextHeight, rule).violations.empty());
-    CHECK(checked(parsed("(gr_text \"\" (at 1 2) (layer \"F.SilkS\") (uuid \"" + lowUuid + "\") (effects (font (size 1 1))))\n"), Check::TextHeight, rule).violations.size() == 1);
-    CHECK(checked(parsed("(gr_text \"  \" (at 1 2) (layer \"F.SilkS\") (uuid \"" + lowUuid + "\") (effects (font (size 1 1))))\n"), Check::TextThickness, "(rule t (constraint text_thickness (min 0.5mm)))").violations.size() == 1);
+    CHECK(checked(parsed("(gr_text \"\" (at 1 2) (layer \"F.SilkS\") (uuid \"" + lowUuid + "\") (effects (font (size 1 1))))\n"), Check::TextHeight, rule)
+              .violations.empty());
+    // Spaces are something.
+    CHECK(checked(parsed("(gr_text \"  \" (at 1 2) (layer \"F.SilkS\") (uuid \"" + lowUuid + "\") (effects (font (size 1 1))))\n"), Check::LineWidth,
+                  "(rule t (constraint text_thickness (min 0.5mm)))")
+              .violations.size() == 1);
 }
 
 TEST_CASE("text size: a scaled footprint's text is measured as stored") {
     const std::string fpText = "(fp_text user \"note\" (at 1 1) (layer \"F.SilkS\") (uuid \"" + lowUuid + "\") (effects (font (size 1 1) (thickness 0.1))))";
     const std::string scaled = "(footprint \"L:F\" (layer \"F.Cu\") (transform (translate 10 20) (rotate 0) (scale 2 3)) (uuid \"" + highestUuid + "\") " + fpText + ")\n";
     CHECK(near(only(checked(parsed(scaled), Check::TextHeight, "(rule t (constraint text_height (min 4mm)))")).measurement->measured, 1.0));
-    CHECK(near(only(checked(parsed(scaled), Check::TextThickness, "(rule t (constraint text_thickness (min 0.3mm)))")).measurement->measured, 0.1));
+    CHECK(near(only(checked(parsed(scaled), Check::LineWidth, "(rule t (constraint text_thickness (min 0.3mm)))")).measurement->measured, 0.1));
 }
 
 TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs") {
@@ -463,9 +467,9 @@ TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs")
     // An outline face's em is 1.4 times the size, here 2.8 mm, so A's box is 1.4 by 1.96 mm: well within that
     // nothing changes much.  Thinned and thickened again with square corners, it loses a triangle of
     // (sqrt(2) - 1)^2 r^2 at each corner, r half the minimum: 9.0% of it at 1.2 mm, and at 1.3 mm 10.6%, too much.
-    CHECK(checkedIn(inFace("A"), Check::TextThickness, rule("0.5mm"), testFaces).violations.empty());
-    CHECK(checkedIn(inFace("A"), Check::TextThickness, rule("1.2mm"), testFaces).violations.empty());
-    const auto tooThin = only(checkedIn(inFace("A"), Check::TextThickness, rule("1.3mm"), testFaces));
+    CHECK(checkedIn(inFace("A"), Check::LineWidth, rule("0.5mm"), testFaces).violations.empty());
+    CHECK(checkedIn(inFace("A"), Check::LineWidth, rule("1.2mm"), testFaces).violations.empty());
+    const auto tooThin = only(checkedIn(inFace("A"), Check::LineWidth, rule("1.3mm"), testFaces));
     // There is no one width to say it is, so it says nothing it did not measure, only what required it.
     CHECK(!tooThin.measurement);
     CHECK((tooThin.source == drc::RequirementSource{drc::RequirementSource::Kind::Rule, "t"}));
@@ -474,15 +478,15 @@ TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs")
     // Each glyph is tested alone.  At an em of 1 mm, A's box (0.5 by 0.7) and B's (0.6 by 0.7) lose only
     // their corners, 4 (sqrt(2) - 1)^2 r^2 apiece: at 0.46 mm, 10.4% of A, though 8.6% of B and 9.4% of the two.
     const auto small = parsed("(gr_text \"AB\" (at 1 2) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (face \"QiCad Test\") (size 0.714286 0.714286))))\n");
-    CHECK(checkedIn(small, Check::TextThickness, rule("0.46mm"), testFaces).violations.size() == 1);
+    CHECK(checkedIn(small, Check::LineWidth, rule("0.46mm"), testFaces).violations.size() == 1);
     const auto onlyB = parsed("(gr_text \"B\" (at 1 2) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (face \"QiCad Test\") (size 0.714286 0.714286))))\n");
-    CHECK(checkedIn(onlyB, Check::TextThickness, rule("0.46mm"), testFaces).violations.empty());
+    CHECK(checkedIn(onlyB, Check::LineWidth, rule("0.46mm"), testFaces).violations.empty());
     // O is a ring, whose stroke goes before its box would.
-    CHECK(checkedIn(inFace("O"), Check::TextThickness, rule("0.01mm"), testFaces).violations.empty());
-    CHECK(checkedIn(inFace("O"), Check::TextThickness, rule("1mm"), testFaces).violations.size() == 1);
+    CHECK(checkedIn(inFace("O"), Check::LineWidth, rule("0.01mm"), testFaces).violations.empty());
+    CHECK(checkedIn(inFace("O"), Check::LineWidth, rule("1mm"), testFaces).violations.size() == 1);
     // Only a minimum: no pen to be too wide, and nothing to thin with a text of no glyphs.
-    CHECK(checkedIn(inFace("A"), Check::TextThickness, "(rule t (constraint text_thickness (max 0.001mm)))", testFaces).violations.empty());
-    CHECK(checkedIn(inFace(""), Check::TextThickness, rule("1.3mm"), testFaces).violations.empty());
+    CHECK(checkedIn(inFace("A"), Check::LineWidth, "(rule t (constraint text_thickness (max 0.001mm)))", testFaces).violations.empty());
+    CHECK(checkedIn(inFace(""), Check::LineWidth, rule("1.3mm"), testFaces).violations.empty());
     // Its height is measured as any other's.
     CHECK(near(only(checkedIn(inFace("A"), Check::TextHeight, "(rule t (constraint text_height (min 3mm)))", testFaces)).measurement->measured, 2.0));
     // The project's limit too, on silkscreen.
@@ -490,7 +494,7 @@ TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs")
     const qicad::Project p = limited("min_text_thickness", 1.3);
     limitedFaces.project = &p;
     drc::RuleSet set = inFace("A", "F.SilkS").designRules(limitedFaces, nullptr);
-    set.checks = {{Check::TextThickness, qicad::Severity::Error}};
+    set.checks = {{Check::LineWidth, qicad::Severity::Error}};
     auto report = inFace("A", "F.SilkS").checkDesignRulesAndWait(std::move(set), limitedFaces);
     REQUIRE_OK(report);
     CHECK(report->violations.size() == 1);
@@ -518,7 +522,7 @@ TEST_CASE("text thickness: a glyph fails as soon as thinning splits it, though t
 
 TEST_CASE("text thickness: a face that cannot be drawn is said so") {
     const qicad::Board board = parsed("(gr_text \"A\" (at 1 2) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (face \"No Such Face\") (size 2 2))))\n");
-    const auto report = checkedIn(board, Check::TextThickness, "(rule t (constraint text_thickness (min 0.5mm)))", testFaces);
+    const auto report = checkedIn(board, Check::LineWidth, "(rule t (constraint text_thickness (min 0.5mm)))", testFaces);
     CHECK(report.violations.empty());
     CHECK(std::ranges::any_of(report.warnings, [](const qicad::Error& warning) { return warning.message.find("No Such Face") != std::string::npos; }));
 }
@@ -1222,4 +1226,81 @@ TEST_CASE("single-item checks: only those asked for are run, and none needs an o
     auto report = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(report);
     CHECK(only(*report).severity == qicad::Severity::Ignore);
+}
+
+TEST_CASE("drc: line widths of graphics and of text boxes' borders") {
+    const std::string rule = "(rule t (constraint line_width (min 0.15mm)))";
+    const auto line = [](const std::string& width, const std::string& layer, const std::string& uuid = lowUuid) {
+        return "(gr_line (start 0 0) (end 5 0) (stroke (width " + width + ") (type solid)) (layer \"" + layer + "\") (uuid \"" + uuid + "\"))\n";
+    };
+    CHECK(near(only(checked(parsed(line("0.1", "F.Cu")), Check::LineWidth, rule)).measurement->measured, 0.1));
+    CHECK(checked(parsed(line("0.2", "F.Cu")), Check::LineWidth, rule).violations.empty());
+    // One in a footprint too.
+    CHECK(checked(parsed(footprint(5, 5, "(fp_line (start 0 0) (end 1 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"" + lowUuid + "\"))")),
+                  Check::LineWidth, rule)
+              .violations.size() == 1);
+    // A shape that is filled solid is not its outline.
+    const auto circle = [](const std::string& fill) {
+        return "(gr_circle (center 0 0) (end 1 0) (stroke (width 0.1) (type solid)) (fill " + fill + ") (layer \"F.Cu\") (uuid \"" + lowUuid + "\"))\n";
+    };
+    CHECK(checked(parsed(circle("no")), Check::LineWidth, rule).violations.size() == 1);
+    CHECK(checked(parsed(circle("yes")), Check::LineWidth, rule).violations.empty());
+    // A text box's border, if it has one, beside its text.
+    const auto box = [](const std::string& border, const std::string& thickness) {
+        return "(gr_text_box \"note\" (start 0 0) (end 10 5) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (size 1 1) (thickness " + thickness +
+               "))) (border " + border + ") (stroke (width 0.1) (type solid)))\n";
+    };
+    CHECK(checked(parsed(box("yes", "0.2")), Check::LineWidth, rule).violations.size() == 1);
+    CHECK(checked(parsed(box("no", "0.2")), Check::LineWidth, rule).violations.empty());
+    CHECK(checked(parsed(box("yes", "0.12")), Check::LineWidth, rule).violations.size() == 2);
+    // Each is a finding though they are as wide as each other.
+    const auto both = checked(parsed(box("yes", "0.1")), Check::LineWidth, rule);
+    REQUIRE(both.violations.size() == 2);
+    CHECK(std::holds_alternative<drc::NoDetail>(both.violations.begin()->detail));
+    CHECK(std::holds_alternative<drc::TextStrokes>(std::next(both.violations.begin())->detail));
+    // What has no width has the default; but a hatched shape has none, and an old file's unfilled shape can be a solid one.
+    const auto shape = [](const std::string& what, const std::string& width, const std::string& fill, const std::string& layer = "F.Cu") {
+        return "(" + what + " " + width + " " + fill + " (layer \"" + layer + "\") (uuid \"" + lowUuid + "\"))\n";
+    };
+    const std::string round = "gr_circle (center 0 0) (end 1 0)";
+    const std::string triangle = "gr_poly (pts (xy 0 0) (xy 5 0) (xy 5 5))";
+    const std::string zero = "(stroke (width 0) (type solid))";
+    const std::string thin = "(stroke (width 0.05) (type solid))";
+    CHECK(near(only(checked(parsed(shape(round, zero, "(fill no)")), Check::LineWidth, rule)).measurement->measured, 0.1));
+    CHECK(near(only(checked(parsed(shape("gr_line (start 0 0) (end 5 0)", zero, "")), Check::LineWidth, rule)).measurement->measured, 0.1));
+    CHECK(near(only(checked(parsed(shape(round, zero, "(fill hatch)")), Check::LineWidth, rule)).measurement->measured, 0.0));
+    CHECK(checked(parsed(shape(round, zero, "")), Check::LineWidth, rule).violations.empty());
+    const std::string rounded = "gr_rect (start 0 0) (end 5 5) (radius 1)";
+    CHECK(checked(parsed(shape(rounded, zero, "")), Check::LineWidth, rule).violations.empty());
+    CHECK(near(only(checked(parsed(shape(rounded, zero, "(fill no)")), Check::LineWidth, rule)).measurement->measured, 0.1));
+    CHECK(near(only(checked(parsed(shape(round, thin, "")), Check::LineWidth, rule)).measurement->measured, 0.05));
+    CHECK(checked(parsed(shape(triangle, thin, "")), Check::LineWidth, rule).violations.empty());
+    CHECK(checked(parsed(shape(triangle, thin, "(fill no)")), Check::LineWidth, rule).violations.size() == 1);
+    CHECK(checked(parsed(shape(triangle, thin, "", "Edge.Cuts")), Check::LineWidth, rule).violations.size() == 1);
+    // A silkscreen's lines have a least width without the project giving one, though not where it gives 0.
+    const auto builtIn = only(checked(parsed(line("0.07", "F.SilkS")), Check::LineWidth, ""));
+    CHECK(near(builtIn.measurement->required, 0.08));
+    CHECK(builtIn.measurement->source.kind == drc::RequirementSource::Kind::BuiltIn);
+    CHECK(checked(parsed(line("0.08", "F.SilkS")), Check::LineWidth, "").violations.empty());
+    CHECK(checked(parsed(line("0.07", "F.Cu")), Check::LineWidth, "").violations.empty());
+    const qicad::Project none = limited("min_silk_line_width", 0.0);
+    CHECK(checked(parsed(line("0.07", "F.SilkS")), Check::LineWidth, "", &none).violations.empty());
+    // The board's own minimum is for both silkscreens alone, under either name.
+    for (const char* name : {"min_silk_line_width", "min_text_thickness"}) {
+        const qicad::Project p = limited(name, 0.15);
+        CHECK(checked(parsed(line("0.1", "F.SilkS")), Check::LineWidth, "", &p).violations.size() == 1);
+        CHECK(checked(parsed(line("0.1", "B.SilkS")), Check::LineWidth, "", &p).violations.size() == 1);
+        CHECK(checked(parsed(line("0.1", "F.Cu")), Check::LineWidth, "", &p).violations.empty());
+    }
+    // The old spelling is the same rule.
+    CHECK(checked(parsed(line("0.1", "F.Cu")), Check::LineWidth, "(rule t (constraint text_thickness (min 0.15mm)))").violations.size() == 1);
+}
+
+TEST_CASE("drc: a track angle in degrees is the bare number") {
+    const std::string corner = "(segment (start 0 0) (end 5 0) (width 0.2) (layer \"F.Cu\") (net \"GND\") (uuid \"" + lowUuid +
+                               "\"))\n(segment (start 5 0) (end 5 5) (width 0.2) (layer \"F.Cu\") (net \"GND\") (uuid \"" + highUuid + "\"))\n";
+    for (const char* limit : {"135", "135deg"}) {
+        CHECK(checked(parsed(corner), Check::TrackAngle, std::string("(rule a (constraint track_angle (min ") + limit + ")))").violations.size() == 1);
+    }
+    CHECK(checked(parsed(corner), Check::TrackAngle, "(rule a (constraint track_angle (min 45deg)))").violations.empty());
 }

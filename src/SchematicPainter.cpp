@@ -23,8 +23,11 @@
 
 #include "Detail/Colours.hpp"
 #include "Detail/FramedText.hpp"
+#include "Detail/MeasuredEdge.hpp"
+#include "Detail/Netlist.hpp"
 #include "Detail/Paths.hpp"
 #include "Detail/SchematicDrawing.hpp"
+#include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicJobs.hpp"
 #include "Detail/SchematicText.hpp"
 #include "Detail/Shapes.hpp"
@@ -69,8 +72,21 @@ namespace qicad::detail {
         constexpr double historicalLibraryWidth = 0.1524;
 
         // Sizes the format leaves to the program drawing it: ours.
-        /// The size of a line ending that gives none.
-        constexpr double lineEndingSize = 0.8;
+        /// The icon of a stacked pin, in its size: how long its bars are, how thick, and how far
+        /// apart their middles; the gaps before it and after it in a pin's number; and how
+        /// far its middle is from the end of a pin's name.
+        constexpr double stackBarLength = 4.0 / 5.0;
+        constexpr double stackBarThickness = 1.0 / 8.0;
+        constexpr double stackBarPitch = 3.0 / 10.0;
+        constexpr double stackGapBefore = 1.0 / 4.0;
+        constexpr double stackGapAfter = 1.0 / 8.0;
+        constexpr double stackFromName = 3.0 / 4.0;
+        /// The largest an icon is.
+        constexpr double largestStackIcon = 1.5;
+        /// The size of a stack's count, and how far below the middle of the number its own is,
+        /// in the number's size.
+        constexpr double stackCountSize = 3.0 / 5.0;
+        constexpr double stackCountDrop = 1.0 / 5.0;
 
         /// The drawing settings of a project, with the format's defaults for
         /// those it lacks, in millimetres.
@@ -721,43 +737,123 @@ namespace qicad::detail {
                 }
                 if (fore && width > 0.0) {
                     const BRep2d placed = local.transformed(matrix);
-                    stroke(placed, width, strokeColour, strokeStyle(item.stroke ? item.stroke->type : std::nullopt, width, _settings));
-                    if (local.loops.size() == 1 && !local.loops.front().edges.empty() && !local.loops.front().closed(1e-9)) {
-                        const auto& edges = placed.loops.front().edges;
-                        ending(item.startShape, BRep2d::startPoint(edges.front()), BRep2d::endPoint(edges.front()), width, strokeColour);
-                        ending(item.endShape, BRep2d::endPoint(edges.back()), BRep2d::startPoint(edges.back()), width, strokeColour);
+                    const StrokeStyle style = strokeStyle(item.stroke ? item.stroke->type : std::nullopt, width, _settings);
+                    const bool ends = (item.startShape && item.startShape->style != LineEndingStyle::None) ||
+                                      (item.endShape && item.endShape->style != LineEndingStyle::None);
+                    if (ends && placed.loops.size() == 1 && !placed.loops.front().edges.empty() && !placed.loops.front().closed(1e-9)) {
+                        endedLine(placed.loops.front().edges, item.startShape, item.endShape, width, strokeColour, style);
+                    } else {
+                        stroke(placed, width, strokeColour, style);
                     }
                 }
             }
 
-            /// A line ending at `tip`, its line arriving from toward `from`.
-            void ending(const std::optional<LineEnding>& end, const Point2d& tip, const Point2d& from, double width, const Color4f& lineColour) {
-                if (!end || end->style == LineEndingStyle::None || (tip - from).magnitude() == 0.0) {
+            /// The length and width of `end`, of a line `width` wide: either for both where it
+            /// gives no other, or five times the line's where it gives neither.
+            static Vector2d endingSize(const LineEnding& end, double width) {
+                const double length = std::max(end.length.value_or(0.0), 0.0);
+                const double across = std::max(end.width.value_or(0.0), 0.0);
+                const double either = std::max(length, across);
+                const double both = either > 0.0 ? either : 5.0 * width;
+                return {length > 0.0 ? length : both, across > 0.0 ? across : both};
+            }
+
+            /// How much of a line `width` wide `end` stands in place of.
+            static double endingDepth(const std::optional<LineEnding>& end, double width) {
+                if (!end || end->style == LineEndingStyle::None || end->style == LineEndingStyle::ArrowOpen) {
+                    return 0.0;
+                }
+                const double length = endingSize(*end, width).x();
+                const double outline = end->stroke ? std::max(end->stroke->width.value_or(0.0), 0.0) : 0.0;
+                return std::max((end->style == LineEndingStyle::Arrow ? length : length / 2.0) - outline / 2.0, 0.0);
+            }
+
+            /// An open line of `edges`, `width` wide, with its endings: each at the line's own
+            /// end, the line stopping short under those that are closed (endingDepth()).
+            void endedLine(const std::vector<BRep2d::Edge>& edges, const std::optional<LineEnding>& start, const std::optional<LineEnding>& end, double width,
+                           const Color4f& colour, const StrokeStyle& style) {
+                std::vector<detail::MeasuredEdge> measured;
+                double whole = 0.0;
+                for (const auto& edge : edges) {
+                    whole += measured.emplace_back(edge).length();
+                }
+                const double from = endingDepth(start, width);
+                const double to = whole - endingDepth(end, width);
+                BRep2d::Loop body;
+                double before = 0.0;
+                for (std::size_t i = 0; i < edges.size(); ++i) {
+                    const double length = measured[i].length();
+                    const double first = std::max(from - before, 0.0);
+                    const double last = std::min(to - before, length);
+                    if (last > first) {
+                        body.edges.push_back(first > 0.0 || last < length ? measured[i].between(first, last) : edges[i]);
+                    }
+                    before += length;
+                }
+                // The way each end faces, out of the line.
+                const auto facing = [&](bool atEnd, const std::optional<LineEnding>& shape) -> Vector2d {
+                    const BRep2d::Edge& edge = atEnd ? edges.back() : edges.front();
+                    const Point2d tip = atEnd ? BRep2d::endPoint(edge) : BRep2d::startPoint(edge);
+                    if (qicad::holdsAlternative<geo::Bezier2d>(edge) && shape) {
+                        const detail::MeasuredEdge& along = atEnd ? measured.back() : measured.front();
+                        const double length = along.length();
+                        Vector2d out;
+                        if (shape->style == LineEndingStyle::ArrowOpen) {
+                            const double back = std::min(endingSize(*shape, width).x(), length);
+                            out = tip - (atEnd ? BRep2d::startPoint(along.between(length - back, length)) : BRep2d::endPoint(along.between(0.0, back)));
+                        } else if (!body.edges.empty()) {
+                            out = tip - (atEnd ? BRep2d::endPoint(body.edges.back()) : BRep2d::startPoint(body.edges.front()));
+                        }
+                        // Not where the line stops a rounding short of its end.
+                        if (out.magnitude() > internalUnit) {
+                            return out;
+                        }
+                    }
+                    const Vector2d running = BRep2d::runningAt(edge, atEnd ? 1.0 : 0.0) * (atEnd ? 1.0 : -1.0);
+                    return running.magnitude() > 0.0 ? running : tip - (atEnd ? BRep2d::startPoint(edge) : BRep2d::endPoint(edge));
+                };
+                if (!body.edges.empty()) {
+                    stroke(BRep2d{{std::move(body)}}, width, colour, style);
+                }
+                ending(start, BRep2d::startPoint(edges.front()), facing(false, start), width, colour);
+                ending(end, BRep2d::endPoint(edges.back()), facing(true, end), width, colour);
+            }
+
+            /// The line ending `end` at `tip`, facing `outward`, of a line `width` wide.  A
+            /// closed one is filled, with an outline where it has a stroke of its own.
+            void ending(const std::optional<LineEnding>& end, const Point2d& tip, const Vector2d& outward, double width, const Color4f& lineColour) {
+                if (!end || end->style == LineEndingStyle::None || outward.magnitude() == 0.0) {
                     return;
                 }
-                const double length = end->length.value_or(lineEndingSize * 1.5);
-                const double across = end->width.value_or(length * 0.6);
-                const double w = end->stroke && end->stroke->width && *end->stroke->width > 0.0 ? *end->stroke->width : width;
-                const Color4f c = end->stroke ? _styles.colour(end->stroke->color, ItemStyle{lineColour}) : lineColour;
-                const Vector2d back = (from - tip) / (from - tip).magnitude();
+                const Vector2d size = endingSize(*end, width);
+                const double length = size.x();
+                const double across = size.y();
+                const double own = end->stroke ? std::max(end->stroke->width.value_or(0.0), 0.0) : 0.0;
+                const Color4f outline = end->stroke ? _styles.colour(end->stroke->color, ItemStyle{lineColour}) : lineColour;
+                const Vector2d back = outward / -outward.magnitude();
                 const Vector2d side(-back.y(), back.x());
-                switch (end->style) {
-                    case LineEndingStyle::Arrow:
-                        fill(BRep2d{{polyline({tip, tip + back * length + side * across / 2.0, tip + back * length - side * across / 2.0}, true)}}, c);
-                        break;
-                    case LineEndingStyle::ArrowOpen:
-                        stroke(BRep2d{{polyline({tip + back * length + side * across / 2.0, tip, tip + back * length - side * across / 2.0}, false)}}, w, c);
-                        break;
-                    case LineEndingStyle::Circle:
-                        stroke(BRep2d(geo::Circle2d{tip, across / 2.0}.brep()), w, c);
-                        break;
-                    case LineEndingStyle::Square: {
-                        const double h = across / 2.0;
-                        stroke(BRep2d{{polyline({tip + back * h + side * h, tip - back * h + side * h, tip - back * h - side * h, tip + back * h - side * h}, true)}}, w, c);
-                        break;
-                    }
-                    case LineEndingStyle::None:
-                        break;
+                if (end->style == LineEndingStyle::ArrowOpen) {
+                    stroke(BRep2d{{polyline({tip + back * length + side * across / 2.0, tip, tip + back * length - side * across / 2.0}, false)}},
+                           own > 0.0 ? own : width, outline);
+                    return;
+                }
+                BRep2d closed;
+                if (end->style == LineEndingStyle::Arrow) {
+                    closed = BRep2d{{polyline({tip, tip + back * length + side * across / 2.0, tip + back * length - side * across / 2.0}, true)}};
+                } else if (end->style == LineEndingStyle::Circle) {
+                    geo::Ellipse2d ellipse;
+                    ellipse.center = tip;
+                    ellipse.radii = Vector2d(length / 2.0, across / 2.0);
+                    ellipse.rotation = Angled::radians(std::atan2(back.y(), back.x()));
+                    closed = ellipse.brep();
+                } else {
+                    const Vector2d a = back * length / 2.0;
+                    const Vector2d b = side * across / 2.0;
+                    closed = BRep2d{{polyline({tip + a + b, tip - a + b, tip - a - b, tip + a - b}, true)}};
+                }
+                fill(closed, lineColour);
+                if (own > 0.0) {
+                    stroke(closed, own, outline);
                 }
             }
 
@@ -1581,7 +1677,18 @@ namespace qicad::detail {
                 const bool showNames = !(symbol.pinNames && symbol.pinNames->hide.value_or(false));
                 const bool showNumbers = !(symbol.pinNumbers && symbol.pinNumbers->hide.value_or(false));
                 const std::string name = showNames ? scope.shownText(pin.name) : std::string();
-                const std::string number = showNumbers ? scope.shownText(pin.number) : std::string();
+                // A stacked pin's number as it asks for it to be drawn; a number that is
+                // malformed, or is of one contact, is drawn as it is spelled.
+                const auto contacts = library.numberDisplay == schematic::PinNumberDisplay::All && !library.stackIconOnName
+                                          ? std::nullopt
+                                          : pinContacts(library.number ? library.number->text.text : std::string(), symbol.version);
+                const bool stacked = contacts && contacts->size() > 1;
+                const std::string number = !showNumbers ? std::string()
+                                           : stacked    ? stackedNumber(library.numberDisplay, pin.number, *contacts, scope)
+                                                        : scope.shownText(pin.number);
+                using Display = schematic::PinNumberDisplay;
+                const bool numberIcon = stacked && showNumbers && library.numberDisplay != Display::All && library.numberDisplay != Display::First;
+                const bool nameIcon = stacked && library.stackIconOnName && !name.empty();
                 const double offset = symbol.pinNames ? symbol.pinNames->offset.value_or(defaultPinNameOffset) : defaultPinNameOffset;
                 // Text reads left to right, or bottom to top beside a vertical
                 // pin, its top toward the primary side.
@@ -1592,9 +1699,85 @@ namespace qicad::detail {
                         return {};
                     }
                     qicad::Text text = withFont(stored ? stored->text : qicad::Text{}, kind.strokeWidth);
+                    const Color4f colour = _styles.colour(stored ? stored->text.font.color : std::nullopt, kind);
                     text.text = shown;
                     text.justification = Justification{h, v};
-                    return this->text(legible(std::move(text), at, reading, -primary), _styles.colour(stored ? stored->text.font.color : std::nullopt, kind));
+                    return this->text(legible(std::move(text), at, reading, -primary), colour);
+                };
+                // How far `shown` reaches along the line it is read along.
+                const auto widthOf = [&](qicad::Text text, const std::string& shown) -> Result<double> {
+                    text.text = shown;
+                    text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Center};
+                    auto glyphs = textBRep(withSchematicPitch(inFace(text), !text.font.face.value_or("").empty()), _environment.fontPaths,
+                                           _environment.useSystemFonts, false);
+                    if (!glyphs) {
+                        return std::unexpected(glyphs.error());
+                    }
+                    return glyphs->loops.empty() ? 0.0 : glyphs->boundingBox().max().x();
+                };
+                const auto sizeOf = [](const std::optional<schematic::PinText>& stored) {
+                    const qicad::Text text = withFont(stored ? stored->text : qicad::Text{}, 0.0);
+                    return std::abs(*text.font.height);
+                };
+                // A stack's number: the first of them, its icon and how many they are, as it asks
+                // for, centred together at `at`.
+                const auto stackNumber = [&](const Point2d& at, VerticalJustification v) -> Result<void> {
+                    const ItemStyle& kind = _styles.pinNumber;
+                    qicad::Text text = withFont(library.number ? library.number->text : qicad::Text{}, kind.strokeWidth);
+                    const Color4f colour = _styles.colour(library.number ? library.number->text.font.color : std::nullopt, kind);
+                    const double own = sizeOf(library.number);
+                    const double size = own > 0.0 ? own : sizeOf(library.name) > 0.0 ? sizeOf(library.name) : defaultTextSize;
+                    const double icon = std::min(size, largestStackIcon);
+                    const std::string count = library.numberDisplay == Display::FirstAndCount ? std::to_string(contacts->size()) : std::string();
+                    qicad::Text small = text;
+                    small.font.height = *text.font.height * stackCountSize;
+                    small.font.width = *text.font.width * stackCountSize;
+                    if (small.font.thickness) {
+                        small.font.thickness = *small.font.thickness * stackCountSize;
+                    }
+                    const auto first = number.empty() ? Result<double>(0.0) : widthOf(text, number);
+                    const auto last = count.empty() ? Result<double>(0.0) : widthOf(small, count);
+                    if (!first || !last) {
+                        return std::unexpected(first ? last.error() : first.error());
+                    }
+                    const double before = number.empty() ? 0.0 : *first + icon * stackGapBefore;
+                    const double after = count.empty() ? 0.0 : *last + icon * stackGapAfter;
+                    const double bars = icon * stackBarLength;
+                    const double start = -(before + bars + after) / 2.0;
+                    const Point2d middle = at + primary * (v == VerticalJustification::Bottom ? size / 2.0
+                                                           : v == VerticalJustification::Top  ? -size / 2.0
+                                                                                              : 0.0);
+                    if (!number.empty()) {
+                        text.text = number;
+                        text.justification = Justification{HorizontalJustification::Left, v};
+                        if (auto drawn = this->text(legible(text, at + reading * start, reading, -primary), colour); !drawn) {
+                            return drawn;
+                        }
+                    }
+                    stackIcon(middle + reading * (start + before + bars / 2.0), reading, icon, colour);
+                    if (count.empty()) {
+                        return {};
+                    }
+                    small.text = count;
+                    small.justification = Justification{HorizontalJustification::Left, VerticalJustification::Center};
+                    const Point2d place = middle + reading * (start + before + bars + icon * stackGapAfter) - primary * (size * stackCountDrop);
+                    return this->text(legible(std::move(small), place, reading, -primary), colour);
+                };
+                // A stack's icon beyond the end of its name, which `outward` is the way to.
+                const auto nameStack = [&](const Point2d& at, HorizontalJustification h, VerticalJustification v, const Vector2d& outward) -> Result<void> {
+                    const ItemStyle& kind = _styles.pinName;
+                    const qicad::Text text = withFont(library.name ? library.name->text : qicad::Text{}, kind.strokeWidth);
+                    const auto width = widthOf(text, name);
+                    if (!width) {
+                        return std::unexpected(width.error());
+                    }
+                    const double size = sizeOf(library.name);
+                    const double icon = std::min(size, largestStackIcon);
+                    const double reach = (h == HorizontalJustification::Center ? *width / 2.0 : *width) + icon * stackFromName;
+                    const double up = v == VerticalJustification::Bottom ? size / 2.0 : v == VerticalJustification::Top ? -size / 2.0 : 0.0;
+                    stackIcon(at + primary * up + outward * reach, reading, icon,
+                              _styles.colour(library.name ? library.name->text.font.color : std::nullopt, kind));
+                    return {};
                 };
                 // Beside the line: the renderer's default pen, 4 mil and the
                 // offset ratio's share of 24 mil clear of its centreline,
@@ -1603,11 +1786,10 @@ namespace qicad::detail {
                     return _settings.defaultPen + 4.0 * mil + std::round(24.0 * _settings.textOffsetRatio) * mil;
                 };
                 const Point2d middle = body + (anchor - body) / 2.0;
-                const auto onPrimary = [&](const std::optional<schematic::PinText>& stored, const std::string& shown, const ItemStyle& kind) {
-                    return setText(stored, shown, middle + primary * clearance(stored, kind), HorizontalJustification::Center, VerticalJustification::Bottom, kind);
-                };
-                const auto onOther = [&](const std::optional<schematic::PinText>& stored, const std::string& shown, const ItemStyle& kind) {
-                    return setText(stored, shown, middle - primary * clearance(stored, kind), HorizontalJustification::Center, VerticalJustification::Top, kind);
+                const auto numberOn = [&](bool primarySide) {
+                    const Point2d at = middle + primary * (clearance(library.number, _styles.pinNumber) * (primarySide ? 1.0 : -1.0));
+                    const VerticalJustification v = primarySide ? VerticalJustification::Bottom : VerticalJustification::Top;
+                    return numberIcon ? stackNumber(at, v) : setText(library.number, number, at, HorizontalJustification::Center, v, _styles.pinNumber);
                 };
                 if (offset > 0.0) {
                     // Inside: the name from the body end inward by the offset,
@@ -1616,17 +1798,59 @@ namespace qicad::detail {
                     if (auto drawn = setText(library.name, name, body - e * offset, h, VerticalJustification::Center, _styles.pinName); !drawn) {
                         return drawn;
                     }
-                    return onPrimary(library.number, number, _styles.pinNumber);
+                    if (nameIcon) {
+                        if (auto drawn = nameStack(body - e * offset, h, VerticalJustification::Center, -e); !drawn) {
+                            return drawn;
+                        }
+                    }
+                    return numberOn(true);
                 }
                 // Outside: the name on the primary side and the number on the
                 // other; one alone takes the primary side.
                 if (name.empty()) {
-                    return onPrimary(library.number, number, _styles.pinNumber);
+                    return numberOn(true);
                 }
-                if (auto drawn = onPrimary(library.name, name, _styles.pinName); !drawn) {
+                const Point2d above = middle + primary * clearance(library.name, _styles.pinName);
+                if (auto drawn = setText(library.name, name, above, HorizontalJustification::Center, VerticalJustification::Bottom, _styles.pinName); !drawn) {
                     return drawn;
                 }
-                return onOther(library.number, number, _styles.pinNumber);
+                if (nameIcon) {
+                    if (auto drawn = nameStack(above, HorizontalJustification::Center, VerticalJustification::Bottom, e); !drawn) {
+                        return drawn;
+                    }
+                }
+                return numberOn(false);
+            }
+
+            /// What is drawn for the number of a pin with `contacts`: the first of them in
+            /// natural order, unless it is `whole` or the icon alone.
+            static std::string stackedNumber(schematic::PinNumberDisplay display, const std::string& whole, const std::vector<std::string>& contacts,
+                                             const Environment& scope) {
+                using Display = schematic::PinNumberDisplay;
+                if (display == Display::All) {
+                    return scope.shownText(whole);
+                }
+                if (display == Display::IconOnly) {
+                    return {};
+                }
+                return scope.shownText(*std::ranges::min_element(contacts, [](const std::string& a, const std::string& b) {
+                    const int order = naturalCompare(a, b, false);
+                    return order != 0 ? order < 0 : a < b;
+                }));
+            }
+
+            /// The icon of a stack of pins, `size` large: three bars, one above another,
+            /// that run the way the text beside it is read.
+            void stackIcon(const Point2d& centre, const Vector2d& reading, double size, const Color4f& colour) {
+                const Vector2d down(-reading.y(), reading.x());
+                const Vector2d half = reading * (roundedToUnits(size * stackBarLength) / 2.0);
+                const Vector2d thick = down * (std::max(roundedToUnits(size * stackBarThickness), internalUnit) / 2.0);
+                const double pitch = roundedToUnits(size * stackBarPitch);
+                const Point2d middle(roundedToUnits(centre.x()), roundedToUnits(centre.y()));
+                for (const double row : {-1.0, 0.0, 1.0}) {
+                    const Point2d at = middle + down * (row * pitch);
+                    fill(BRep2d{{polyline({at - half - thick, at + half - thick, at + half + thick, at - half + thick}, true)}}, colour);
+                }
             }
 
             /// The box a DNP cross spans: `body` grown toward the rest of
@@ -1746,6 +1970,40 @@ namespace qicad::detail {
 
     }  // namespace
 
+    geo::Box2d PageMarks::extentOf(const schematic::SymbolInstanceItem& symbol) const {
+        const auto found = symbolExtents.find(&symbol);
+        const Point2d at = symbol.position().position;
+        return found != symbolExtents.end() ? found->second : geo::Box2d{at, at};
+    }
+
+    geo::Box2d PageMarks::extentOf(const schematic::SheetItem& sheet) const {
+        const auto found = sheetExtents.find(&sheet);
+        const Point2d at = sheet.position().position;
+        return found != sheetExtents.end() ? found->second : geo::Box2d{at, at + sheet.size};
+    }
+
+    RuleAreaReach ruleAreaReach(const Schematic& document, const PageMarks& marks) {
+        RuleAreaReach out;
+        for (const auto& item : document.items()) {
+            const auto* area = qicad::getIf<schematic::RuleAreaItem>(&item);
+            if (!area || !givesFlags(*area)) {
+                continue;
+            }
+            const RuleAreaOutline outline = ruleAreaOutline(area->boundary.shape);
+            if (outline.points.size() < 3) {
+                continue;
+            }
+            for (const auto& other : document.items()) {
+                if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&other); symbol && outline.touches(marks.extentOf(*symbol))) {
+                    out.symbols[symbol].push_back(area);
+                } else if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&other); sheet && outline.touches(marks.extentOf(*sheet))) {
+                    out.sheets[sheet].push_back(area);
+                }
+            }
+        }
+        return out;
+    }
+
     Result<std::vector<DrawnPage::Operation>> drawSchematicItems(const std::vector<SchematicPage>& pages, std::size_t index, const Environment& environment,
                                                                  ImageSet& images, PageMarks* marks, const schematic::Connectivity* connectivity) {
         const SchematicPage& page = pages[index];
@@ -1755,7 +2013,7 @@ namespace qicad::detail {
         scope.connectivity = connectivity;
         Painter painter(styles, scope, images);
         painter._variant = styles.drawing.variant ? styles.drawing.variant : environment.variant;
-        painter._sheetStatus = sheetStatus(pages, index, painter._variant);
+        painter._sheetStatus = effectiveStatus(pages, index, environment, painter._variant);
         painter._pages = &pages;
         painter._pageIndex = index;
         painter._globalPages = globalLabelPages(pages, environment);

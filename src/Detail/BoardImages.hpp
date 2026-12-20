@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "QiCad/Board/ImageItem.hpp"
+#include "QiCad/Common.hpp"
 #include "QiCad/Geometry/Angle.hpp"
 
 namespace qicad::detail {
@@ -25,6 +26,11 @@ namespace qicad::detail {
     /// *The scale is kept, but for a picture whose resolution is per inch (a JPEG's):
     /// a PNG's is per metre, and KiCad rounds it, so the scale takes it up instead.
     [[nodiscard]] bool changePixels(board::ImageItem& image, PixelChange change);
+
+    /// The same for a picture held as base64 chunks in `data` with its scale in
+    /// `scale`, as a schematic image holds them: false, with nothing changed, for one
+    /// that cannot be decoded.
+    [[nodiscard]] bool changePixels(StringList& data, std::optional<double>& scale, PixelChange change);
 
     /// How many quarter turns anticlockwise, from 0 to 3, KiCad 10 gives the picture in
     /// a footprint turned by `change` in one edit: the nearest, or halfway between two

@@ -160,7 +160,12 @@ TEST_CASE("jobset: selection follows only") {
 }
 
 TEST_CASE("jobset: registered job types") {
-    CHECK_EQ(qicad::jobset::registeredJobTypes().size(), 40U);
+    CHECK_EQ(qicad::jobset::registeredJobTypes().size(), 34U);
+    CHECK(qicad::jobset::isRegisteredJobType("pcb_export_hyperlynx"));
+    // Registered before, and no longer.
+    for (const char* former : {"fp_diff", "gerber_diff", "gerber_export_png", "gerber_info", "pcb_diff", "sch_diff", "sym_diff"}) {
+        CHECK(!qicad::jobset::isRegisteredJobType(former));
+    }
     CHECK(qicad::jobset::isRegisteredJobType("special_execute"));
     CHECK(qicad::jobset::isRegisteredJobType("pcb_export_bom"));
     CHECK(!qicad::jobset::isRegisteredJobType("PCB_DRC"));
@@ -535,4 +540,25 @@ TEST_CASE("jobset: files") {
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
     REQUIRE_OK(source->write(newer, qicad::WriteOptions{.allowVersionDowngrade = true}));
+}
+
+TEST_CASE("jobset: KiCad 10 has no HyperLynx export") {
+    const auto jobset = qicad::Jobset::parse(
+        R"({"meta": {"version": 1}, "jobs": [{"id": "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c01", "type": "pcb_export_hyperlynx", "settings": {"description": ""}}], "outputs": []})");
+    REQUIRE_OK(jobset);
+    const auto found = jobset->compatibility(qicad::KiCadRelease::V10);
+    REQUIRE(found.refused.size() == 1U);
+    CHECK(found.refused[0].message.find("HyperLynx") != std::string::npos);
+}
+
+TEST_CASE("jobset: no KiCad 10 runs comparisons and inspections") {
+    for (const std::string type : {"fp_diff", "gerber_diff", "gerber_export_png", "gerber_info", "pcb_diff", "sch_diff", "sym_diff"}) {
+        const auto jobset = qicad::Jobset::parse(R"({"meta": {"version": 1}, "jobs": [{"id": "3f0c2a1e-8b7d-4c55-9a21-0d6e4f9b1c01", "type": ")" + type +
+                                                 R"(", "settings": {"description": "", "other": 1}}], "outputs": []})");
+        REQUIRE_OK(jobset);
+        const auto found = jobset->compatibility(qicad::KiCadRelease::V10);
+        REQUIRE(found.refused.size() == 1U);
+        CHECK(found.refused[0].message.find(type) != std::string::npos);
+        CHECK(std::get<qicad::jobset::Job>(jobset->jobs().front()).settings["other"] == 1);
+    }
 }

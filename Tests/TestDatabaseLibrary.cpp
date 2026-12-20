@@ -613,3 +613,38 @@ TEST_CASE("database library: files") {
     CHECK(qicad::DatabaseLibrary::read(directory.path() / "parts.json").error().code == ErrorCode::InvalidFileName);
     CHECK(qicad::DatabaseLibrary::read(directory.path() / "missing.kicad_dbl").error().code == ErrorCode::IoError);
 }
+
+TEST_CASE("database library: sources that are files") {
+    using qicad::databaseLibrary::SourceType;
+    qicad::databaseLibrary::Source source;
+    CHECK(source.knownType() == SourceType::Odbc);
+    CHECK(!source.isFile());
+    CHECK(!source.resolvedPath("/libs/parts.kicad_dbl"));
+    source.type = "sqlite";
+    CHECK(source.knownType() == SourceType::Sqlite);
+    CHECK(source.isFile());
+    CHECK(!source.resolvedPath("/libs/parts.kicad_dbl"));  // it gives no path
+    source.path = "${CWD}/db/parts.sqlite";
+    const auto resolved = source.resolvedPath("/libs/parts.kicad_dbl");
+    REQUIRE_OK(resolved);
+    CHECK(*resolved == std::filesystem::path("/libs/db/parts.sqlite"));
+    CHECK(!source.resolvedPath("parts.kicad_dbl"));
+    // Left from when it was an ODBC one, and not used.
+    source.connectionString = "Database=x";
+    CHECK(!source.usesConnectionString());
+    source.type = "access";
+    CHECK(source.knownType() == SourceType::Access);
+    source.type = "future";
+    CHECK(!source.knownType());
+
+    const auto read = [](const std::string& type) {
+        return qicad::DatabaseLibrary::parse(R"({"meta": {"version": 1}, "source": {"type": ")" + type + R"(", "path": "${CWD}/a.db"}, "libraries": []})");
+    };
+    const auto sqlite = read("sqlite");
+    REQUIRE_OK(sqlite);
+    CHECK_EQ(*sqlite->source().path, std::string("${CWD}/a.db"));
+    CHECK(sqlite->serialize()->find("${CWD}/a.db") != std::string::npos);
+    CHECK_EQ(sqlite->compatibility(qicad::KiCadRelease::V10).refused.size(), 1U);
+    CHECK(read("odbc")->compatibility(qicad::KiCadRelease::V10).exact());
+    CHECK_EQ(read("future")->compatibility(qicad::KiCadRelease::V10).unverified.size(), 1U);
+}

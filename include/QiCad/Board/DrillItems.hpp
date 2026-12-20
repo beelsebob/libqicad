@@ -23,6 +23,9 @@ namespace qicad::board {
     /// `precision`, `column`, `row_keys`, `filter`, `totals`, `row_shapes`),
     /// whose layouts the specification does not give, are kept in `extra`.
     struct DrillChartItem : TableItem {
+        /// In order of display; none means the schema's default visible set, in
+        /// which `tolerance` is right-aligned and hidden.
+        std::vector<TableColumn> columns;
         /// A copy in board coordinates with no parent(): itself, as it is
         /// only ever a top-level item.
         [[nodiscard]] DrillChartItem toBoardSpace() const { return *this; }

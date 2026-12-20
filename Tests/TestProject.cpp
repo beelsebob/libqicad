@@ -592,3 +592,27 @@ TEST_CASE("project: the colour of a net") {
     // With nothing to say, none.
     CHECK(!qicad::Project{}.netColour(qicad::NetName{"GND"}));
 }
+
+TEST_CASE("project: workspace, annotation and simulator options") {
+    const std::string text = R"({"meta": {"version": 4},
+        "schematic": {"annotation": {"reused_sheet_suffixes": true, "increment_pasted_suffix": false}, "ngspice": {"options": {"reltol": "1e-4"}}},
+        "workspace": {"backend": "mdw", "workspace_id": "ws", "binding": "b", "later": 1, "library_sources": [
+            {"id": "i", "backend_id": "mdw", "locator": "loc", "name": "Parts", "prefix": "P_", "pin": {"token": "t", "label": "v1"}}]}})";
+    const auto read = qicad::Project::parse(text);
+    REQUIRE_OK(read);
+    REQUIRE(read->workspace());
+    CHECK_EQ(*read->workspace()->backend, std::string("mdw"));
+    CHECK_EQ(*read->workspace()->workspaceId, std::string("ws"));
+    CHECK(read->workspace()->extra.contains("later"));
+    REQUIRE(read->workspace()->librarySources && read->workspace()->librarySources->size() == 1U);
+    const auto& source = read->workspace()->librarySources->front();
+    CHECK_EQ(*source.prefix, std::string("P_"));
+    CHECK_EQ(*source.pin->label, std::string("v1"));
+    CHECK(read->schematicSettings()->annotationSettings->reusedSheetSuffixes == std::optional(true));
+    CHECK(read->schematicSettings()->annotationSettings->incrementPastedSuffix == std::optional(false));
+    CHECK_EQ(read->schematicSettings()->ngspiceSettings->options->at("reltol"), std::string("1e-4"));
+    const auto out = read->toJson();
+    REQUIRE_OK(out);
+    CHECK(out->at("workspace") == parseJson(text).at("workspace"));
+    CHECK(out->at("schematic").at("annotation") == parseJson(text).at("schematic").at("annotation"));
+}

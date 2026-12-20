@@ -81,9 +81,9 @@ The following type strings are registered by the documented KiCad build:
 
 | Family | Type strings |
 | --- | --- |
-| PCB checking and export | pcb_drc, [pcb_export_3d](STEP%20Export.md#export-settings), pcb_export_dxf, [pcb_export_drill](Drill%20Export.md#settings), pcb_export_gencad, [pcb_export_gerbers](Gerber%20Export.md#export-settings), pcb_export_hpgl, pcb_export_ipc2581, pcb_export_ipcd356, pcb_export_idf, pcb_export_odb, pcb_export_pdf, pcb_export_png, pcb_export_pos, pcb_export_ps, pcb_export_specctra_dsn, pcb_export_stackup, pcb_export_stats, pcb_export_svg, pcb_render |
+| PCB checking and export | pcb_drc, [pcb_export_3d](STEP%20Export.md#export-settings), pcb_export_dxf, [pcb_export_drill](Drill%20Export.md#settings), pcb_export_gencad, [pcb_export_gerbers](Gerber%20Export.md#export-settings), pcb_export_hpgl, pcb_export_hyperlynx, pcb_export_ipc2581, pcb_export_ipcd356, pcb_export_idf, pcb_export_odb, pcb_export_pdf, pcb_export_png, pcb_export_pos, pcb_export_ps, pcb_export_specctra_dsn, pcb_export_stackup, pcb_export_stats, pcb_export_svg, pcb_render |
 | Schematic checking and export | sch_erc, sch_export_bom, pcb_export_bom, [sch_export_netlist](Netlist%20Export.md#scope-and-inputs), sch_export_plot_dxf, sch_export_plot_hpgl, sch_export_plot_pdf, sch_export_plot_png, sch_export_plot_ps, sch_export_plot_svg |
-| Comparison and inspection | fp_diff, gerber_diff, gerber_export_png, gerber_info, pcb_diff, sch_diff, sym_diff |
+| Former comparison and inspection registrations | fp_diff, gerber_diff, gerber_export_png, gerber_info, pcb_diff, sch_diff, sym_diff. These records are unsupported for jobset execution at the reviewed KiCad 11 revision and were not registered jobset types in the stable KiCad 10 releases checked (10.0.0–10.0.9). |
 | Special operations | special_archive, special_copyfiles, special_execute |
 
 The HPGL type strings are registered as deprecated but remain compatible
@@ -347,3 +347,24 @@ silently lower-casing it or allocating a replacement. It must not claim that
 an unknown job or output type is runnable. A lossless writer must preserve
 unknown job settings and unknown job records; a normalizing writer must report
 before omitting any such material.
+
+## KiCad 11 jobset changes
+
+The envelope stays at `meta.version: 1`. Use the reviewed application’s execution schema when interpreting a settings object.
+
+| Job | Member or execution change |
+|---|---|
+| `pcb_export_hyperlynx` | New registered export with no additional format-specific settings. Default output is the board basename with `.hyp`. |
+| PCB plot jobs using the common plot settings | Optional Boolean `all_copper_layers`, default false. When true, add all board-enabled copper layers to the explicit layer list, in plotting stackup order. For input lacking this member, the old list containing the complete copper-layer mask implies true. Apply the same rule to single-file and multi-file Gerber. |
+| `pcb_export_png` | Optional `color_theme` string. Use it as the requested plot theme. An empty value uses the normal current theme selection. |
+| `pcb_drc` | Optional `variant` string, default empty. Feed the selected variant into the schematic-parity check and rule execution where relevant. |
+| Schematic plot jobs | The scalar `variant_name` and list `variant_names` are existing settings. For plots use a nonempty scalar first, then the first item in the list. The loader also supplies the stored scalar to the job’s output-path variable resolver when present. The plotting choice and path substitution should be tested independently. |
+| `special_execute` | Existing command strings can expand `${KICAD_PYTHON}`, `${KICAD_PROJECT_PCB}` and `${KICAD_PROJECT_SCH}`. Defined environment/project variables can override these additions. The runner also makes its KiCad tool directories available on PATH. The empty log-path default is computed at execution and left empty in the settings. A log path naming a directory gets the default log filename within it. |
+
+A job’s resolved path does not overwrite an empty configured output path. Honour explicit absolute drill output directories. For schematic plot, netlist, BOM or ERC output naming, an existing directory or a path with a directory separator receives the job’s normal filename. PCB plot, drill and position exports use the board path for their board-relative output. A nonempty live PCB job variant supplies `${VARIANT}` when expanding the path. If no job value is provided, retain the project-defined variant variable fallback. The jobset edit/execute paths at this revision drop registrations for the comparison and Gerber inspection jobs listed above, though the CLI still supports their operations. An interchange tool should retain the original unknown job record and disable execution where there is no registered type.
+
+Compare effective values and behaviour before declaring a KiCad 10 conversion exact. A false `all_copper_layers` with a list that would enable the legacy implicit all-copper mode needs special handling. See the [implementation checklist](KiCad%2011%20Format%20Changes.md).
+
+### KiCad 10 comparison and inspection job records
+
+The seven type strings in the former-registration row have no KiCad 10 jobset execution schema. CLI availability is separate. A round-trip reader can retain the complete record as opaque data and mark it unavailable for execution. Exact conversion for KiCad 10 must report the job as unsupported for execution even if all of its settings can be preserved. A pass-through copy preserves the data but cannot establish an executable equivalent.

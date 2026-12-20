@@ -65,7 +65,7 @@ namespace {
     }
 
     /// A member document around `body`.
-    std::string libraryText(const std::string& body, const std::string& version = "20261015") {
+    std::string libraryText(const std::string& body, const std::string& version = "20261130") {
         return "(kicad_symbol_lib (version " + version + ") (generator \"test\")\n" + body + "\n)";
     }
 
@@ -368,7 +368,7 @@ TEST_CASE("symbol library directory: duplicate definitions") {
 TEST_CASE("symbol library directory: a bad member fails strictly and is kept in lenient mode") {
     TempLibrary directory;
     writeFile(directory.path() / "good.kicad_sym", libraryText(sym("G") + derived("D", "InBad")));
-    writeFile(directory.path() / "bad.kicad_sym", "(kicad_symbol_lib (version 20261015) (symbol \"InBad\"");
+    writeFile(directory.path() / "bad.kicad_sym", "(kicad_symbol_lib (version 20261130) (symbol \"InBad\"");
     writeFile(directory.path() / "._good.kicad_sym", std::string("\0\5\26\7", 4));  // AppleDouble-style metadata
     const std::string badBefore = readFile(directory.path() / "bad.kicad_sym");
 
@@ -584,7 +584,7 @@ TEST_CASE("symbol library directory: writing a library") {
     // in the current format, keeping its generator.
     const std::string text = readFile(directory.path() / "passives.kicad_sym");
     CHECK(text.starts_with("(kicad_symbol_lib"));
-    CHECK(text.find("(version 20261015)") != std::string::npos);
+    CHECK(text.find("(version 20261130)") != std::string::npos);
     CHECK(text.find("(generator \"test\")") != std::string::npos);
     CHECK(text.find("(in_bom no)") != std::string::npos);
 
@@ -648,7 +648,7 @@ TEST_CASE("symbol library directory: unchanged members are left as they are") {
     CHECK(!library.members().front().unchangedIn(other.path()));
     REQUIRE_OK(library.write(other.path(), qicad::WriteOptions{.validation = qicad::Validation::Lenient, .allowVersionDowngrade = true}));
     CHECK((fileNames(other.path()) == std::vector<std::string>{"edit.kicad_sym", "future.kicad_sym", "odd.kicad_sym", "outside.kicad_sym"}));
-    CHECK(readFile(other.path() / "odd.kicad_sym").find("(version 20261015)") != std::string::npos);
+    CHECK(readFile(other.path() / "odd.kicad_sym").find("(version 20261130)") != std::string::npos);
 }
 
 TEST_CASE("symbol library directory: write refusals") {

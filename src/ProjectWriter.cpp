@@ -80,6 +80,9 @@ namespace qicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::FindByProperties& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewLastPaths& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::PcbnewSettings& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySourcePin& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySource& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Workspace& v);
     static Json encode(WriteContext& ctx, const std::string& path, const Project& v);
 
     // --- root helpers ------------------------------------------------------------
@@ -161,6 +164,8 @@ namespace qicad::detail {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("sort_order", v.sortOrder);
         w.optional("method", v.method);
+        w.optional("reused_sheet_suffixes", v.reusedSheetSuffixes);
+        w.optional("increment_pasted_suffix", v.incrementPastedSuffix);
         return w.take();
     }
 
@@ -187,6 +192,7 @@ namespace qicad::detail {
         w.optional("workbook_filename", v.workbookFilename);
         w.optional("fix_include_paths", v.fixIncludePaths);
         w.optional("model_mode", v.modelMode);
+        w.optional("options", v.options);
         return w.take();
     }
 
@@ -685,6 +691,39 @@ namespace qicad::detail {
 
     // --- root --------------------------------------------------------------------
 
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySourcePin& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("token", v.token);
+        w.optional("label", v.label);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySource& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("id", v.id);
+        w.optional("backend_id", v.backendId);
+        w.optional("locator", v.locator);
+        w.optional("name", v.name);
+        w.optional("prefix", v.prefix);
+        w.optional("pin", v.pin);
+        return w.take();
+    }
+
+    static Json encode(WriteContext& ctx, const std::string& path, const project::Workspace& v) {
+        // Those are the local state's now, and what a project still has of them is stale.
+        Json extra = v.extra;
+        if (extra.is_object()) {
+            extra.erase("items");
+            extra.erase("bases");
+        }
+        ObjectWriter w(ctx, path, extra);
+        w.optional("backend", v.backend);
+        w.optional("workspace_id", v.workspaceId);
+        w.optional("binding", v.binding);
+        w.optional("library_sources", v.librarySources);
+        return w.take();
+    }
+
     static Json encode(WriteContext& ctx, const std::string& path, const Project& v) {
         ObjectWriter w(ctx, path, v.extra());
         w.optional("meta", v.metadata());
@@ -701,6 +740,7 @@ namespace qicad::detail {
         w.optional("time_domain_parameters", v._legacy().timeDomainParameters());
         w.optional("board", v.boardSettings());
         w.optional("pcbnew", v.pcbnewSettings());
+        w.optional("workspace", v.workspace());
         return w.take();
     }
 

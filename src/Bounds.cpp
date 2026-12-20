@@ -1194,6 +1194,32 @@ namespace qicad {
         return imageBox(data, Point2d{}, scale.value_or(1.0));
     }
 
+    schematic::RuleAreaFlags schematic::RuleAreaItem::flags(std::string_view project, std::string_view sheetPath,
+                                                            std::optional<std::string_view> variant) const {
+        RuleAreaFlags out{excludeFromSimulation.value_or(false), inBom.value_or(true), onBoard.value_or(true), dnp.value_or(false)};
+        if (!variant || variant->empty()) {
+            return out;
+        }
+        for (const auto& owner : instances) {
+            if (owner.name != project) {
+                continue;
+            }
+            for (const auto& use : owner.paths) {
+                if (use.path != sheetPath) {
+                    continue;
+                }
+                for (const auto& each : use.variants) {
+                    if (each.name == *variant) {
+                        out.excludeFromSimulation = each.excludeFromSimulation.value_or(out.excludeFromSimulation);
+                        out.inBom = each.inBom.value_or(out.inBom);
+                        out.dnp = each.dnp.value_or(out.dnp);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     Result<Box2d> schematic::RuleAreaItem::boundingBox(const Environment& environment) const {
         return boundary.boundingBox(environment);
     }

@@ -404,12 +404,12 @@ namespace qicad::detail::pcb {
                 }
                     break;
                 case GraphicKind::Arc: {
-                    const auto arc = detail::arcThrough(*start, *mid, *end);
-                    if (!arc) {
-                        c.pc.report(ErrorCode::InvalidDimensions, where(path, l.position), "an arc's start, mid and end are on a line");
-                        return std::nullopt;
+                    // Three points on a line are a segment between the first and last.
+                    if (const auto arc = detail::arcThrough(*start, *mid, *end)) {
+                        g.shape = *arc;
+                    } else {
+                        g.shape = geo::Line2d{*start, *end};
                     }
-                    g.shape = *arc;
                     break;
                 }
                 case GraphicKind::Polygon:
@@ -1394,8 +1394,9 @@ namespace qicad::detail::pcb {
         }
 
         /// The mid point is the arc's position; the arc is held relative to it.
-        /// Three points on a line define no arc, and are refused.
-        std::optional<board::TrackArcItem> trackArc(Ctx& c, const List& l, const std::string& path) {
+        /// Three points on a line are a segment, with the arc's ends and all else
+        /// it says.
+        std::optional<board::Item> trackArc(Ctx& c, const List& l, const std::string& path) {
             board::TrackArcItem a;
             Members m(c, l, path);
             std::optional<Point2d> start;
@@ -1415,8 +1416,16 @@ namespace qicad::detail::pcb {
             }
             const auto arc = detail::arcThrough(*start - *mid, Point2d{}, *end - *mid);
             if (!arc) {
-                c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "an arc's start, mid and end must not lie on a line");
-                return std::nullopt;
+                board::SegmentItem s;
+                s.setPosition(geo::RigidTransform(*start));
+                s.end = *end - *start;
+                s.width = a.width;
+                s.net = a.net;
+                s.uuid() = a.uuid();
+                s.locked() = a.locked();
+                s.layer() = a.layer();
+                s.extra = std::move(a.extra);
+                return s;
             }
             a.setPosition(geo::RigidTransform(*mid));
             a.arc = *arc;
@@ -2140,10 +2149,23 @@ namespace qicad::detail::pcb {
             c.pc.report(ErrorCode::InvalidValue, path, "(" + head + " ...) must be on a documentation layer, not " + *layer);
         }
 
+        std::optional<board::TableColumn> tableColumn(Ctx& c, const List& l, const std::string& path);
+
         std::optional<board::DrillChartItem> drillChart(Ctx& c, const List& l, const std::string& path) {
             board::DrillChartItem t;
             Members m(c, l, path);
             tableMembers(c, m, t);
+            m.on(
+                "column",
+                [&](const List& v, const std::string& at) {
+                    auto column = tableColumn(c, v, at);
+                    if (!column) {
+                        return false;
+                    }
+                    t.columns.push_back(std::move(*column));
+                    return true;
+                },
+                /*repeatable=*/true);
             m.run(0, t.extra);
             m.require("cells");
             if (!m.valid()) {
@@ -2153,8 +2175,8 @@ namespace qicad::detail::pcb {
             return t;
         }
 
-        std::optional<board::StackupTableColumn> stackupTableColumn(Ctx& c, const List& l, const std::string& path) {
-            board::StackupTableColumn column;
+        std::optional<board::TableColumn> tableColumn(Ctx& c, const List& l, const std::string& path) {
+            board::TableColumn column;
             Members m(c, l, path);
             m.string("id", column.id);
             m.string("name", column.name);
@@ -2199,12 +2221,13 @@ namespace qicad::detail::pcb {
             m.on(
                 "column",
                 [&](const List& v, const std::string& at) {
-                    auto column = stackupTableColumn(c, v, at);
+                    auto column = tableColumn(c, v, at);
                     if (!column) {
                         return false;
                     }
                     listed = true;
-                    if (std::ranges::find(ids, column->id) == ids.end() || std::ranges::find(t.columns, column->id, &board::StackupTableColumn::id) != t.columns.end()) {
+                    if (std::ranges::find(ids, column->id) == ids.end() ||
+                        std::ranges::find(t.columns, column->id, &board::TableColumn::id) != t.columns.end()) {
                         unused.push_back(keptAs<ExtraItem>(Node(v)));
                     } else {
                         t.columns.push_back(std::move(*column));
@@ -2237,7 +2260,7 @@ namespace qicad::detail::pcb {
             std::ranges::move(unused, std::back_inserter(t.extra));
             documentationLayer(c, t.layer, l.head, path);
             const auto wrong = [&](const std::string& what) { c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "(stackup_table ...) " + what); };
-            if (listed && std::ranges::all_of(t.columns, &board::StackupTableColumn::hidden)) {
+            if (listed && std::ranges::all_of(t.columns, &board::TableColumn::hidden)) {
                 wrong("shows none of its columns");
             }
             double width = 0.0;
@@ -3149,6 +3172,79 @@ namespace qicad::detail::pcb {
             return v;
         }
 
+        /// The `(tolerance ...)` list of a `(drill_symbol_profile ...)`: its
+        /// class defaults and exact diameter overrides, in file order.  None,
+        /// having reported, for a profile whose list is not of the documented
+        /// layout, so that the profile is kept verbatim with it.
+        std::optional<board::DrillTolerances> drillTolerances(Ctx& c, const List& profile, const std::string& path) {
+            const List* list = nullptr;
+            for (const auto& a : profile.args) {
+                if (a.isList() && a.list().head == "tolerance") {
+                    if (list) {
+                        c.pc.report(ErrorCode::InvalidValue, where(path, a.position()), "a drill symbol profile holds at most one tolerance list");
+                        return std::nullopt;
+                    }
+                    list = &a.list();
+                }
+            }
+            if (!list) {
+                return std::nullopt;
+            }
+            board::DrillTolerances out;
+            const auto report = [&](const Node& at, const std::string& detail) {
+                c.pc.report(ErrorCode::InvalidValue, where(path, at.position()), detail);
+            };
+            for (const auto& child : list->args) {
+                if (child.isComment()) {
+                    out.extra.push_back(keep(child));
+                    continue;
+                }
+                const auto* entry = child.isList() ? &child.list() : nullptr;
+                if (!entry || (entry->head != "plated" && entry->head != "non_plated" && entry->head != "drill")) {
+                    report(child, "a tolerance entry is `(plated PLUS MINUS)`, `(non_plated PLUS MINUS)` or `(drill CLASS DIAMETER PLUS MINUS)`, found " +
+                                      describe(child));
+                    return std::nullopt;
+                }
+                const bool drilled = entry->head == "drill";
+                if (entry->args.size() != (drilled ? 4U : 2U)) {
+                    report(*entry,
+                           "(" + entry->head + " ...) takes " + std::to_string(drilled ? 4 : 2) + " values, found " + std::to_string(entry->args.size()));
+                    return std::nullopt;
+                }
+                // The input signs are ignored: both deviations are magnitudes.
+                auto magnitude = [&](std::size_t i, const std::string& what) -> std::optional<double> {
+                    if (!entry->args[i].isAtom()) {
+                        report(entry->args[i], "the " + what + " of a tolerance entry is a number, found " + describe(entry->args[i]));
+                        return std::nullopt;
+                    }
+                    const auto value = number(c, entry->args[i], path + "/tolerance/" + entry->head);
+                    return value ? std::optional(std::abs(*value)) : std::nullopt;
+                };
+                board::DrillTolerances::Entry made;
+                made.plated = entry->head != "non_plated";
+                std::optional<double> diameter;
+                if (drilled) {
+                    const auto& klass = entry->args[0];
+                    if (!klass.isAtom() || klass.atom().quoted || (klass.atom().value != "plated" && klass.atom().value != "non_plated")) {
+                        report(klass, "a drill tolerance override names the bare `plated` or `non_plated`, found " + describe(klass));
+                        return std::nullopt;
+                    }
+                    made.plated = klass.atom().value == "plated";
+                    diameter = magnitude(1, "diameter");
+                }
+                const auto plus = magnitude(drilled ? 2 : 0, "plus deviation");
+                const auto minus = magnitude(drilled ? 3 : 1, "minus deviation");
+                if (!plus || !minus || (drilled && !diameter)) {
+                    return std::nullopt;
+                }
+                made.diameter = diameter;
+                made.deviation.plus = *plus;
+                made.deviation.minus = *minus;
+                out.entries.push_back(std::move(made));
+            }
+            return out;
+        }
+
         std::optional<board::Setup> setup(Ctx& c, const List& l, const std::string& path) {
             board::Setup s;
             Members m(c, l, path);
@@ -3207,6 +3303,17 @@ namespace qicad::detail::pcb {
             m.on("grid_origin", [&](const List& v, const std::string& at) {
                 s.gridOrigin = point(c, v, at);
                 return s.gridOrigin.has_value();
+            });
+            m.on("drill_symbol_profile", [&](const List& v, const std::string& at) {
+                // The profile is kept as read; its tolerance list is typed and
+                // taken out of the kept record when it is of the layout.
+                List profile = v;
+                if (const auto tolerances = drillTolerances(c, profile, at)) {
+                    std::erase_if(profile.args, [](const Node& n) { return n.isList() && n.list().head == "tolerance"; });
+                    s.drillTolerances = std::move(tolerances);
+                }
+                s.extra.push_back(keep(Node(std::move(profile))));
+                return true;
             });
             m.run(0, s.extra);
             if (!m.valid()) {
@@ -4155,7 +4262,7 @@ namespace qicad::detail::pcb {
                 continue;
             }
             if (l.head == "arc") {
-                bindItem<board::Item, board::TrackArcItem>(c, board.items, n, [&] { return trackArc(c, l, at); });
+                bindItem<board::Item, board::Item>(c, board.items, n, [&] { return trackArc(c, l, at); });
                 continue;
             }
             if (l.head == "via") {

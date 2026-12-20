@@ -59,6 +59,8 @@ namespace qicad::detail {
         /// (the same: cached definitions are flattened).
         const Symbol* definition = nullptr;
         const Symbol* artwork = nullptr;
+        /// The format of the schematic, which its pins' numbers are spelled in.
+        std::int64_t version = 0;
         /// The unit and body style selected.
         std::int64_t unit = 1;
         std::int64_t bodyStyle = 1;
@@ -126,7 +128,15 @@ namespace qicad::detail {
         /// coordinates: before the drawing transform.
         std::map<const schematic::SymbolInstanceItem*, geo::Box2d> symbolExtents;
         std::map<const schematic::SheetItem*, geo::Box2d> sheetExtents;
+
+        /// The extent of `symbol` and of `sheet`, or where that is not known its anchor and its box.
+        [[nodiscard]] geo::Box2d extentOf(const schematic::SymbolInstanceItem& symbol) const;
+        [[nodiscard]] geo::Box2d extentOf(const schematic::SheetItem& sheet) const;
     };
+
+    /// What the rule areas of `document` that have flags to give touch, by overlap or
+    /// contact of their outlines with the extents `marks` has.
+    [[nodiscard]] RuleAreaReach ruleAreaReach(const Schematic& document, const PageMarks& marks);
 
     /// The operations that draw the items of `pages[index]` (see
     /// schematicPages()) in `environment.stylesheet.schematic`'s styles,

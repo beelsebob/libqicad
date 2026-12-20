@@ -193,13 +193,19 @@ namespace qicad::detail::sch {
                 if (libraryShape && !g.stroke) {
                     l.add(stroke(Stroke{.width = 0.0, .type = StrokeType::Default, .color = {}, .extra = {}}));
                 }
+                const bool ellipseArc = qicad::holdsAlternative<geo::EllipseArc2d>(g.shape);
                 optStroke(l, g.stroke);
-                optFill(l, g.fill);
+                if (!ellipseArc) {  // whose fill is after its line endings
+                    optFill(l, g.fill);
+                }
                 if (g.startShape) {
                     l.add(lineEnding("start_shape", *g.startShape));
                 }
                 if (g.endShape) {
                     l.add(lineEnding("end_shape", *g.endShape));
+                }
+                if (ellipseArc) {
+                    optFill(l, g.fill);
                 }
                 uuid(l, g.uuid());
                 optBool(l, "locked", g.locked());
@@ -370,7 +376,13 @@ namespace qicad::detail::sch {
             List image(const schematic::ImageItem& img) {
                 List l("image");
                 l.add(atWithoutAngle(img.position()));
+                if (const Angled rotation = img.position().angle; rotation != Angled{}) {
+                    optAngle(l, "rotate", rotation);
+                }
                 optNumber(l, "scale", img.scale);
+                if (img.opacity && *img.opacity != 1.0) {
+                    optNumber(l, "opacity", std::clamp(*img.opacity, 0.0, 1.0));
+                }
                 uuid(l, img.uuid());
                 List data("data");
                 for (const auto& chunk : img.data) {
@@ -398,10 +410,53 @@ namespace qicad::detail::sch {
                 l.add(flag("dnp", s.doNotPopulate));
             }
 
+            /// The area's variants, each with the flags that differ from the area's
+            /// own, leaving out those that then have nothing, and what holds only those.
+            static void ruleAreaInstances(List& l, const schematic::RuleAreaItem& r) {
+                const schematic::RuleAreaFlags own = r.flags({}, {}, std::nullopt);
+                List out("instances");
+                for (const auto& project : r.instances) {
+                    List p("project");
+                    p.string(project.name);
+                    for (const auto& entry : project.paths) {
+                        List path("path");
+                        path.string(entry.path);
+                        for (const auto& variant : entry.variants) {
+                            List v("variant");
+                            v.add(stringForm("name", variant.name));
+                            const auto differing = [&v](std::string_view head, std::optional<bool> flag, bool base) {
+                                if (flag && *flag != base) {
+                                    optBool(v, std::string(head), flag);
+                                }
+                            };
+                            differing("dnp", variant.dnp, own.dnp);
+                            differing("exclude_from_sim", variant.excludeFromSimulation, own.excludeFromSimulation);
+                            differing("in_bom", variant.inBom, own.inBom);
+                            extra(v, variant.extra);
+                            if (!variant.name.empty() && v.args.size() > 1) {
+                                path.add(std::move(v));
+                            }
+                        }
+                        extra(path, entry.extra);
+                        if (path.args.size() > 1) {
+                            p.add(std::move(path));
+                        }
+                    }
+                    extra(p, project.extra);
+                    if (p.args.size() > 1) {
+                        out.add(std::move(p));
+                    }
+                }
+                if (!out.args.empty()) {
+                    l.add(std::move(out));
+                }
+            }
+
             List ruleArea(const schematic::RuleAreaItem& r) {
                 List l("rule_area");
-                assemblyFlags(l, r);
                 optBool(l, "locked", r.locked);
+                assemblyFlags(l, r);
+                ruleAreaInstances(l, r);
                 l.add(graphic(r.boundary));
                 custom(l, r.customProperties);
                 extra(l, r.extra);
@@ -486,7 +541,9 @@ namespace qicad::detail::sch {
 
             static void variants(List& path, const std::vector<schematic::Variant>& vs) {
                 for (const auto& v : vs) {
-                    path.add(variant(v));
+                    if (!v.name.empty()) {  // one without a name is no variant's
+                        path.add(variant(v));
+                    }
                 }
             }
 
@@ -540,6 +597,7 @@ namespace qicad::detail::sch {
                     List p("pin");
                     p.string(pin.number);
                     uuid(p, pin.uuid);
+                    custom(p, pin.customProperties);
                     optString(p, "alternate", pin.alternate);
                     l.add(std::move(p));
                 }
@@ -575,6 +633,7 @@ namespace qicad::detail::sch {
                     p.add(atWithAngle(pin.position()));
                     uuid(p, pin.uuid());
                     optEffects(p, pin.text, pin.effectsExtra);
+                    custom(p, pin.customProperties);
                     extra(p, pin.extra);
                     l.add(std::move(p));
                 }
@@ -618,6 +677,15 @@ namespace qicad::detail::sch {
                 }
                 if (pin.number) {
                     l.add(pinText("number", *pin.number));
+                }
+                if (pin.numberDisplay != schematic::PinNumberDisplay::All) {
+                    static constexpr std::array<std::string_view, 5> displays = {"all", "first", "first_and_icon", "first_and_count", "icon_only"};
+                    List display("number_display");
+                    display.symbol(pick(displays, pin.numberDisplay));
+                    l.add(std::move(display));
+                }
+                if (pin.stackIconOnName) {
+                    l.add(flag("stack_icon_on_name", true));
                 }
                 for (const auto& alt : pin.alternates) {
                     List a("alternate");

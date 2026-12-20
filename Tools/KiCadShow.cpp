@@ -447,6 +447,8 @@ namespace {
         p.group("Annotation", s.annotationSettings, [&](const qicad::project::AnnotationSettings& a) {
             p.field("sort_order", a.sortOrder);
             p.field("method", a.method);
+            p.field("reused_sheet_suffixes", a.reusedSheetSuffixes);
+            p.field("increment_pasted_suffix", a.incrementPastedSuffix);
             p.unknown(a.extra);
         });
         p.field("reuse_designators", s.reuseDesignators);
@@ -925,6 +927,28 @@ namespace {
             p.field("time_domain_parameters (obsolete)", project._legacy().timeDomainParameters());
             p.group("Board", project.boardSettings(), [&](const qicad::project::BoardSettings& b) { showBoard(p, b); });
             p.group("PCB editor", project.pcbnewSettings(), [&](const qicad::project::PcbnewSettings& s) { showPcbnew(p, s); });
+            p.group("Workspace", project.workspace(), [&](const qicad::project::Workspace& w) {
+                p.field("backend", w.backend);
+                p.field("workspace_id", w.workspaceId);
+                p.field("binding", w.binding);
+                if (w.librarySources) {
+                    for (const auto& source : *w.librarySources) {
+                        p.section("Library source " + fmt(source.name.value_or("")), [&] {
+                            p.field("id", source.id);
+                            p.field("backend_id", source.backendId);
+                            p.field("locator", source.locator);
+                            p.field("prefix", source.prefix);
+                            p.group("Pin", source.pin, [&](const qicad::project::LibrarySourcePin& held) {
+                                p.field("token", held.token);
+                                p.field("label", held.label);
+                                p.unknown(held.extra);
+                            });
+                            p.unknown(source.extra);
+                        });
+                    }
+                }
+                p.unknown(w.extra);
+            });
             p.unknown(project.extra());
         });
     }
@@ -2072,6 +2096,13 @@ namespace {
                       p.field("at", pin.at);
                       p.field("length", pin.length, "mm");
                       p.field("hide", pin.hide);
+                      if (pin.numberDisplay != qicad::schematic::PinNumberDisplay::All) {
+                          static constexpr std::array<std::string_view, 5> displays = {"all", "first", "first_and_icon", "first_and_count", "icon_only"};
+                          p.line("number display: " + nameOf(displays, pin.numberDisplay));
+                      }
+                      if (pin.stackIconOnName) {
+                          p.line("stack icon on name: yes");
+                      }
                       for (const auto& alt : pin.alternates) {
                           p.line(std::format("alternate {}: {} {}", fmt(alt.name), nameOf(types, alt.type), nameOf(styles, alt.style)));
                       }
@@ -2281,6 +2312,7 @@ namespace {
                                 for (const auto& pin : v.pins) {
                                     p.line(std::format("pin {} uuid {}{}", fmt(pin.number), pin.uuid ? fmt(*pin.uuid) : "-",
                                                        pin.alternate ? " alternate " + fmt(*pin.alternate) : ""));
+                                    showCustom(p, pin.customProperties);
                                 }
                                 showInstances(p, v.instances, [](const qicad::schematic::SymbolSheetInstance& e) {
                                     return std::format("{}{}", e.reference ? " reference " + fmt(*e.reference) : "",
@@ -2359,6 +2391,10 @@ namespace {
                             }
                             p.section(std::format("Image at {} ({} base64 characters)", fmt(v.position()), bytes), [&] {
                                 p.field("scale", v.scale);
+                                if (v.position().angle.degrees() != 0.0) {
+                                    p.line(std::format("rotate: {}°", fmt(v.position().angle.degrees())));
+                                }
+                                p.field("opacity", v.opacity);
                                 p.field("uuid", v.uuid());
                                 p.field("locked", v.locked());
                                 showCustom(p, v.customProperties);
@@ -2370,6 +2406,22 @@ namespace {
                                 p.field("locked", v.locked);
                                 if (const auto* boundary = qicad::getIf<qicad::geo::BRep2d>(&v.boundary.shape); boundary && !boundary->loops.empty()) {
                                     p.line("boundary: " + fmt(boundary->loops.front().edges));
+                                }
+                                for (const auto& owner : v.instances) {
+                                    p.section("Instances for project " + fmt(owner.name), [&] {
+                                        for (const auto& use : owner.paths) {
+                                            for (const auto& variant : use.variants) {
+                                                p.section(std::format("{} variant {}", use.path, fmt(variant.name)), [&] {
+                                                    p.field("dnp", variant.dnp);
+                                                    p.field("exclude_from_sim", variant.excludeFromSimulation);
+                                                    p.field("in_bom", variant.inBom);
+                                                    showVerbatim(p, variant.extra);
+                                                });
+                                            }
+                                            showVerbatim(p, use.extra);
+                                        }
+                                        showVerbatim(p, owner.extra);
+                                    });
                                 }
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
@@ -2390,6 +2442,7 @@ namespace {
                                     }
                                     for (const auto& pin : v.pins) {
                                         p.line(std::format("pin {} ({}) at {}", fmt(pin.text.text), nameOf(labelShapes, pin.shape), fmt(pin.position())));
+                                        showCustom(p, pin.customProperties);
                                     }
                                     showInstances(p, v.instances,
                                                   [](const qicad::schematic::SheetInstance& e) { return e.page ? " page " + fmt(*e.page) : std::string(); });
@@ -2844,6 +2897,10 @@ namespace {
             p.line("globally unique keys: " + fmt(d.globallyUniqueKeys().value_or(false)));
             const auto& s = d.source();
             p.section("Source " + fmt(s.typeOrDefault()), [&] {
+                if (!s.knownType()) {
+                    p.line("(a type of source this library does not know)");
+                }
+                p.field("path", s.path);
                 p.field("dsn", s.dsn);
                 p.field("username", s.username);
                 if (s.password) {
@@ -2851,7 +2908,7 @@ namespace {
                     p.line(s.password->empty() ? "password: (empty)" : "password: (stored in the file)");
                 }
                 p.field("connection string", s.connectionString);
-                p.line("connects with: " + std::string(s.usesConnectionString() ? "connection string" : "DSN"));
+                p.line("connects with: " + std::string(s.isFile() ? "the file" : s.usesConnectionString() ? "connection string" : "DSN"));
                 p.line(std::format("timeout: {} s", s.timeoutOrDefault()));
                 p.unknown(s.extra);
             });

@@ -97,7 +97,7 @@ namespace {
     }
 
     qicad::Schematic schematic(const std::string& items) {
-        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
                                               library() + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
@@ -724,8 +724,8 @@ TEST_CASE("erc: sheets are in the order of their page numbers, and in the JSON r
         traversal.push_back(sheet.traversal);
     }
     // N is before the sheet placing it, and the root last.
-    CHECK((names == std::vector<std::string>{"/B/N/", "/A/", "/B/", "/"}));
-    CHECK((traversal == std::vector<std::size_t>{3, 1, 2, 0}));
+    CHECK((names == std::vector<std::string>{"/B/N/", "/B/", "/A/", "/"}));
+    CHECK((traversal == std::vector<std::size_t>{3, 2, 1, 0}));
 
     // Violations are found sheet by sheet in that order.
     std::vector<std::size_t> unconnected;
@@ -751,7 +751,7 @@ TEST_CASE("erc: sheets are in the order of their page numbers, and in the JSON r
 
     const std::string text = erc::reportFile(report, {});
     std::vector<std::size_t> at;
-    for (const char* name : {"/B/N/", "/A/", "/B/", "/"}) {
+    for (const char* name : {"/B/N/", "/B/", "/A/", "/"}) {
         at.push_back(text.find("\n***** Sheet " + std::string(name) + "\n"));
     }
     CHECK(at.back() != std::string::npos);
@@ -790,7 +790,7 @@ namespace {
     /// `symbols` as the library `L`, in `directory`, which a project table there names.
     std::shared_ptr<const qicad::SymbolLibraries> librariesWith(const std::filesystem::path& directory, const std::string& symbols) {
         std::filesystem::create_directories(directory);
-        std::ofstream(directory / "L.kicad_sym", std::ios::binary) << "(kicad_symbol_lib (version 20261015) (generator \"test\")\n" << symbols << ")\n";
+        std::ofstream(directory / "L.kicad_sym", std::ios::binary) << "(kicad_symbol_lib (version 20261130) (generator \"test\")\n" << symbols << ")\n";
         std::ofstream(directory / "sym-lib-table", std::ios::binary)
             << "(sym_lib_table (version 7) (lib (name \"L\")(type \"KiCad\")(uri \"${KIPRJMOD}/L.kicad_sym\")(options \"\")(descr \"\")))\n";
         auto opened = qicad::SymbolLibraries::open(std::nullopt, directory / "sym-lib-table");
@@ -871,7 +871,7 @@ TEST_CASE("erc: library messages show the names decoded") {
     environment.symbolLibraries = librariesWith(directory, resistorAndLongerInput());
     fs::remove_all(directory);
     auto parsed =
-        qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + "(lib_symbols " +
+        qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + "(lib_symbols " +
                                 librarySymbol("A{slash}B:X{colon}Y", "(symbol \"X{colon}Y_1_1\" " + pin("passive", -2.54, "", "1") + ")") + ")" +
                                 placed("A{slash}B:X{colon}Y", "U1", 25.4, 25.4) + "(sheet_instances (path \"/\" (page \"1\"))))");
     REQUIRE(parsed.has_value());
@@ -910,7 +910,7 @@ TEST_CASE("erc: a cached symbol whose pin numbers clash is not compared") {
     fs::remove_all(directory);
     const auto cachedAs = [&](const std::string& flags, const char* first, const char* second) {
         auto parsed = qicad::Schematic::parse(
-            "(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + "(lib_symbols " +
+            "(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + "(lib_symbols " +
             librarySymbol("L:D", "(symbol \"D_1_1\" " + pin("passive", -2.54, "", first) + pin("passive", 2.54, "", second) + ")", flags) + ")" +
             placed("L:D", "D1", 25.4, 25.4) + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
@@ -975,7 +975,7 @@ namespace {
 
     /// A schematic of `items` whose cache holds `symbols` (and nothing else).
     qicad::Schematic schematicOf(const std::string& symbols, const std::string& items) {
-        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) +
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootUuid) +
                                               "\") (paper \"A4\") (lib_symbols " + symbols + ")" + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
@@ -1313,4 +1313,86 @@ TEST_CASE("erc: items as KiCad's reports describe them") {
     sheet.kind = ItemKind::Sheet;
     sheet.reference = "Child";
     CHECK_EQ(erc::kicadItemDescription(sheet), std::string("Hierarchical Sheet 'Child'"));
+}
+
+TEST_CASE("erc: reference suffixes of sheets") {
+    const auto placing = [](const std::string& name, double x, const std::string& id, const std::string& page, const std::string& suffix) {
+        return "(sheet (at " + num(x) + " 10) (size 10 10) (uuid \"" + id + "\") (property \"Sheetname\" \"" + name + "\" (at 0 0 0) " + effects +
+               ") (property \"Sheetfile\" \"child.kicad_sch\" (at 0 0 0) " + effects + ") (property \"Reference Suffix\" \"" + suffix + "\" (at 0 0 0) " +
+               effects + ") (instances (project \"p\" (path \"/" + rootUuid + "\" (page \"" + page + "\")))))";
+    };
+    const std::string a = "a0000000-0000-4000-8000-00000000000a";
+    const std::string b = "a0000000-0000-4000-8000-00000000000b";
+    const qicad::Project sharing = projectWith(R"({"schematic": {"annotation": {"reused_sheet_suffixes": true}}})");
+    const auto report = [&](const std::string& suffixA, const std::string& suffixB, const std::string& referenceA, const std::string& referenceB,
+                            const qicad::Project* project, const std::string& pageB = "3", double xB = 40) {
+        const std::string path = std::string("/") + rootUuid + "/";
+        std::string symbol = placed("L:R", "R1", 50, 50);
+        const auto instances = symbol.find(" (instances");
+        symbol = symbol.substr(0, instances) + " (instances (project \"p\" (path \"" + path + a + "\" (reference \"" + referenceA + "\") (unit 1)) (path \"" +
+                 path + b + "\" (reference \"" + referenceB + "\") (unit 1)))))";
+        const auto root = schematic(placing("A", 10, a, "2", suffixA) + placing("B", xB, b, pageB, suffixB));
+        qicad::Environment environment;
+        environment.projectPath = std::filesystem::temp_directory_path() / "qicad_erc_suffix_test" / "p.kicad_pro";
+        environment.project = project;
+        auto child = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"b0000000-0000-4000-8000-000000000001\") (paper \"A4\")" +
+                                             library() + symbol + ")");
+        REQUIRE_OK(child);
+        environment.schematicCache->set(environment.projectPath->parent_path() / "child.kicad_sch",
+                                        std::make_shared<const qicad::Schematic>(std::move(*child)));
+        environment = environment.forSchematic(root, (environment.projectPath->parent_path() / "p.kicad_sch").string());
+        auto done = root.checkElectricalRulesAndWait(root.electricalRules(environment), environment);
+        REQUIRE_OK(done);
+        return std::move(*done);
+    };
+    const auto message = [](const erc::Report& found, Check check) {
+        return erc::describe(first(found, check));
+    };
+    const auto good = report("_A", "_B", "R1_A", "R1_B", &sharing);
+    CHECK_EQ(count(good, Check::DuplicateSheetSuffix), 0U);
+    CHECK_EQ(count(good, Check::ReferenceSuffixMismatch), 0U);
+    const auto same = report("_A", "_A", "R1_A", "R1_A", &sharing);
+    CHECK_EQ(count(same, Check::DuplicateSheetSuffix), 1U);
+    const auto& duplicate = first(same, Check::DuplicateSheetSuffix);
+    CHECK(duplicate.severity == qicad::Severity::Error);
+    // The later use, then the first, on the sheet that places them.
+    REQUIRE(duplicate.items.size() == 2);
+    CHECK(duplicate.items[0].reference == "B");
+    CHECK(duplicate.items[1].reference == "A");
+    REQUIRE(duplicate.marker.has_value());
+    CHECK(duplicate.marker->mainItemSheetPath == duplicate.marker->sheetSpecificPath);
+    CHECK(duplicate.marker->auxItemSheetPath == duplicate.marker->sheetSpecificPath);
+    // None at all is the same suffix too.
+    CHECK_EQ(count(report("", "", "R1", "R1", &sharing), Check::DuplicateSheetSuffix), 1U);
+
+    // Recorded without its suffix: shown with it all the same.
+    const auto missing = report("_A", "_B", "R1_A", "R1", &sharing);
+    REQUIRE(count(missing, Check::ReferenceSuffixMismatch) == 1);
+    const auto& mismatch = first(missing, Check::ReferenceSuffixMismatch);
+    CHECK(mismatch.severity == qicad::Severity::Warning);
+    CHECK(mismatch.items[0].reference == "R1_B");
+    CHECK(message(missing, Check::ReferenceSuffixMismatch).find("Reference R1 was saved without the suffix _B") != std::string::npos);
+    CHECK_EQ(count(report("_A", "_B", "R1_A", "R1_A", &sharing), Check::ReferenceSuffixMismatch), 1U);
+    CHECK_EQ(count(report("_A", "_B", "#PWR1", "#PWR?", &sharing), Check::ReferenceSuffixMismatch), 1U);
+    // Another number than the first use's, with a suffix or without.
+    CHECK(message(report("_A", "_B", "R1_A", "R2_B", &sharing), Check::ReferenceSuffixMismatch).find("Reference R2_B does not share the base of R1_A") !=
+          std::string::npos);
+    CHECK_EQ(count(report("", "", "R1", "R2", &sharing), Check::ReferenceSuffixMismatch), 1U);
+    CHECK_EQ(count(report("_A", "_B", "R1_A", "R?", &sharing), Check::ReferenceSuffixMismatch), 0U);
+    CHECK_EQ(count(report("_A", "_B", "#PWR1_A", "#PWR2_B", &sharing), Check::ReferenceSuffixMismatch), 0U);
+
+    // The first use is that of the least page number, and of the sheet to the left where two have the same.
+    const auto firstUse = [&](const std::string& pageB, double xB) {
+        return first(report("_A", "_B", "R1_A", "R2_B", &sharing, pageB, xB), Check::ReferenceSuffixMismatch).items[0].reference;
+    };
+    CHECK_EQ(firstUse("3", 5), std::string("R2_B"));
+    CHECK_EQ(firstUse("0", 40), std::string("R1_A"));
+    CHECK_EQ(firstUse("2", 40), std::string("R2_B"));
+    CHECK_EQ(firstUse("2", 5), std::string("R1_A"));
+
+    // Neither is checked where uses do not share their numbers.
+    const auto apart = report("_A", "_A", "R1_A", "R2", nullptr);
+    CHECK_EQ(count(apart, Check::DuplicateSheetSuffix), 0U);
+    CHECK_EQ(count(apart, Check::ReferenceSuffixMismatch), 0U);
+    CHECK(good.skipped.contains(erc::SkippedCheck{Check::LibraryPartNotReleased, erc::Unavailability::NeedsWorkspace}));
 }

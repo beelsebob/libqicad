@@ -440,6 +440,7 @@ namespace qicad {
                     case Check::SimulationModelIssue:
                     case Check::VariantSymbolInvalid:
                     case Check::VariantSymbolIncompatible:
+                    case Check::ReferenceSuffixMismatch:
                         return Paths::Main;
                     case Check::DuplicateSheetNames:
                     case Check::FieldNameWhitespace:
@@ -451,6 +452,7 @@ namespace qicad {
                     case Check::SameLocalGlobalPower:
                     case Check::DifferentUnitFootprint:
                     case Check::DifferentUnitNet:
+                    case Check::DuplicateSheetSuffix:
                     case Check::DuplicatePins:
                     case Check::PinToPin:
                     case Check::PinToPinError:
@@ -538,6 +540,7 @@ namespace qicad {
                     std::vector<Step> steps{
                         {{Check::Unannotated, Check::ExtraUnits, Check::UnitValueMismatch, Check::DuplicateReference}, &Checker::annotation},
                         {{Check::DuplicateSheetNames}, &Checker::duplicateSheetNames},
+                        {{Check::DuplicateSheetSuffix, Check::ReferenceSuffixMismatch}, &Checker::referenceSuffixes},
                         {{Check::PinMapStalePin, Check::PinMapDuplicatePad}, &Checker::pinMaps},
                         {{Check::MultipleNetNames}, &Checker::multipleNetNames},
                         {{Check::BusToNetConflict}, &Checker::busToNetConflict},
@@ -608,6 +611,7 @@ namespace qicad {
                              {Check::VariantSymbolInvalid, erc::Unavailability::NeedsSymbolLibraries},
                              {Check::VariantSymbolIncompatible, erc::Unavailability::NeedsSymbolLibraries},
                              {Check::SimulationModelIssue, erc::Unavailability::NeedsSimulator},
+                             {Check::LibraryPartNotReleased, erc::Unavailability::NeedsWorkspace},
                          }) {
                         const bool have = reason == erc::Unavailability::NeedsSymbolLibraries      ? libraries
                                           : reason == erc::Unavailability::NeedsFootprintLibraries ? footprints
@@ -983,13 +987,15 @@ namespace qicad {
                     const std::size_t count = _pages.size();
                     _report.warnings = _in.rules.warnings;
                     const std::vector<std::size_t> walked = projectWalk(_pages);
+                    Environment connected = _in.environment;
+                    connected.connectivity = &_graph.connectivity;
                     for (std::size_t page = 0; page < count; ++page) {
                         const SchematicSheet& sheet = _pages[page].sheet;
                         _report.sheets.push_back({sheet.path, _pages[page].sheetPath, sheet.page, uuidPath(sheet.path), walked[page]});
                         Environment scope = inSheetScope(_in.environment, _pages, page);
                         scope.connectivity = &_graph.connectivity;
                         _scopes.push_back(std::move(scope));
-                        _status.push_back(sheetStatus(_pages, page, _in.environment.variant));
+                        _status.push_back(effectiveStatus(_pages, page, connected, _in.environment.variant));
                     }
                     std::set<const Schematic*> seen;
                     _placingItem.assign(count, std::nullopt);
@@ -1185,6 +1191,12 @@ namespace qicad {
                     const Symbol* definition = nullptr;
                 };
 
+                /// The reference of the component the symbol `item` of `page` is, or is a unit of.
+                std::string packageReference(std::size_t page, std::size_t item) const {
+                    const auto& symbol = qicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
+                    return _pages[page].packageReferenceOf(symbol, recordedReference(symbol, pathOf(page)));
+                }
+
                 /// Every placed symbol with a definition, in page and then document order.
                 std::vector<Use> uses() {
                     std::vector<Use> out;
@@ -1193,7 +1205,7 @@ namespace qicad {
                             Use use;
                             use.page = page;
                             use.item = item;
-                            use.base = valueOf(page, item, "SHORT_REFERENCE");
+                            use.base = packageReference(page, item);
                             use.unit = resolved.unit;
                             use.definition = resolved.definition;
                             use.units = resolved.definition ? unitCount(*resolved.definition) : 1;
@@ -1253,6 +1265,74 @@ namespace qicad {
                                     emit(Check::DuplicateSheetNames, {itemAt(page, names[a].first), itemAt(page, names[b].first)},
                                          {at(page, first.position().position)});
                                 }
+                            }
+                        }
+                    }
+                }
+
+                /// The sheet symbol placing a page.
+                erc::ViolationItem placingItemAt(std::size_t page) { return itemAt(*_pages[page].parent, *_placingItem[page]); }
+
+                /// What is wrong with the references of reused sheets, where the project has their
+                /// uses share numbers: two with the same whole suffix, none included, each
+                /// against the first with it; and each symbol whose reference was recorded
+                /// without its suffix, or is not the number its symbol has on the first use
+                /// that shows the same unit.
+                void referenceSuffixes() {
+                    const Project* project = _in.environment.project;
+                    const auto& settings = project ? project->schematicSettings() : std::nullopt;
+                    if (!settings || !settings->annotationSettings || !settings->annotationSettings->reusedSheetSuffixes.value_or(false)) {
+                        return;
+                    }
+                    std::map<const Schematic*, std::vector<std::size_t>> uses;
+                    std::set<std::pair<const Schematic*, std::string>> seen;
+                    for (std::size_t page = 0; page < _pages.size(); ++page) {
+                        if (seen.emplace(_pages[page].document, pathOf(page)).second) {
+                            uses[_pages[page].document].push_back(page);
+                        }
+                    }
+                    const std::vector<std::size_t> places = pageNumberPlaces(_pages);
+                    for (auto& [file, all] : uses) {
+                        std::ranges::sort(all, {}, [&places](std::size_t page) { return places[page]; });
+                    }
+                    for (std::size_t page = 0; page < _pages.size(); ++page) {
+                        const std::vector<std::size_t>& all = uses.at(_pages[page].document);
+                        if (std::ranges::find(all, page) == all.end()) {
+                            continue;
+                        }
+                        const std::string& suffix = _pages[page].referenceSuffix;
+                        if (runs(Check::DuplicateSheetSuffix) && _pages[page].parent && _placingItem[page]) {
+                            const std::size_t first = *std::ranges::find_if(all, [&](std::size_t other) { return _pages[other].referenceSuffix == suffix; });
+                            if (first != page && _pages[first].parent && _placingItem[first]) {
+                                const erc::ViolationItem placing = placingItemAt(page);
+                                emit(Check::DuplicateSheetSuffix, {placing, placingItemAt(first)}, {{placing.sheet, placing.position}}, erc::Names{{suffix}});
+                            }
+                        }
+                        if (!runs(Check::ReferenceSuffixMismatch)) {
+                            continue;
+                        }
+                        const std::size_t first = all.front();
+                        const auto& items = itemsOf(page);
+                        for (std::size_t i = 0; i < items.size(); ++i) {
+                            const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&items[i]);
+                            if (!symbol) {
+                                continue;
+                            }
+                            const std::string recorded = recordedReference(*symbol, pathOf(page));
+                            if (!annotated(recorded)) {
+                                continue;
+                            }
+                            const std::string base = _pages[page].baseOf(*symbol, recorded);
+                            if (_pages[page].lacksSuffix(*symbol, recorded)) {
+                                emit(Check::ReferenceSuffixMismatch, {itemAt(page, i)}, {symbolLocation(page, i)}, erc::ReferenceMismatch{recorded, suffix});
+                                continue;
+                            }
+                            const std::string original = recordedReference(*symbol, pathOf(first));
+                            if (page != first && annotated(original) && !recorded.starts_with('#') && !original.starts_with('#') &&
+                                recordedUnit(*symbol, pathOf(page)) == recordedUnit(*symbol, pathOf(first)) &&
+                                _pages[first].baseOf(*symbol, original) != base) {
+                                emit(Check::ReferenceSuffixMismatch, {itemAt(page, i)}, {symbolLocation(page, i)},
+                                     erc::ReferenceMismatch{_pages[page].referenceOf(*symbol, recorded), {}, _pages[first].referenceOf(*symbol, original)});
                             }
                         }
                     }
@@ -1434,10 +1514,10 @@ namespace qicad {
                     if (unit == 1) {
                         return {};
                     }
-                    const std::string base = lowered(valueOf(page, item, "SHORT_REFERENCE"));
+                    const std::string base = lowered(packageReference(page, item));
                     for (std::size_t other = 0; other < _pages.size(); ++other) {
                         for (const auto& [index, resolved] : graphOf(other).symbols) {
-                            if (resolved.unit != 1 || lowered(valueOf(other, index, "SHORT_REFERENCE")) != base) {
+                            if (resolved.unit != 1 || lowered(packageReference(other, index)) != base) {
                                 continue;
                             }
                             schematic::PinMapOverride first = ownOverride(other, index);
@@ -1447,7 +1527,8 @@ namespace qicad {
                     return {};
                 }
 
-                /// The distinct nonempty pad numbers of a footprint's pads.
+                /// The distinct nonempty pad numbers of a footprint's pads, but those that are no
+                /// part of its component, which no pin is for.
                 static std::set<std::string> padNumbers(const Footprint& footprint) {
                     std::set<std::string> out;
                     for (auto pad = footprint.pads(); pad != FootprintPadIterator(); ++pad) {
@@ -2564,7 +2645,7 @@ namespace qicad {
                             if (!symbol.definition || unitCount(*symbol.definition) < 2) {
                                 continue;
                             }
-                            const std::string base = valueOf(page, graph.nodes[n].item, "SHORT_REFERENCE");
+                            const std::string base = packageReference(page, graph.nodes[n].item);
                             const std::string& net = netName(netOf(page, n));
                             if (!annotated(base) || net.empty()) {
                                 continue;

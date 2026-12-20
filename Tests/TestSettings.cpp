@@ -491,15 +491,16 @@ TEST_CASE("settings: a schematic's paper and title block are written without the
     const fs::path path = directory / "sheet.kicad_sch";
     const std::string rest = "\t(lib_symbols)\n\t(text \"note\" (at 10 10 0) (effects (font (size 1.27 1.27))) (uuid \"00000000-0000-0000-0000-000000000002\"))\n";
     const std::string original =
-        "(kicad_sch\n\t(version 20261015)\n\t(generator \"test\")\n\t(uuid \"00000000-0000-0000-0000-000000000001\")\n\t(paper \"A4\")\n" + rest + ")\n";
+        "(kicad_sch\n\t(version 20261130)\n\t(generator \"test\")\n\t(uuid \"00000000-0000-0000-0000-000000000001\")\n\t(paper \"A4\")\n" + rest + ")\n";
     save(path, original);
     auto read = qicad::Schematic::readSettings(path);
     REQUIRE_OK(read);
     REQUIRE_OK(read->value.setSetting("title_block.rev", Json("B")));
     REQUIRE_OK(read->value.setSetting("paper", Json("A3 portrait")));
     REQUIRE_OK(read->value.writeSettings(path));
-    CHECK_EQ(load(path), "(kicad_sch\n\t(version 20261015)\n\t(generator \"test\")\n\t(uuid \"00000000-0000-0000-0000-000000000001\")\n"
-                         "\t(paper \"A3\" portrait)\n\t(title_block\n\t\t(rev \"B\")\n\t)\n" +
-                             rest + ")\n");
+    CHECK_EQ(load(path),
+             "(kicad_sch\n\t(version 20261130)\n\t(generator \"test\")\n\t(uuid \"00000000-0000-0000-0000-000000000001\")\n"
+             "\t(paper \"A3\" portrait)\n\t(title_block\n\t\t(rev \"B\")\n\t)\n" +
+                 rest + ")\n");
     fs::remove_all(directory);
 }

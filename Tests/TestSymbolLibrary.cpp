@@ -78,7 +78,7 @@ namespace {
     }
 
     /// A library around `body`.
-    std::string library(const std::string& body, const std::string& version = "20261015") {
+    std::string library(const std::string& body, const std::string& version = "20261130") {
         return "(kicad_symbol_lib (version " + version + ") (generator \"test\")\n" + body + "\n)";
     }
 
@@ -134,7 +134,7 @@ TEST_CASE("symbol library: full fixture parses with typed values") {
     const auto parsed = qicad::SymbolLibrary::parse(fixture("full.kicad_sym"));
     REQUIRE_OK(parsed);
     const qicad::SymbolLibrary& l = *parsed;
-    CHECK_EQ(l.version(), 20261015);
+    CHECK_EQ(l.version(), 20261130);
     CHECK_EQ(l.generator()->name, std::string("kicad_symbol_editor"));
     CHECK_EQ(*l.generator()->version, std::string("10.99"));
     CHECK_EQ(l.leadingComments().size(), 1U);
@@ -257,7 +257,7 @@ TEST_CASE("symbol library: fixture round-trips through the writer") {
     CHECK(parsed->validate().empty());
 
     // Writer spellings and order.
-    CHECK(text->find("(version 20261015)") != std::string::npos);
+    CHECK(text->find("(version 20261130)") != std::string::npos);
     CHECK(text->find("(generator \"kicad_symbol_editor\")") != std::string::npos);
     CHECK(test::flat(*text).find("(jumper_pin_groups (\"1\" \"2\") (\"3\"))") != std::string::npos);
     CHECK(text->find("(polyline private") != std::string::npos);
@@ -301,9 +301,9 @@ TEST_CASE("symbol library: a new library is written by qicad") {
 
 TEST_CASE("symbol library: document structure and versions") {
     expectError("(kicad_symbol_lib (generator \"x\"))", ErrorCode::MissingRequiredField, "version");
-    expectError("(kicad_sch (version 20261015))", ErrorCode::InvalidValue, "kicad_symbol_lib");
-    expectError(library("", "20261016"), ErrorCode::UnsupportedVersion, "20261016");
-    expectError("(kicad_symbol_lib (version 20261015) (version 20261015))", ErrorCode::DuplicateEntry, "version");
+    expectError("(kicad_sch (version 20261130))", ErrorCode::InvalidValue, "kicad_symbol_lib");
+    expectError(library("", "20261131"), ErrorCode::UnsupportedVersion, "20261131");
+    expectError("(kicad_symbol_lib (version 20261130) (version 20261130))", ErrorCode::DuplicateEntry, "version");
     expectError(library("(generator \"again\")"), ErrorCode::DuplicateEntry, "generator");
 
     // A newer version reads leniently with a diagnostic, and is not written
@@ -529,7 +529,7 @@ TEST_CASE("symbol library: older files are converted on read") {
 
     // Field ids are ignored at every version and never written.
     const std::string ids = "(symbol \"A\" (property \"Reference\" \"U\" (id 0) (at 0 0 0)))";
-    for (const std::string version : {"20220913", "20220914", "20261015"}) {
+    for (const std::string version : {"20220913", "20220914", "20261130"}) {
         const auto withId = qicad::SymbolLibrary::parse(library(ids, version));
         REQUIRE_OK(withId);
         CHECK(all_of<qicad::schematic::Property>(symbol(*withId, "A").items()).at(0).extra.empty());
@@ -694,7 +694,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
         "(custom_property \"k\" \"v\")) "
         "(text \"bare\" (at 0 0 0) (effects (font (size 1 1)) hide)) "
         "(text \"shown\" (at 0 0 0) (effects (font (size 1 1)) (hide no)))))";
-    for (const std::string version : {"20200126", "20261015"}) {  // at every version
+    for (const std::string version : {"20200126", "20261130"}) {  // at every version
         const auto parsed = qicad::SymbolLibrary::parse(library(texts, version));
         REQUIRE_OK(parsed);
         const auto& a = symbol(*parsed, "A");
@@ -741,7 +741,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
 
     // A library symbol cached in a schematic keeps it as text too.
     const auto sch = qicad::Schematic::parse(
-        "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
+        "(kicad_sch (version 20261130) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (symbol \"S_1_1\" (text \"t\" (at 0 0 1800) "
         "(effects (font (size 1 1)) hide))))))");
     REQUIRE_OK(sch);
@@ -957,7 +957,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
 
 TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by their form") {
     const auto sch = qicad::Schematic::parse(
-        "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
+        "(kicad_sch (version 20261130) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (symbol \"S_1_1\" "
         "(arc (start 1 0) (end 0 1) (radius (at 0 0) (length 1) (angles 0 90)) (stroke (width 0) (type default))) "
         "(arc (start 1 0) (end 1 0) (radius (at 0 0) (length 1) (angles 0 0)) (stroke (width 0) (type default)))))))");
@@ -1027,7 +1027,7 @@ TEST_CASE("symbol library: files") {
 
 TEST_CASE("symbol library: items outside a body in a schematic's cache move into unit 1, style 1") {
     const auto s = qicad::Schematic::parse(
-        "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
+        "(kicad_sch (version 20261130) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (property \"Reference\" \"U\" (at 0 0 0)) (symbol \"S_0_1\" "
         "(circle (center 0 0) (radius 1))) "
         "(rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default))) " +
@@ -1056,7 +1056,7 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
 
 TEST_CASE("symbol library: schematic caches type the footprint members the schematic format lists") {
     const auto s = qicad::Schematic::parse(
-        "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
+        "(kicad_sch (version 20261130) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (associated_footprints (footprint \"F:A\" (map \"m\"))) (pin_maps (pin_map \"m\" (entry \"1\" \"2\"))) "
         "(symbol \"S_1_1\" (unit_name \"U\")))))");
     REQUIRE_OK(s);
@@ -1078,4 +1078,30 @@ TEST_CASE("symbol library: schematic caches type the footprint members the schem
     // reference's unit suffix uses it.
     REQUIRE(body(cached, 0).unitName);
     CHECK_EQ(*body(cached, 0).unitName, std::string("U"));
+}
+
+TEST_CASE("symbol library: how a stacked pin's number is shown") {
+    using qicad::schematic::PinNumberDisplay;
+    const auto pin = [](const std::string& more) {
+        return "(symbol \"A\" (symbol \"A_1_1\" (pin input line (at 0 0 0) (length 1) (name \"N\") (number \"[1-3]\") " + more + ")))";
+    };
+    for (const auto& [name, display] :
+         {std::pair{"first", PinNumberDisplay::First}, std::pair{"first_and_icon", PinNumberDisplay::FirstAndIcon},
+          std::pair{"first_and_count", PinNumberDisplay::FirstAndCount}, std::pair{"icon_only", PinNumberDisplay::IconOnly}}) {
+        const auto parsed = qicad::SymbolLibrary::parse(library(pin(std::string("(number_display ") + name + ") (stack_icon_on_name yes)")));
+        REQUIRE_OK(parsed);
+        const auto text = parsed->serialize();
+        REQUIRE_OK(text);
+        const auto again = qicad::SymbolLibrary::parse(*text);
+        REQUIRE_OK(again);
+        const auto read = all_of<qicad::schematic::LibraryPin>(body(symbol(*again, "A"), 0).items).at(0);
+        CHECK(read.numberDisplay == display);
+        CHECK(read.stackIconOnName);
+        CHECK(!parsed->compatibility(qicad::KiCadRelease::V10).exact());
+    }
+    // The defaults are not written.
+    const auto plain = qicad::SymbolLibrary::parse(library(pin("(number_display all) (stack_icon_on_name no)")));
+    REQUIRE_OK(plain);
+    CHECK(plain->serialize()->find("number_display") == std::string::npos);
+    CHECK(plain->serialize()->find("stack_icon_on_name") == std::string::npos);
 }

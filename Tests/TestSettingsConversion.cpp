@@ -199,7 +199,7 @@ TEST_CASE("settings for KiCad 10: what converts") {
         "net_settings": {"meta": {"version": 5}, "classes": [{"name": "Default", "tuning_profile": "P"}], "net_chain_classes": null},
         "erc": {"meta": {"version": 1}, "erc_exclusions": [)" +
         electrical + R"(]},
-        "board": {"design_settings": {"meta": {"version": 3}, "drc_exclusions": [)" +
+        "board": {"design_settings": {"meta": {"version": 4}, "drc_exclusions": [)" +
         marker + ", " + small + R"(]}},
         "component_class_settings": {"meta": {"version": 0}, "assignments": [{"component_class": "C", "conditions_operator": "ALL",
             "conditions": {"CUSTOM": {"primary": "A.hasExactNetclass('Power') "}}}]},
@@ -667,5 +667,71 @@ TEST_CASE("settings for KiCad 10: local state") {
         CHECK(found.refused.empty());
         CHECK(found.unverified.size() == 1);
         CHECK(found.unverified[0].message.find("/future") != std::string::npos);
+    }
+}
+
+TEST_CASE("settings upgrade: line widths take the place of text thicknesses") {
+    const Json design = project(R"({"meta": {"version": 3}, "board": {"design_settings": {"meta": {"version": 3},
+        "rule_severities": {"text_thickness": "error", "hole_near_hole": "error", "clearance": "warning"},
+        "rules": {"min_text_thickness": 0.12}, "defaults": {"silk_text_thickness": 0.1}}}})")["board"]["design_settings"];
+    CHECK_EQ(design["meta"]["version"].get<int>(), 4);
+    CHECK((design["rule_severities"] == Json{{"line_width", "error"}, {"hole_to_hole", "error"}, {"clearance", "warning"}}));
+    CHECK((design["rules"] == Json{{"min_silk_line_width", 0.12}}));
+    CHECK(design["defaults"]["silk_text_thickness"] == 0.1);
+    // The new name wins where both are given.
+    const Json both = project(R"({"meta": {"version": 3}, "board": {"design_settings": {"meta": {"version": 3},
+        "rule_severities": {"text_thickness": "error", "line_width": "ignore"}, "rules": {"min_text_thickness": 0.12, "min_silk_line_width": 0.2}}}})")
+        ["board"]["design_settings"];
+    CHECK((both["rule_severities"] == Json{{"line_width", "ignore"}}));
+    CHECK((both["rules"] == Json{{"min_silk_line_width", 0.2}}));
+}
+
+TEST_CASE("settings upgrade: severities under older names") {
+    const auto severities = [](const std::string& text, const std::string& beside = "") {
+        const Json out =
+            project(R"({"meta": {"version": 3}, "board": {"design_settings": {"meta": {"version": 3}, "rule_severities": )" + text + beside + "}}}");
+        const Json& design = out["board"]["design_settings"];
+        CHECK(!design.contains("rule_severitieslegacy_no_courtyard_defined"));
+        CHECK(!design.contains("rule_severitieslegacy_courtyards_overlap"));
+        return design["rule_severities"];
+    };
+    CHECK((severities(R"({"hole_near_hole": "ignore"})") == Json{{"hole_to_hole", "ignore"}}));
+    CHECK((severities(R"({"hole_near_hole": "ignore", "hole_to_hole": "error"})") == Json{{"hole_to_hole", "error"}}));
+    // The old settings of courtyards win over the new.
+    CHECK((severities(R"({"legacy_no_courtyard_defined": true, "missing_courtyard": "warning", "legacy_courtyards_overlap": false})") ==
+           Json{{"missing_courtyard", "error"}, {"courtyards_overlap", "ignore"}}));
+    CHECK((severities("{}", R"(, "rule_severitieslegacy_no_courtyard_defined": true, "rule_severitieslegacy_courtyards_overlap": false)") == Json::object()));
+}
+
+TEST_CASE("settings upgrade: local state's old active layer, its mask of visible layers kept") {
+    const Json board = localState(R"({"meta": {"version": 3}, "board": {"active_layer": 31, "visible_layers": "00000000_80000001"}})")["board"];
+    CHECK(board["active_layer"] == 2);
+    CHECK_EQ(board["visible_layers"].get<std::string>(), std::string("00000000_00000000_00000000_80000001"));
+}
+
+TEST_CASE("settings for KiCad 10: what KiCad 11 added") {
+    // The silkscreen's line width is the text's, which tests less.
+    const auto widths = qicad::Project::parse(R"({"meta": {"version": 4}, "board": {"design_settings": {"meta": {"version": 4},
+        "rules": {"min_silk_line_width": 0.12}, "rule_severities": {"line_width": "error"}}}})");
+    REQUIRE_OK(widths);
+    CHECK(!widths->compatibility(KiCadRelease::V10).exact());
+    const auto out = widths->toJson(qicad::WriteOptions{.validation = qicad::Validation::Lenient, .release = KiCadRelease::V10});
+    REQUIRE_OK(out);
+    const Json& design = (*out)["board"]["design_settings"];
+    CHECK(design["rules"]["min_text_thickness"] == 0.12);
+    CHECK(!design["rules"].contains("min_silk_line_width"));
+    CHECK(design["rule_severities"]["text_thickness"] == "error");
+    CHECK(!design["rule_severities"].contains("line_width"));
+
+    for (const char* settings :
+         {R"({"meta": {"version": 4}, "schematic": {"meta": {"version": 1}, "annotation": {"reused_sheet_suffixes": true}}})",
+          R"({"meta": {"version": 4}, "schematic": {"meta": {"version": 1}, "ngspice": {"meta": {"version": 0}, "options": {"method": "gear"}}}})",
+          R"({"meta": {"version": 4}, "workspace": {"backend": "b", "workspace_id": "w"}})",
+          R"({"meta": {"version": 4}, "erc": {"meta": {"version": 1}, "rule_severities": {"duplicate_sheet_suffix": "ignore"}}})"}) {
+        const auto read = qicad::Project::parse(settings);
+        REQUIRE_OK(read);
+        if (read->compatibility(KiCadRelease::V10).exact()) {
+            test::fail(__FILE__, __LINE__, std::string("taken to convert exactly: ") + settings);
+        }
     }
 }

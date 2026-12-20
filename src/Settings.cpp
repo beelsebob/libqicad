@@ -715,7 +715,8 @@ namespace qicad::detail::settings {
                 add(rules + "min_groove_width", Real, "mm", "Routed groove width");
                 add(rules + "min_resolved_spokes", Integer, "", "Thermal-relief spokes a connection needs", 2);
                 add(rules + "min_text_height", Real, "mm", "Silkscreen text height");
-                add(rules + "min_text_thickness", Real, "mm", "Silkscreen text stroke thickness");
+                add(rules + "min_silk_line_width", Real, "mm", "Width of silkscreen text strokes, graphics and text-box borders", 0.08);
+                add(rules + "min_text_thickness", Real, "mm", "Silkscreen text stroke thickness, in older projects (now min_silk_line_width)");
                 add(rules + "min_copper_edge_clearance", Real, "mm", "Copper-to-Edge.Cuts clearance (-0.01 for half the widest edge stroke)", 0.5);
                 add(rules + "max_error", Real, "mm", "How far arcs may be from their approximations");
                 add(rules + "solder_mask_clearance", Real, "mm", "Mask expansion, in older projects (now the board's setup.pad_to_mask_clearance)");
@@ -846,6 +847,9 @@ namespace qicad::detail::settings {
                 numbered({"X then Y", "Y then X"}, "annotation order");
                 add("schematic.annotation.method", Integer, "", "Annotation numbering", 0);
                 numbered({"first free after N", "sheet ×100", "sheet ×1000"}, "annotation method");
+                add("schematic.annotation.reused_sheet_suffixes", Boolean, "",
+                    "Whether uses of a sheet with reference suffixes of their own may repeat numbers", false);
+                add("schematic.annotation.increment_pasted_suffix", Boolean, "", "Whether a pasted sheet gets the next reference suffix", true);
                 add("schematic.reuse_designators", Boolean, "", "Whether annotation may reuse references given before", true);
                 add("schematic.used_designators", String, "", "The references annotation has given, as C1-3,R2");
                 add("schematic.subpart_id_separator", Integer, "", "Character code between a reference and its unit (0: none)");
@@ -873,6 +877,7 @@ namespace qicad::detail::settings {
                 add("schematic.ngspice.model_mode", Integer, "",
                     "Simulator compatibility", 4);
                 numbered({"user configuration", "native ngspice", "PSpice", "LTspice", "combined LTspice/PSpice", "HSPICE"}, "simulator mode");
+                add("schematic.ngspice.options.*", String, "", "A simulator option, such as reltol or method");
                 add("schematic.bus_aliases.*.#", String, "", "A member of the bus alias");
                 add("schematic.variants.*.description", String, "", "What the variant is", "");
                 add(drawing + "field_names.*.visible", Boolean, "", "Whether the template field is shown");

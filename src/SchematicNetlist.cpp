@@ -173,26 +173,13 @@ namespace qicad::detail {
             return out;
         }
 
-        /// `own` with the status its enclosing sheets give it (not the position-file flag, which they have not).
+        /// `own` with the status what is around it gives it (not the position-file flag, which that has not).
         AssemblyFlags withSheets(AssemblyFlags own, const SheetStatus& sheets) {
             own.dnp = own.dnp || sheets.dnp;
             own.excludeFromBom = own.excludeFromBom || sheets.excludeFromBom;
             own.excludeFromBoard = own.excludeFromBoard || sheets.excludeFromBoard;
             own.excludeFromSim = own.excludeFromSim || sheets.excludeFromSim;
             return own;
-        }
-
-        /// The base reference of `symbol` on the use of its sheet at `path`.
-        std::string baseReference(const schematic::SymbolInstanceItem& symbol, std::string_view path) {
-            if (const auto* instance = instanceAt(symbol, path); instance && instance->reference) {
-                return *instance->reference;
-            }
-            for (const auto& property : symbol.properties) {
-                if (property.name == "Reference") {
-                    return property.text.text;
-                }
-            }
-            return {};
         }
 
         /// The last of a definition's pin maps named `name`.
@@ -447,7 +434,7 @@ namespace qicad::detail {
         Environment environment = base;
         environment.variant = variantName;
         const Environment sheet = inSheetScope(environment, pages, p.page);
-        const SheetStatus status = sheetStatus(pages, p.page, variantName);
+        const SheetStatus status = flagsAround(p, variantName);
         return _symbolScopes.emplace(key, inSymbolScope(sheet, documentOf(p.page), *p.symbol, pathOf(p.page), status)).first->second;
     }
 
@@ -607,6 +594,42 @@ namespace qicad::detail {
         return contacts;
     }
 
+    SheetStatus NetlistDesign::sheetFlags(std::size_t page, const std::optional<std::string>& variantName) const {
+        SheetStatus out = sheetStatus(pages, page, variantName);
+        for (std::optional<std::size_t> at = page; at; at = pages[*at].parent) {
+            for (const auto* area : sheetAreas[*at]) {
+                out.add(areaFlags(*area, pathOf(*pages[*at].parent), base, variantName));
+            }
+        }
+        return out;
+    }
+
+    SheetStatus NetlistDesign::flagsAround(const NetlistPlacement& placement, const std::optional<std::string>& variantName) const {
+        SheetStatus out = sheetFlags(placement.page, variantName);
+        for (const auto* area : placement.areas) {
+            out.add(areaFlags(*area, pathOf(placement.page), base, variantName));
+        }
+        return out;
+    }
+
+    AssemblyFlags NetlistDesign::effectiveFlags(const NetlistPlacement& placement, const std::optional<std::string>& variantName) const {
+        return withSheets(ownFlags(*placement.symbol, pathOf(placement.page), variantName), flagsAround(placement, variantName));
+    }
+
+    const PageMarks& NetlistDesign::marks(std::size_t page, std::vector<Error>& problems) const {
+        const auto [found, fresh] = _marks.try_emplace(page);
+        if (fresh) {
+            const OwnFlagsScope measuring;
+            ImageSet images;
+            if (auto drawn = drawSchematicItems(pages, page, active, images, &found->second, &graph.connectivity); !drawn) {
+                problems.push_back(
+                    {drawn.error().code, "the page " + humanPaths[page] + " cannot be drawn to find what its rule areas touch, so " +
+                                             "only anchors and sheet boxes were used: " + drawn.error().message});
+            }
+        }
+        return found->second;
+    }
+
     Result<std::unique_ptr<NetlistDesign>> netlistDesign(const Schematic& root, const Environment& environment, const netlist::Options& options) {
         auto design = std::make_unique<NetlistDesign>();
         design->root = &root;
@@ -686,8 +709,6 @@ namespace qicad::detail {
         for (std::size_t page = 0; page < design->pages.size(); ++page) {
             const Schematic& document = design->documentOf(page);
             const std::string& path = design->pathOf(page);
-            const SheetStatus baseSheets = sheetStatus(design->pages, page, std::nullopt);
-            const SheetStatus activeSheets = sheetStatus(design->pages, page, design->variant);
             for (const auto& [item, resolved] : design->graph.pages[page].symbols) {
                 const auto& symbol = qicad::get<schematic::SymbolInstanceItem>(document.items()[item]);
                 NetlistPlacement p;
@@ -695,7 +716,7 @@ namespace qicad::detail {
                 p.item = item;
                 p.symbol = &symbol;
                 p.resolved = &resolved;
-                p.reference = baseReference(symbol, path);
+                p.reference = design->pages[page].packageReferenceOf(symbol, recordedReference(symbol, path));
                 p.key = asciiLowered(p.reference);
                 p.unit = resolved.unit;
                 p.uuid = symbol.uuid() ? symbol.uuid()->str() : std::string();
@@ -703,8 +724,6 @@ namespace qicad::detail {
                 p.units = resolved.definition ? unitCount(*resolved.definition) : 1;
                 p.baseOwn = ownFlags(symbol, path, std::nullopt);
                 p.activeOwn = ownFlags(symbol, path, design->variant);
-                p.base = withSheets(p.baseOwn, baseSheets);
-                p.active = withSheets(p.activeOwn, activeSheets);
                 design->placementAt[{page, item}] = design->placements.size();
                 design->placements.push_back(std::move(p));
                 if (const auto* instance = instanceAt(symbol, path)) {
@@ -725,6 +744,46 @@ namespace qicad::detail {
                     }
                 }
             }
+        }
+
+        // What the rule areas touch, which takes their pages drawn, and so the flags in effect.
+        design->sheetAreas.assign(design->pages.size(), {});
+        for (std::size_t page = 0; page < design->pages.size(); ++page) {
+            bool some = false;
+            for (const auto& item : design->documentOf(page).items()) {
+                const auto* area = qicad::getIf<schematic::RuleAreaItem>(&item);
+                if (!area || !givesFlags(*area)) {
+                    continue;
+                }
+                for (const auto& project : area->instances) {
+                    for (const auto& use : project.paths) {
+                        if (use.path == design->pathOf(page)) {
+                            for (const auto& record : use.variants) {
+                                design->variants.try_emplace(record.name);
+                            }
+                        }
+                    }
+                }
+                some = true;
+            }
+            if (!some) {
+                continue;
+            }
+            const RuleAreaReach reach = ruleAreaReach(design->documentOf(page), design->marks(page, design->warnings));
+            for (auto& p : design->placements) {
+                if (const auto found = reach.symbols.find(p.symbol); p.page == page && found != reach.symbols.end()) {
+                    p.areas = found->second;
+                }
+            }
+            for (std::size_t child = 0; child < design->pages.size(); ++child) {
+                if (const auto found = reach.sheets.find(design->pages[child].placing); design->pages[child].parent == page && found != reach.sheets.end()) {
+                    design->sheetAreas[child] = found->second;
+                }
+            }
+        }
+        for (auto& p : design->placements) {
+            p.base = design->effectiveFlags(p, std::nullopt);
+            p.active = design->effectiveFlags(p, design->variant);
         }
 
         // The named scalar nets, their pins and their no-connect flags.
@@ -899,20 +958,6 @@ namespace qicad::detail {
 
             // --- component classes -----------------------------------------------------
 
-            /// Whether a rule area's outline and a box meet: overlap or contact.
-            static bool touches(const RuleAreaOutline& outline, const geo::Box2d& box) {
-                const Point2d low = box.min();
-                const Point2d high = box.max();
-                const Point2d a = low;
-                const Point2d b(high.x(), low.y());
-                const Point2d c = high;
-                const Point2d d(low.x(), high.y());
-                const bool vertexInside = std::ranges::any_of(outline.points, [&](const Point2d& v) {
-                    return v.x() >= low.x() && v.x() <= high.x() && v.y() >= low.y() && v.y() <= high.y();
-                });
-                return vertexInside || outline.overlaps(a, b, 0.0) || outline.overlaps(b, c, 0.0) || outline.overlaps(c, d, 0.0) || outline.overlaps(d, a, 0.0);
-            }
-
             /// The component classes of each placement: its own `Component
             /// Class` field, and the directives of rule areas touching its
             /// drawn extent, or that of a sheet symbol above it.
@@ -957,37 +1002,25 @@ namespace qicad::detail {
                         continue;
                     }
 
-                    // The extents of the page's symbols and sheet symbols, as drawn.
-                    PageMarks marks;
-                    ImageSet images;
-                    if (auto drawn = drawSchematicItems(pages, page, _design.active, images, &marks, &_design.graph.connectivity); !drawn) {
-                        warnings.push_back({drawn.error().code, "the page " + _design.humanPaths[page] + " cannot be drawn to find what its rule areas touch, so " +
-                                                                    "only anchors and sheet boxes were used: " + drawn.error().message});
-                    }
                     for (std::size_t i = 0; i < _design.placements.size(); ++i) {
                         const NetlistPlacement& p = _design.placements[i];
                         if (p.page != page) {
                             continue;
                         }
-                        const auto found = marks.symbolExtents.find(p.symbol);
-                        const Point2d at = p.symbol->position().position;
-                        const geo::Box2d box = found != marks.symbolExtents.end() ? found->second : geo::Box2d{at, at};
+                        const geo::Box2d box = _design.marks(page, warnings).extentOf(*p.symbol);
                         for (const auto& [outline, classes] : areas) {
-                            if (touches(outline, box)) {
+                            if (outline.touches(box)) {
                                 _placementClasses[i].insert(classes.begin(), classes.end());
                             }
                         }
                     }
                     for (std::size_t child = 0; child < pages.size(); ++child) {
-                        const schematic::SheetItem* sheet = pages[child].placing;
-                        if (pages[child].parent != page || !sheet) {
+                        if (pages[child].parent != page || !pages[child].placing) {
                             continue;
                         }
-                        const auto found = marks.sheetExtents.find(sheet);
-                        const Point2d at = sheet->position().position;
-                        const geo::Box2d box = found != marks.sheetExtents.end() ? found->second : geo::Box2d{at, at + sheet->size};
+                        const geo::Box2d box = _design.marks(page, warnings).extentOf(*pages[child].placing);
                         for (const auto& [outline, classes] : areas) {
-                            if (touches(outline, box)) {
+                            if (outline.touches(box)) {
                                 pageClasses[child].insert(classes.begin(), classes.end());
                             }
                         }
@@ -1304,7 +1337,7 @@ namespace qicad::detail {
                 for (const auto& name : std::views::keys(_design.variants)) {
                     netlist::ComponentVariant variant{name, {}, {}};
                     const AssemblyFlags own = ownFlags(*rep.symbol, path, name);
-                    const AssemblyFlags flags = withSheets(own, sheetStatus(_design.pages, rep.page, name));
+                    const AssemblyFlags flags = _design.effectiveFlags(rep, name);
                     const auto changed = [&](bool base, bool now, const char* property) {
                         if (base != now) {
                             variant.properties.push_back({property, now ? "1" : "0"});

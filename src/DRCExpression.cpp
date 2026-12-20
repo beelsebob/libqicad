@@ -1216,6 +1216,16 @@ namespace qicad {
             }
             return info;
         }
+        if (kind == customRules::QuantityKind::Angle) {
+            // Bare numbers are degrees, and so is what `deg` is added to them.
+            if (info->usesUnits && info->dimension != customRules::Dimension::Angle) {
+                return reject(std::string(to_string(type)) + " is an angle; its values cannot use units other than deg");
+            }
+            if (!info->value && info->numeric && info->infersUnits && info->dimension == customRules::Dimension::Angle) {
+                return reject("write every number of an angle with deg, or none of them");
+            }
+            return info;
+        }
         if (info->usesTimeUnits && kind != customRules::QuantityKind::LengthOrTime) {
             return reject("time units (fs, ps) are accepted only by length, net_chain_length, stub_length and skew");
         }
@@ -1244,7 +1254,7 @@ namespace qicad {
         }
         const customRules::Dimension d = *info.dimension;
         const bool length = kind == customRules::QuantityKind::Length || kind == customRules::QuantityKind::LengthOrTime;
-        if (kind != customRules::QuantityKind::Unitless && d == customRules::Dimension::None) {
+        if (kind != customRules::QuantityKind::Unitless && kind != customRules::QuantityKind::Angle && d == customRules::Dimension::None) {
             out.emplace_back("the value has no unit; give every dimensional operand an explicit unit");
         } else if (length && d != customRules::Dimension::Length && !(kind == customRules::QuantityKind::LengthOrTime && d == customRules::Dimension::Time)) {
             out.push_back("the value is " + std::string(dimensionName(d)) + ", but " + std::string(to_string(type)) + " is " +

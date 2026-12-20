@@ -9,7 +9,7 @@ and text markup is defined in [KiCad File-Format Conventions](KiCad%20File-Forma
 
 ## Scope and conventions
 
-The current file version is `20261015`. A file is a UTF-8 S-expression. In the layouts below, upper-case words are values, square brackets are optional, and an ellipsis means repetition. These layouts are grammar, not program source.
+The reviewed KiCad 11 writer uses `20261130`. A file is a UTF-8 S-expression. In the layouts below, upper-case words are values, square brackets are optional, and an ellipsis means repetition. These layouts are grammar, not program source.
 
 Coordinates, sizes, line widths, and text sizes are decimal millimetres.
 Angles are decimal degrees. X grows right and Y grows down. Ordinary positive
@@ -305,15 +305,21 @@ first claim to each string, and gives each missing or duplicate entry
 the lowest unused positive decimal page number. Duplicate detection
 compares the exact strings, so `1` and `01` can both be kept.
 
-Repair scans the project's global page-number order. To break ties in
-the page comparison, KiCad gives each top-level tree its own depth-first
-sequence starting at 1. The root comes first, and sibling sheet symbols
-are visited by ascending anchor X, Y and UUID. The lower sequence number
-wins. If two instances in different top-level trees have the same
-sequence number, the winner can vary between KiCad builds. This includes
-two top-level roots claiming the same page. An independent reader may
-use project-list order for that final tie and document it as its own
-convention.
+Repair scans the project's global page-number order. The page
+comparison distinguishes equal numeric values by their exact spelling,
+so `01` sorts before `1`. For equal page strings, KiCad uses the
+depth-first position assigned separately within each top-level tree.
+The root comes first, and sibling sheet symbols are visited by ascending
+anchor X, Y and UUID. When positions also match, the lower native
+UUID-path hash comes first. This tie can occur in an ordinary load,
+including when two roots claim the same page. It can decide which path
+keeps the original number and thereby affect the order after repair.
+
+With identical paths and a fixed KiCad build, the hash order is stable
+across runs unless the hashes collide. There is no further comparator
+key for a collision. Builds can differ in hash order. An independent
+reader can document project-list order as its own convention for this
+tie.
 
 The command-line jobs apply these changes in memory. A plot's
 `--pages` selection matches the resulting page strings.
@@ -334,36 +340,39 @@ single child file reached through two sheet symbols produces two pages, with
 the instance-specific reference, field, page, and sheet values resolved anew
 on each page.
 
-KiCad's PDF plotter first builds the hierarchy and then sorts it
-hierarchically by the sheet `page` values after load-time repair. A parent precedes all of
-its descendants. At their first divergence, sibling subtrees are ordered by
-the two sibling page strings: equal strings compare equal; complete signed
-integer strings compare numerically and sort before every non-integer string;
-all remaining strings use a case-sensitive natural comparison, so `A2` comes
-before `A10`. An omitted page is the empty non-integer string, therefore comes
-after numeric pages and before a nonempty natural-sort string. The native
-integer conversion accepts its platform's `ToLong` spelling; writers should
-use uncomplicated decimal page strings rather than rely on whitespace,
-overflow, or different spellings of the same number. Equal page comparisons
-fall back to the original depth-first virtual-page order, then to KiCad's
-internal sheet-path hash. The initial walk visits a parent before its
-children, with child sheet symbols sorted by anchor X, then Y, then UUID.
-The whole subtree of sibling `B` page `3` precedes the whole subtree of
-sibling `A` page `5`, even where a child of `A` has page `2`. A
-selected-pages plot filters that ordered list by effective page string.
-A current-sheet plot contains only its selected instance. In KiCad 10.0.5,
-command-line SVG export with `--pages` takes the current-sheet path
-instead. The PDF export in that release applies the page filter.
+KiCad 11's PDF plotter sorts the hierarchy by the effective sheet `page`
+values after [load-time repair](#load-time-page-number-repair). A parent
+precedes all of its descendants. At the first divergence between two paths,
+the two sibling page strings determine the order of their subtrees.
 
-The editor's global page-number hierarchy compares each instance's own
-page string across the whole project. It supplies [annotation](Schematic%20Annotation.md#order-and-numbering),
-netlist sheet traversal and ERC report sheet order. It also breaks equal
-page comparisons by the initial depth-first number, then the path hash.
-The initial walk starts at 1 for each top-level tree. The sort then
-assigns consecutive virtual page numbers across the whole project. Thus
-equal-page siblings use X, Y and UUID order in both kinds of traversal,
-while sheets on different branches need not occur in the same order as
-in a plot.
+PDF plotting and the global hierarchy use the same page-string comparison
+in the reviewed KiCad 11 source. Signed integers sort by numeric value,
+before non-integers. Non-integers use case-sensitive natural order, so
+`A2` sorts before `A10`. If either comparison ties for distinct strings,
+compare the exact spelling lexically. Thus `01` precedes `1`, and
+`x01` precedes `x1`, regardless of where the sheet symbols are placed.
+KiCad added the spelling tie-break in `8b909e8a7`. KiCad classifies
+integers using the native `ToLong` conversion. An empty string still
+present at comparison time sorts after integers and before nonempty
+non-integer strings.
+
+Identical page strings fall back to the original depth-first virtual-page
+order, then the native sheet-path hash. The initial walk visits parents
+before children, with child sheet symbols sorted by anchor X, then Y, then
+UUID. As plotting orders whole subtrees, sibling `B` on page `3` and
+all its descendants precede sibling `A` on page `5` and its descendants,
+including any child of `A` on page `2`. A selected-pages plot filters
+the sorted list by the exact effective page string. A current-sheet plot
+contains only the selected instance. In KiCad 10.0.5, command-line SVG
+export with `--pages` takes the current-sheet path instead. The PDF
+export in that release applies the page filter.
+
+The global hierarchy supplies [annotation](Schematic%20Annotation.md#order-and-numbering),
+netlist sheet traversal and ERC report sheet order. It compares each
+instance's own page string across the whole project, allowing descendants
+of different branches to interleave. The initial depth-first number
+starts at 1 for each top-level tree. After the global sort, KiCad assigns
+consecutive virtual page numbers across the combined hierarchy.
 
 The native PDF writer also creates a page outline independently of the
 hierarchical-link option. A page is titled `SHEETNAME (Page PAGE)` when it has
@@ -1007,7 +1016,14 @@ also supplies `FOOTPRINT_LIBRARY`, `FOOTPRINT_NAME`, `SYMBOL_LIBRARY`,
 `SYMBOL_NAME`, `SYMBOL_DESCRIPTION`, `SYMBOL_KEYWORDS`, `SYMBOL_IS_POWER`,
 `SYMBOL_IS_LOCAL_POWER`, `EXCLUDE_FROM_BOM`, `EXCLUDE_FROM_BOARD`,
 `EXCLUDE_FROM_SIM`, and `DNP`.  The latter flags resolve to their displayed
-status text or the empty string.  Pin-qualified forms are
+status text or the empty string. In ordinary resolved text, these four
+variables include the selected rule-area and inherited sheet flags described
+under [effective rule-area flags](#effective-rule-area-flags). Their English
+true values are `Excluded from BOM`, `Excluded from board`,
+`Excluded from simulation` and `DNP`, respectively. When KiCad 11 resolves
+text as input to build connectivity, it uses the symbol's and sheets' own
+flags only. Rule areas do not feed back into this connectivity input.
+Pin-qualified forms are
 `NET_NAME(PIN)`, `SHORT_NET_NAME(PIN)`, `NET_CLASS(PIN)`, `PIN_NAME(PIN)`,
 `PIN_BASE_NAME(PIN)`, `PIN_ALT_LIST(PIN)`, `REFERENCE(PIN)`,
 `SHORT_REFERENCE(PIN)`, and `UNIT(PIN)`.  Simulation `OP` forms are also
@@ -1233,7 +1249,7 @@ Canonical wire and bus forms have exactly two points: `(wire|bus (pts (xy X1 Y1)
 
 A Bezier has exactly four points: start, first control, second control, end. Shapes may also carry `locked`, `start_shape`, `end_shape`, and custom properties. A line ending is `(start_shape|end_shape STYLE [(length L)] [(width W)] [(stroke ...)])`, where `STYLE` is `arrow`, `circle`, `square`, `arrow_open`, or `none`.
 
-A rule area contains exactly one boundary polyline plus flags: `(rule_area (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (dnp yes|no) [(locked yes)] (polyline ...) [(custom_property NAME VALUE)]...)`. The child polyline is closed by semantics even if its first point is not repeated. Other shape kinds are not rule-area boundaries.
+A rule area contains exactly one boundary polyline plus flags: `(rule_area (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (dnp yes|no) [(locked yes)] (polyline ...) [(custom_property NAME VALUE)]...)`. The child polyline is closed by semantics even if its first point is not repeated. Other shape kinds are not rule-area boundaries. From `20261113` the area can also carry its [instance variants](#rule-area-variants-at-20261113).
 
 ## Text boxes, tables, images, groups, and net chains
 
@@ -1243,7 +1259,7 @@ A table is `(table (column_count INTEGER) (border (external yes|no) (header yes|
 
 Each cell is text-box-like: `(table_cell TEXT (exclude_from_sim yes|no) (at X Y ANGLE) (size WIDTH HEIGHT) (margins LEFT TOP RIGHT BOTTOM) (span COLUMN-COUNT ROW-COUNT) (fill ...) (effects ...) (uuid U) ...)`.
 
-An image is `(image (at X Y) [(scale NUMBER)] (uuid U) (data BASE64-CHUNK...) [(locked yes)] [(custom_property NAME VALUE)]...)`. `data` concatenates unquoted base64 chunks before decoding. Current schematic images embed their own data; they do not use an embedded-file reference.  `at` is the **centre** of the rendered image, not a corner.  KiCad coordinates have X rightward and Y downward, so the decoded image's top-left pixel is at `(X−W/2, Y−H/2)` and its bottom-right pixel is at `(X+W/2, Y+H/2)`, where `W` and `H` are displayed width and height.  A missing `scale` means 1.  For decoded pixel dimensions `px_w` and `px_h`, selected horizontal PPI `P`, and scale `S`, the displayed size is `px_w × 25.4 × S / P` by `px_h × 25.4 × S / P` millimetres.  The image's horizontal decoder resolution selects `P`; if that metadata is absent, invalid, or at most 1, `P` is 300.  Vertical image resolution is ignored.
+An image is `(image (at X Y) [(rotate DEGREES)] [(scale NUMBER)] [(opacity NUMBER)] (uuid U) [(locked yes)] (data BASE64-CHUNK...) [(custom_property NAME VALUE)]...)`. `data` concatenates unquoted base64 chunks before decoding. Current schematic images embed their own data; they do not use an embedded-file reference.  `at` is the **centre** of the rendered image, not a corner.  KiCad coordinates have X rightward and Y downward, so at zero rotation the decoded image's top-left pixel is at `(X−W/2, Y−H/2)` and its bottom-right pixel is at `(X+W/2, Y+H/2)`, where `W` and `H` are displayed width and height.  A missing `scale` means 1.  For decoded pixel dimensions `px_w` and `px_h`, selected horizontal PPI `P`, and scale `S`, the displayed size is `px_w × 25.4 × S / P` by `px_h × 25.4 × S / P` millimetres.  The image's horizontal decoder resolution selects `P`; if that metadata is absent, invalid, or at most 1, `P` is 300.  Vertical image resolution is ignored. See the [KiCad 11 image members](#images-at-20261025) for the optional angle and opacity introduced in `20261025`.
 
 ### Embedded resources
 
@@ -1350,6 +1366,11 @@ The oldest current S-expression schematic baseline is `20200310`. A reader shoul
 | `20260826` | Bold stroke-font thickness stores the base width. |
 | `20260830` | Custom user properties. |
 | `20261015` | Custom user properties on shapes. |
+| `20261025` | Image rotation and opacity. |
+| `20261106` | Persist custom metadata on pins and sheet pins. |
+| `20261113` | Named variants for schematic rule areas. |
+| `20261123` | Stacked pin-number display modes. |
+| `20261130` | Line endings on elliptical arcs. |
 
 See [KiCad 10 conversion](KiCad%20File-Format%20Conventions.md#schematic-and-symbol-library-conversion-to-kicad-10)
 for the target representations and losses.
@@ -1384,3 +1405,69 @@ For a pre-`20220328` text box, `(start X Y)` and `(end X Y)` define the two corn
 There is no `tstamp` spelling in this S-expression schematic format. Saving to the current format must set the current version and use current spellings, explicit booleans, UUIDs, and current instance locations. It must not retain an old header while adding newer constructs. An implementation offering an older target needs an explicit, tested downgrade path; otherwise it must refuse the conversion or preserve unsupported data without claiming a successful old-format export.
 
 For ordinary edits, do not regenerate existing UUIDs, instance paths, pin UUIDs, cached definitions, embedded resource data, variants, or unknown forms.
+
+## KiCad 11 changes
+
+The source range and implementation checklist are in [KiCad 11 Format Changes](KiCad%2011%20Format%20Changes.md).
+
+### Images at 20261025
+
+An `image` can contain `(rotate DEGREES)` and `(opacity NUMBER)`. The centre remains the two-coordinate `at`. A positive quarter turn moves the right-hand side up in the Y-down drawing. Render around the centre of the scaled image using the original resolution and pixels. Opacity is clamped to 0–1. Absence means zero rotation and full opacity. The writer omits those defaults. Arbitrary-angle rotation or effective opacity below 1 cannot in general be converted exactly to an editable KiCad 10 image. See [Reference Image Transforms](Reference%20Image%20Transforms.md).
+
+### Pin metadata at 20261106
+
+A placed symbol’s pin record can be `(pin "NUMBER" (uuid "U") (custom_property "KEY" "VALUE") ... (alternate "NAME"))`, with the alternate optional. A sheet pin can carry the same repeatable metadata after its usual geometry, text effects and identity. The properties belong to the individual placed pin or sheet port. A cached library pin can carry its own distinct metadata under the library pin record. Library-pin custom properties use the existing `20260830` spelling. The `20261106` stamp covers the completed pin persistence change, including the new schematic pin placements. Preserve metadata with the pin UUID on a round trip and test separately from library metadata. KiCad 10's target cannot faithfully retain these custom properties.
+
+### Rule-area variants at 20261113
+
+The current schematic writer can emit this member inside a rule area.
+
+    (instances
+      (project "PROJECT"
+        (path "SHEET-PATH"
+          (variant (name "ASSEMBLY")
+            (dnp yes)
+            (exclude_from_sim yes)
+            (in_bom no)))))
+
+The path identifies the containing sheet instance, using the same UUID path conventions as the other instance tables. Include only flags that differ from the area’s base values. An absent flag inherits its base value. `in_bom yes` means included in BOM. The canonical order is optional `locked`, then `exclude_from_sim`, `in_bom`, `on_board`, `dnp`, optional `instances`, the boundary `polyline`, and area-level custom properties. The reader accepts `instances` elsewhere, but an omitted variant flag inherits the base value read up to that point. A later base flag does not retroactively change the saved variant value. A blank variant name is ignored. The area’s `on_board` flag has no per-variant form here. Omit empty variant/path/project groups. Scope a lookup to the active project, sheet instance and variant, including when the same sheet file is reused.
+
+The introducing revision briefly emitted direct `(variant ...)` children under the rule area at this same stamp. The reviewed tip uses the `instances` form and does not read the direct child. A reader that elects to accept those development files needs an explicit migration from the area-wide override to its affected sheet instances. The version alone cannot distinguish the two layouts. Exact downgrade to a KiCad 10 project retaining multiple variants requires an equivalent representation for each affected item. Flattening one selected variant is a separate conversion.
+
+### Pin display at 20261123 and elliptical arcs at 20261130
+
+Use the [symbol-library pin and shape grammar](Symbol%20File%20Format.md#kicad-11-changes) in cached definitions as well. The placed `pin` instance record carries identity, alternate and metadata. The display members live on the library pin definition. An `ellipse_arc` drawn directly on a sheet can carry the same `start_shape` and `end_shape` records as a cached or library ellipse arc. Preserve its UUID and respect the chosen start/end orientation.
+
+### Compatibility changes with the existing grammar
+
+A sheet’s reserved property `"Reference Suffix"` entered during `20261025` without a format-date bump. Omit an empty field. Nonempty suffixes resolve in context from base sheet user fields, then ancestor user fields, and compose outermost to innermost with no inserted separator. The writer appends the composed suffix to saved annotated instance references. It keeps the unannotated `?` form and uses the base reference in clipboard instance data. A current reader loading the hierarchy derives the base by stripping the applicable suffix when present, while keeping track of references that do not match the suffix. An older reader can display the complete stored instance reference. See [sheet reference suffixes in annotation](Schematic%20Annotation.md#sheet-reference-suffixes) for reference recovery and numbering. The [multi-unit package rules](Schematic%20Annotation.md#packages-with-units-on-different-sheets) distinguish the per-unit saved reference from the effective component reference. Changing annotation behaviour and preserving effective instance references are separate downgrade questions. For a shared sheet, the writer selects the lowest page number for the fallback reference/unit, breaking equal page numbers by the ordered UUID path.
+
+The `20261130` polygon round-trip correction emits the initial vertex as the last point of a closed ordinary `polyline` and folds it back into a closure flag on read. A rule area is intrinsically closed. For named variants on sheet and symbol instance records, discard the whole entry if the name is empty. When a placed symbol selects a variant-specific alternate definition, include that definition in the sheet’s `lib_symbols` cache as well as any definition still used in the base or by another instance.
+
+### Effective rule-area flags
+
+KiCad 10.0.0 uses the four base flags. KiCad 11 adds the named instance overrides described above. A rule area applies to a symbol or a hierarchical sheet symbol when the closed polygon overlaps or touches that item's bounding rectangle on the same page. Use the symbol's transformed body and pins plus visible fields. For a sheet symbol, use its body, ports and visible fields. The whole rectangle participates, including space between the contents. A boundary touch suffices and complete enclosure is unnecessary. A sheet symbol's resulting flags carry down its particular hierarchy branch, including nested sheets. The area's polygon is tested against the sheet symbol on its parent page.
+
+### Field bounds during rule-area refresh
+
+The editor uses live bounding rectangles. A fresh field measurement uses
+the ordinary canvas text expansion, with the schematic's current sheet
+and variant context. Status variables such as `${DNP}` can include
+resolved area flags already visible in that context.
+
+A refresh clears area memberships one screen at a time, then tests that
+screen's areas in a single pass. The spatial index first filters
+candidates by their indexed bounds. Field bounds can also be reused from
+a previous measurement at the same text position, even if the expanded
+text has changed. The refresh does not iterate to a fixed point. Other
+screens can still have their previous memberships when a field is
+measured. The result can therefore depend on prior measurements or
+membership state. In an isolated case with no existing DNP source and
+bounds that currently miss the area, a `${DNP}` field does not expand
+and pull its owner into that same area.
+
+### Flag resolution and consumers
+
+For each flag, resolve each source independently in the active variant. Combine the symbol, each ancestor sheet and the areas touching any of those items by taking any DNP or exclusion. An area variant can turn off its own area's base exclusion or DNP. It cannot cancel a restriction contributed by the symbol, a sheet or another area. Evaluate a sheet symbol's area variant in the parent page's instance context. A position-file flag is a separate setting and is outside these rule-area overrides.
+
+BOM generation uses effective BOM exclusion and effective DNP subject to the job's inclusion filters. Native XML netlist entries and schematic-to-board transfer use the applicable resolved flags. Effective board exclusion removes an otherwise eligible entry from the board-update netlist, while DNP can travel as an attribute of an included component. Simulation uses effective simulation exclusion. DNP alone does not omit a simulated component. The schematic canvas and schematic plots use the symbol's or sheet symbol's own selected DNP. The canvas's optional simulation-exclusion mark also uses the item's own setting. Area or ancestor flags alone do not add those marks. See [SPICE netlist export](SPICE%20Netlist%20Export.md).

@@ -96,18 +96,18 @@ prefixes. The sheet number is the instance's page string if it parses
 as a base-ten integer. For a non-integer page string KiCad uses the
 instance's one-based virtual page number in its global page-number
 order. That order puts integer page strings first, sorted numerically,
-then other page strings in case-sensitive natural order. The prior
-virtual page number and then native path identity break comparator ties.
-The prior number is assigned by a depth-first preorder walk starting
-at 1 for each top-level tree. Visit the parent before its children.
-Each screen's child sheet symbols are visited in increasing X, then Y,
-then UUID order. With multiple top-level trees, join their lists before
-the global sort, so two paths can enter that sort with the same prior
-number. After the sort, assign new consecutive virtual page numbers
-across the combined list. Distinct numeric spellings of the same value,
-such as `01` and `1`, do
-not have a reliable relative order in that comparison. The hierarchy's
-virtual page numbering is independent of the chosen annotation scope.
+then other page strings in case-sensitive natural order. Exact page
+text breaks ties between different spellings of the same value, so
+`01` sorts before `1`. For identical page strings the prior virtual
+page number and then the native UUID-path hash break ties. The prior
+number is assigned by a depth-first preorder walk starting at 1 for
+each top-level tree. Visit the parent before its children, and child
+sheet symbols in increasing X, then Y, then UUID order. Sort the trees
+as one combined list and assign new consecutive virtual page numbers
+across it. The tree-local positions can tie across trees. See
+[load-time page number repair](Schematic%20File%20Format.md#load-time-page-number-repair)
+for when that tie can affect the resulting pages. The hierarchy's virtual
+page numbering is independent of the chosen annotation scope.
 
 | Numbering option | First number considered |
 | --- | --- |
@@ -265,3 +265,23 @@ invalid in the history string. The native decoder clears the history
 when decoding that token fails. A zero marker reserves no positive
 suffix. Escape literal commas, hyphens
 and backslashes in a prefix with a backslash within the decoded string. See [Project File Format](Project%20File%20Format.md).
+
+## Sheet reference suffixes
+
+These rules apply to the reviewed KiCad 11 annotation. Resolve the contributing sheet suffixes from the outer sheet inward and concatenate them as written. They apply to the displayed and saved annotated instance reference even when `schematic.annotation.reused_sheet_suffixes` is off. References ending in `?` stay uncomposed.
+
+With the option off, allocate independent base references per sheet instance, reserving numbers by prefix in the usual shared numbering space. With the option on, the first hierarchy use of each reused sheet supplies the base for corresponding copies of each symbol. This is the first use in the same global page order used by [the ERC shared-base comparison](Electrical%20Rule%20Checking.md#sheet-suffix-and-team-library-checks). Annotation shares that base across compatible uses, even when annotation was invoked on a later copy. For example, the copies of one resistor can share base `R1` and show `R1_A` and `R1_B`. The setting does not provide a new numbering space for every suffix. Bases are still allocated among the distinct symbols and packages, and composed references must also avoid occupied references. Copies selecting different units of a multi-unit symbol are handled independently and can be grouped into packages. An explicitly shared base can also replace a different number on a later copy when keeping existing annotation. A reused file with colliding full suffixes, including two empty suffixes, blocks full annotation in suffix mode when that file is in scope.
+
+Power and other `#` references are numbered independently of the shared ordinary-symbol bases. An annotated `#` reference **does** get the suffix when composed or saved. Unannotated power references retain the `?` form just like other references.
+
+A saved reference with the applicable suffix at its end yields a base by stripping that exact suffix. During hierarchy load the current reader keeps a nonmatching saved value as the base and records that the suffix was missing. The effective reference still appends the current suffix. For an ordinary single-unit symbol on `_A`, a saved `R7` therefore displays as `R7_A`, and a saved `R7_B` displays as `R7_B_A` on load. Keep-existing annotation treats a base ending in a number as numbered, subject to normal conflicts and sharing. A base ending in a non-number such as `R7_B` is eligible for fresh numbering. The annotator does not replace an arbitrary trailing string with the current suffix or promise to recover the number before that string. A package spanning sheets can have a recognised package suffix shared by its units.
+
+A directly edited nonempty `Reference Suffix` must not begin with a digit. The field also rejects spaces, question marks, commas and the ordinary forbidden control whitespace. A file can still contain such a suffix. The hierarchy reader strips an exact matching tail from a non-question-mark reference when a nonempty prefix remains. It does not require that the remaining character be a digit. Preserve this distinction between editing validation and tolerant file reading. The [ERC checks](Electrical%20Rule%20Checking.md#sheet-suffix-and-team-library-checks) describe the related diagnostics.
+
+### Packages with units on different sheets
+
+For an already annotated package, consider each placed instance of a multi-unit symbol with a nonempty base reference that does not end in `?`. Group by the exact base reference after suffix recovery and the full library ID, including the library nickname. Distinct selected unit numbers can share that package. If any selected unit number occurs more than once in a group, KiCad does not choose a pairing across the sheets. The whole group keeps its own sheet suffixes. This lets reused sheets each have their own complete package even if the underlying bases match. Field values are outside this grouping key. A conflicting value can still cause a unit-value ERC finding.
+
+The package reference uses the lexically smallest of its members' fully composed sheet suffixes. The empty suffix sorts first, so a unit on an unsuffixed sheet can make the whole package unsuffixed. Page order and unit number do not decide which suffix wins. For example, unit A with base `U7` on `_B` and unit B with base `U7` on `_A`, both with the same library ID, have the package reference `U7_A`. Their unit-qualified labels use their own sheet suffixes, so with the default unit letters they are `U7A_B` and `U7B_A`. The KiCad 11 schematic writer also uses each unit's own sheet suffix in its saved instance `reference`, yielding `U7_B` and `U7_A`. Component-level exports use the package reference. This naming rule applies independently of `reused_sheet_suffixes`. Connectivity uses both reference forms in [automatic pin names](Schematic%20Connectivity.md#automatic-pin-names).
+
+Older output can store the same package suffix on every member. When loading a unit whose own sheet has a higher suffix, KiCad can recognise an exact lower suffix, including an empty suffix, if the resulting base and full library ID match a package on that lower-suffix sheet that has not used this unit number. Among eligible lower suffixes it takes the first in lexical order. Otherwise it uses the ordinary local suffix recovery. This rule also covers a shared package suffix that itself ends with the unit's local suffix.

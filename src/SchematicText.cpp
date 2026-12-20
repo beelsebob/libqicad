@@ -1,6 +1,7 @@
 /// @file
 /// The text variables of a schematic's pages and symbols.
 #include "Detail/SchematicText.hpp"
+#include "Detail/Netlist.hpp"
 #include "Detail/ProjectSheets.hpp"
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicGraph.hpp"
@@ -17,6 +18,7 @@
 #include <tuple>
 #include <utility>
 
+#include "Detail/SchematicDrawing.hpp"
 #include "QiCad/Indirect.hpp"
 #include "QiCad/Project.hpp"
 #include "QiCad/Schematic/Property.hpp"
@@ -28,6 +30,10 @@ namespace qicad::detail {
 
         /// How many cross-references deep the current expansion is.
         thread_local int crossReferenceDepth = 0;
+
+        /// How many ConnectivityInputScopes and OwnFlagsScopes there are.
+        thread_local int connectivityInput = 0;
+        thread_local int ownFlagsOnly = 0;
 
         /// The cross-references being resolved further up the stack, by
         /// symbol, page and member.
@@ -148,7 +154,8 @@ namespace qicad::detail {
         }
 
         /// KiCad's page comparison: complete integers are numeric and precede
-        /// every other page value; the remaining strings compare naturally.
+        /// every other page value; the remaining strings compare naturally.  Those
+        /// equal so far are in the order of their spelling, so `01` precedes `1`.
         int comparePageNumbers(std::string_view left, std::string_view right) {
             if (left == right) {
                 return 0;
@@ -156,10 +163,10 @@ namespace qicad::detail {
             const auto leftInteger = integerPageNumber(left);
             const auto rightInteger = integerPageNumber(right);
             if (leftInteger && rightInteger) {
-                if (*leftInteger == *rightInteger) {
-                    return 0;
+                if (*leftInteger != *rightInteger) {
+                    return *leftInteger < *rightInteger ? -1 : 1;
                 }
-                return *leftInteger < *rightInteger ? -1 : 1;
+                return left.compare(right);
             }
             if (leftInteger) {
                 return -1;
@@ -167,7 +174,8 @@ namespace qicad::detail {
             if (rightInteger) {
                 return 1;
             }
-            return naturalPageCompare(left, right);
+            const int natural = naturalPageCompare(left, right);
+            return natural != 0 ? natural : left.compare(right);
         }
 
         /// The instance recorded for `symbol` on the use of its sheet at
@@ -183,12 +191,18 @@ namespace qicad::detail {
             return nullptr;
         }
 
-        /// `symbol`'s base reference on the use of its sheet at `sheetPath`.
-        std::optional<std::string> baseReferenceOf(const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath) {
+        /// The reference `symbol` records for the use of its sheet at `sheetPath`.
+        std::optional<std::string> recordedReferenceOf(const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath) {
             if (const auto* instance = instanceOf(symbol, sheetPath); instance && instance->reference) {
                 return instance->reference;
             }
             return fieldOf(symbol.properties, "Reference");
+        }
+
+        /// `symbol`'s reference on `page`, without a unit's suffix.
+        std::optional<std::string> baseReferenceOf(const schematic::SymbolInstanceItem& symbol, const SchematicPage& page) {
+            auto recorded = recordedReferenceOf(symbol, page.sheet.path);
+            return recorded ? std::optional(page.referenceOf(symbol, *recorded)) : recorded;
         }
 
         /// The unit `symbol` shows on the use of its sheet at `sheetPath`.
@@ -199,15 +213,15 @@ namespace qicad::detail {
             return symbol.unit.value_or(1);
         }
 
-        /// `symbol`'s displayed reference on the use of its sheet at
-        /// `sheetPath`, placed in `document`.
-        std::optional<std::string> displayedReferenceOf(const Schematic& document, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath,
+        /// `symbol`'s displayed reference on `page`.
+        std::optional<std::string> displayedReferenceOf(const SchematicPage& page, const schematic::SymbolInstanceItem& symbol,
                                                         const Environment& environment) {
-            auto base = baseReferenceOf(symbol, sheetPath);
-            if (base) {
-                *base += unitSuffix(document.librarySymbol(symbol), unitOf(symbol, sheetPath), environment);
+            const auto recorded = recordedReferenceOf(symbol, page.sheet.path);
+            if (!recorded) {
+                return std::nullopt;
             }
-            return base;
+            return displayedReference(page.baseOf(symbol, *recorded),
+                                      unitSuffix(page.document->librarySymbol(symbol), unitOf(symbol, page.sheet.path), environment), page.referenceSuffix);
         }
 
         /// `status` with `variant`'s overrides of its flags.
@@ -233,10 +247,12 @@ namespace qicad::detail {
                 }
             }
             const std::string suffix = unitSuffix(definition, unitOf(symbol, sheetPath), environment);
-            if (auto base = baseReferenceOf(symbol, sheetPath)) {
-                out["Reference"] = *base + suffix;
-                out["REFERENCE"] = *base + suffix;
-                out["SHORT_REFERENCE"] = *base;
+            if (const auto recorded = recordedReferenceOf(symbol, sheetPath)) {
+                const std::string shown =
+                    status.page ? displayedReference(status.page->baseOf(symbol, *recorded), suffix, status.page->referenceSuffix) : *recorded + suffix;
+                out["Reference"] = shown;
+                out["REFERENCE"] = shown;
+                out["SHORT_REFERENCE"] = status.page ? status.page->referenceOf(symbol, *recorded) : *recorded;
             }
             out["UNIT"] = suffix;
             const auto copy = [&](const char* from, const char* to) {
@@ -271,11 +287,17 @@ namespace qicad::detail {
                     }
                 }
             }
+            own.add(status);
+            if (status.touched) {
+                if (const auto found = status.touched->find(&symbol); found != status.touched->end()) {
+                    own.add(found->second);
+                }
+            }
             const auto flag = [&](const char* key, bool set, const char* text) { out[key] = set ? text : ""; };
-            flag("DNP", own.dnp || status.dnp, "DNP");
-            flag("EXCLUDE_FROM_BOM", own.excludeFromBom || status.excludeFromBom, "Excluded from BOM");
-            flag("EXCLUDE_FROM_BOARD", own.excludeFromBoard || status.excludeFromBoard, "Excluded from board");
-            flag("EXCLUDE_FROM_SIM", own.excludeFromSim || status.excludeFromSim, "Excluded from simulation");
+            flag("DNP", own.dnp, "DNP");
+            flag("EXCLUDE_FROM_BOM", own.excludeFromBom, "Excluded from BOM");
+            flag("EXCLUDE_FROM_BOARD", own.excludeFromBoard, "Excluded from board");
+            flag("EXCLUDE_FROM_SIM", own.excludeFromSim, "Excluded from simulation");
             const auto power = definition ? definition->power() : std::nullopt;
             flag("SYMBOL_IS_POWER", power.has_value(), "Power Symbol");
             flag("SYMBOL_IS_LOCAL_POWER", power == schematic::PowerKind::Local, "Local Power Symbol");
@@ -327,14 +349,18 @@ namespace qicad::detail {
                             }
                             continue;
                         }
-                        const auto reference = displayedReferenceOf(*page.document, *symbol, page.sheet.path, environment);
+                        const auto reference = displayedReferenceOf(page, *symbol, environment);
                         if (!reference) {
                             continue;
                         }
                         if (*reference == target) {
                             return Target{symbol, index};
                         }
-                        // The last parent reference with a one-letter suffix.
+                        // The last parent reference with a one-letter suffix, its sheet's after it or not.
+                        const std::string own = page.referenceSuffix.empty() ? std::string() : baseReferenceOf(*symbol, page).value_or("");
+                        if (!own.empty() && own == target && reference->size() == target.size() + 1) {
+                            byParent = Target{symbol, index};
+                        }
                         if (reference->size() == target.size() + 1 && reference->starts_with(target) && reference->back() >= 'A' && reference->back() <= 'Z') {
                             byParent = Target{symbol, index};
                         }
@@ -430,7 +456,9 @@ namespace qicad::detail {
                 onError({}, error);
             }
         });
-        return joinedPages(trees, onError);
+        std::vector<SchematicPage> pages = joinedPages(trees, onError);
+        findReferenceSuffixes(pages, environment);
+        return pages;
     }
 
     std::vector<const SchematicPage*> pagesAsWalked(const std::vector<SchematicPage>& pages) {
@@ -627,8 +655,268 @@ namespace qicad::detail {
         return out.withTextScope(std::move(values));
     }
 
+    std::string referenceSuffix(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index) {
+        std::string out;
+        Environment scope = environment;
+        for (const std::size_t at : pageAncestry(pages, index)) {
+            if (!pages[at].placing) {
+                continue;
+            }
+            const auto& fields = pages[at].placing->properties;
+            scope = scope.withTextScope(fieldsOf(fields));
+            if (const auto suffix = std::ranges::find(fields, referenceSuffixField, &schematic::Property::name); suffix != fields.end()) {
+                out += scope.shownText(suffix->text.text);
+            }
+        }
+        return out;
+    }
+
+    void findReferenceSuffixes(std::vector<SchematicPage>& pages, const Environment& environment) {
+        bool any = false;
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            pages[page].referenceSuffix = referenceSuffix(environment, pages, page);
+            any = any || !pages[page].referenceSuffix.empty();
+        }
+        if (!any) {
+            return;
+        }
+
+        // Each unit once, with the pages it is on (a sheet placed twice with one UUID is one use).
+        struct Unit {
+            const schematic::SymbolInstanceItem* symbol = nullptr;
+            std::vector<std::size_t> pages;
+            std::string recorded;
+            bool recognised = false;
+        };
+
+        std::vector<Unit> units;
+        std::vector<SuffixedUnit> packaged;
+        std::map<std::pair<const Schematic*, std::string>, std::vector<std::size_t>> uses;
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            uses[{pages[page].document, pages[page].sheet.path}].push_back(page);
+        }
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            const SchematicPage& here = pages[page];
+            const std::vector<std::size_t>& all = uses.at({here.document, here.sheet.path});
+            if (all.front() != page) {
+                continue;
+            }
+            for (const schematic::Item& item : here.document->items()) {
+                const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item);
+                const Symbol* definition = symbol ? here.document->librarySymbol(*symbol) : nullptr;
+                if (!definition || unitCount(*definition) <= 1) {
+                    continue;
+                }
+                if (auto recorded = recordedReferenceOf(*symbol, here.sheet.path); recorded && !recorded->empty() && !recorded->ends_with('?')) {
+                    packaged.push_back({{}, symbol->libraryId, unitOf(*symbol, here.sheet.path), here.referenceSuffix});
+                    units.push_back({symbol, all, std::move(*recorded), false});
+                }
+            }
+        }
+
+        // Those of the least suffix first, as each can only be in a package of a lesser.
+        std::vector<std::size_t> order(units.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::ranges::stable_sort(order, {}, [&packaged](std::size_t index) -> const std::string& { return packaged[index].suffix; });
+        std::map<std::string, std::map<std::pair<std::string, std::string>, std::set<std::int64_t>>> packages;
+        for (const std::size_t index : order) {
+            Unit& unit = units[index];
+            SuffixedUnit& own = packaged[index];
+            own.base = withoutReferenceSuffix(unit.recorded, own.suffix);
+            for (auto& [suffix, there] : packages) {
+                if (suffix >= own.suffix) {
+                    break;
+                }
+                if (!suffix.empty() && (!unit.recorded.ends_with(suffix) || unit.recorded.size() == suffix.size())) {
+                    continue;
+                }
+                const std::string base = withoutReferenceSuffix(unit.recorded, suffix);
+                const auto found = there.find({base, own.libraryId});
+                if (found != there.end() && found->second.insert(own.unit).second) {
+                    own.base = base;
+                    unit.recognised = true;
+                    break;
+                }
+            }
+            if (!unit.recognised) {
+                packages[own.suffix][{own.base, own.libraryId}].insert(own.unit);
+            }
+        }
+        const std::vector<std::string> suffixes = packageSuffixes(packaged);
+        for (std::size_t index = 0; index < units.size(); ++index) {
+            if (units[index].recognised || suffixes[index] != packaged[index].suffix) {
+                for (const std::size_t page : units[index].pages) {
+                    pages[page].packageUnits.insert_or_assign(
+                        units[index].symbol, SchematicPage::PackageUnit{units[index].recorded, packaged[index].base, suffixes[index], units[index].recognised});
+                }
+            }
+        }
+    }
+
+    std::vector<std::string> packageSuffixes(const std::vector<SuffixedUnit>& units) {
+        struct Package {
+            std::set<std::int64_t> units;
+            bool repeats = false;
+            std::string suffix;
+        };
+
+        std::map<std::pair<std::string, std::string>, Package> packages;
+        for (const SuffixedUnit& unit : units) {
+            const auto [found, fresh] = packages.try_emplace({unit.base, unit.libraryId});
+            Package& package = found->second;
+            package.suffix = fresh ? unit.suffix : std::min(package.suffix, unit.suffix);
+            package.repeats = !package.units.insert(unit.unit).second || package.repeats;
+        }
+        std::vector<std::string> out;
+        for (const SuffixedUnit& unit : units) {
+            const Package& package = packages.at({unit.base, unit.libraryId});
+            out.push_back(package.repeats ? unit.suffix : package.suffix);
+        }
+        return out;
+    }
+
+    const SchematicPage::PackageUnit* SchematicPage::packageUnit(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const {
+        const auto found = packageUnits.find(&symbol);
+        return found != packageUnits.end() && found->second.recorded == recorded ? &found->second : nullptr;
+    }
+
+    std::string SchematicPage::baseOf(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const {
+        const PackageUnit* unit = packageUnit(symbol, recorded);
+        return unit ? unit->base : withoutReferenceSuffix(recorded, referenceSuffix);
+    }
+
+    std::string SchematicPage::referenceOf(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const {
+        return withReferenceSuffix(baseOf(symbol, recorded), referenceSuffix);
+    }
+
+    std::string SchematicPage::packageReferenceOf(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const {
+        const PackageUnit* unit = packageUnit(symbol, recorded);
+        return unit ? withReferenceSuffix(unit->base, unit->packageSuffix) : referenceOf(symbol, recorded);
+    }
+
+    bool SchematicPage::lacksSuffix(const schematic::SymbolInstanceItem& symbol, const std::string& recorded) const {
+        if (referenceSuffix.empty() || recorded.empty() || recorded.ends_with('?') || withoutReferenceSuffix(recorded, referenceSuffix) != recorded) {
+            return false;
+        }
+        // One with its package's has it, though that can be none.
+        const PackageUnit* unit = packageUnit(symbol, recorded);
+        return !unit || !unit->recognised;
+    }
+
+    std::string displayedReference(const std::string& base, std::string_view unit, std::string_view suffix) {
+        const std::string out = base + std::string(unit);
+        return base.empty() || base.ends_with('?') ? out : out + std::string(suffix);
+    }
+
+    std::string withoutReferenceSuffix(const std::string& reference, std::string_view suffix) {
+        const bool strips = !suffix.empty() && reference.size() > suffix.size() && reference.ends_with(suffix) && !reference.ends_with('?');
+        return strips ? reference.substr(0, reference.size() - suffix.size()) : reference;
+    }
+
+    std::string withReferenceSuffix(const std::string& base, std::string_view suffix) {
+        return base.empty() || base.ends_with('?') ? base : base + std::string(suffix);
+    }
+
+    std::string recordedReference(const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath) {
+        return recordedReferenceOf(symbol, sheetPath).value_or("");
+    }
+
+    std::int64_t recordedUnit(const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath) {
+        return unitOf(symbol, sheetPath);
+    }
+
+    bool isFirstUse(const std::vector<SchematicPage>& pages, std::size_t a, std::size_t b) {
+        const int order = comparePageNumbers(pages[a].sheet.page.value_or(""), pages[b].sheet.page.value_or(""));
+        return order != 0 ? order < 0 : pages[a].sheet.path < pages[b].sheet.path;
+    }
+
+    namespace {
+
+        /// What the rule areas of `pages[index]` that have flags to give touch, found once for `variant`.
+        const RuleAreaReach& ruleAreaReachOf(const std::vector<SchematicPage>& pages, std::size_t index, const Environment& environment,
+                                             const std::optional<std::string>& variant) {
+            static const RuleAreaReach nothing;
+            const SchematicPage& page = pages[index];
+            const bool some = std::ranges::any_of(page.document->items(), [](const schematic::Item& item) {
+                const auto* area = qicad::getIf<schematic::RuleAreaItem>(&item);
+                return area && givesFlags(*area);
+            });
+            if (!some) {
+                return nothing;
+            }
+            RuleAreaReaches& reaches = *page.ruleAreaReaches;
+            const std::scoped_lock lock(reaches.mutex);
+            const auto [found, fresh] = reaches.byVariant.try_emplace(variant);
+            if (fresh) {
+                // One that cannot be drawn whole has the extents of what was, and anchors for the rest.
+                const OwnFlagsScope measuring;
+                ImageSet images;
+                PageMarks marks;
+                Environment shown = environment;
+                shown.variant = variant;
+                static_cast<void>(drawSchematicItems(pages, index, shown, images, &marks, environment.connectivity));
+                found->second = ruleAreaReach(*page.document, marks);
+            }
+            return found->second;
+        }
+
+    }  // namespace
+
+    bool givesFlags(const schematic::RuleAreaItem& area) {
+        return area.flags({}, {}, std::nullopt) != schematic::RuleAreaFlags{} || std::ranges::any_of(area.instances, [](const auto& project) {
+                   return std::ranges::any_of(project.paths, [](const auto& use) { return !use.variants.empty(); });
+               });
+    }
+
+    SheetStatus areaFlags(const schematic::RuleAreaItem& area, std::string_view sheetPath, const Environment& environment,
+                          const std::optional<std::string>& variant) {
+        // The project shown, or when it is not known any that has this use of the sheet.
+        std::string projectName;
+        if (environment.projectPath) {
+            projectName = environment.projectPath->stem().string();
+        } else {
+            for (const auto& each : area.instances) {
+                if (std::ranges::any_of(each.paths, [&](const auto& use) { return use.path == sheetPath; })) {
+                    projectName = each.name;
+                    break;
+                }
+            }
+        }
+        const schematic::RuleAreaFlags flags = area.flags(projectName, std::string(sheetPath), variant);
+        return {flags.dnp, !flags.inBom, !flags.onBoard, flags.excludeFromSimulation};
+    }
+
+    SheetStatus effectiveStatus(const std::vector<SchematicPage>& pages, std::size_t index, const Environment& environment,
+                                const std::optional<std::string>& variant) {
+        SheetStatus out = sheetStatus(pages, index, variant);
+        if (connectivityInput || ownFlagsOnly) {
+            return out;
+        }
+        for (std::optional<std::size_t> at = index; pages[*at].parent; at = pages[*at].parent) {
+            const std::size_t parent = *pages[*at].parent;
+            const RuleAreaReach& reach = ruleAreaReachOf(pages, parent, environment, variant);
+            if (const auto found = reach.sheets.find(pages[*at].placing); found != reach.sheets.end()) {
+                for (const auto* area : found->second) {
+                    out.add(areaFlags(*area, pages[parent].sheet.path, environment, variant));
+                }
+            }
+        }
+        if (const RuleAreaReach& reach = ruleAreaReachOf(pages, index, environment, variant); !reach.symbols.empty()) {
+            auto touched = std::make_shared<std::map<const schematic::SymbolInstanceItem*, SheetStatus>>();
+            for (const auto& [symbol, areas] : reach.symbols) {
+                SheetStatus& flags = (*touched)[symbol];
+                for (const auto* area : areas) {
+                    flags.add(areaFlags(*area, pages[index].sheet.path, environment, variant));
+                }
+            }
+            out.touched = std::move(touched);
+        }
+        return out;
+    }
+
     SheetStatus sheetStatus(const std::vector<SchematicPage>& pages, std::size_t index, const std::optional<std::string>& variant) {
         SheetStatus out;
+        out.page = &pages[index];
         for (std::optional<std::size_t> at = index; at; at = pages[*at].parent) {
             const SchematicPage& page = pages[*at];
             if (!page.placing || !page.parent) {
@@ -650,10 +938,7 @@ namespace qicad::detail {
                     }
                 }
             }
-            out.dnp = out.dnp || own.dnp;
-            out.excludeFromBom = out.excludeFromBom || own.excludeFromBom;
-            out.excludeFromBoard = out.excludeFromBoard || own.excludeFromBoard;
-            out.excludeFromSim = out.excludeFromSim || own.excludeFromSim;
+            out.add(own);
         }
         return out;
     }
@@ -710,7 +995,8 @@ namespace qicad::detail {
             return target.starts_with('/') ? "<Unknown reference: " + target + ">" : "<Unresolved: " + target + ">";
         }
         const SchematicPage& page = pages[found->page];
-        const StringMap values = symbolValues(*page.document, *found->symbol, page.sheet.path, environment, sheetStatus(pages, found->page, environment.variant));
+        const StringMap values =
+            symbolValues(*page.document, *found->symbol, page.sheet.path, environment, effectiveStatus(pages, found->page, environment, environment.variant));
         const auto value = symbolValue(values, member);
         if (!value) {
             // Its pin-qualified net functions, after its own values.
@@ -735,8 +1021,6 @@ namespace qicad::detail {
     }
 
     namespace {
-        thread_local int connectivityInput = 0;
-
         std::optional<std::string_view> shapeName(schematic::LabelShape shape) {
             switch (shape) {
                 case schematic::LabelShape::Input: return "Input";
@@ -818,6 +1102,16 @@ namespace qicad::detail {
     ConnectivityInputScope::ConnectivityInputScope() { ++connectivityInput; }
     ConnectivityInputScope::~ConnectivityInputScope() { --connectivityInput; }
 
+    OwnFlagsScope::OwnFlagsScope() : _depth(std::exchange(crossReferenceDepth, 0)), _resolving(std::exchange(resolving, {})) {
+        ++ownFlagsOnly;
+    }
+
+    OwnFlagsScope::~OwnFlagsScope() {
+        --ownFlagsOnly;
+        crossReferenceDepth = _depth;
+        resolving = std::move(_resolving);
+    }
+
     StringMap netValues(const schematic::ConnectedNet* net, const std::string& local, std::optional<schematic::LabelShape> shape) {
         StringMap out{{"NET_NAME", net && !connectivityInput ? net->name : std::string()},
                       {"SHORT_NET_NAME", net && !connectivityInput ? local : std::string()},
@@ -879,12 +1173,11 @@ namespace qicad::detail {
         if (!unit) {
             return "<Unresolved: pin " + number + ">";
         }
-        const auto reference = baseReferenceOf(symbol, pages[page].sheet.path);
+        const auto reference = baseReferenceOf(symbol, pages[page]);
         for (const std::size_t index : pageNumberOrder(pages)) {
             for (const schematic::Item& item : pages[index].document->items()) {
                 const auto* other = qicad::getIf<schematic::SymbolInstanceItem>(&item);
-                if (other && baseReferenceOf(*other, pages[index].sheet.path) == reference &&
-                    unitOf(*other, pages[index].sheet.path) == *unit) {
+                if (other && baseReferenceOf(*other, pages[index]) == reference && unitOf(*other, pages[index].sheet.path) == *unit) {
                     return activePinNet(pages, index, *other, name, number, environment).value_or(std::string());
                 }
             }
@@ -977,7 +1270,7 @@ namespace qicad::schematic {
             }
             const auto index = static_cast<std::size_t>(page - pages.begin());
             return detail::inSymbolScope(detail::inSheetScope(environment, pages, index), *page->document, symbol, sheetPath,
-                                         detail::sheetStatus(pages, index, environment.variant));
+                                         detail::effectiveStatus(pages, index, environment, environment.variant));
         }
 
     }  // namespace

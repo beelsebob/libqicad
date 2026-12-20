@@ -313,3 +313,11 @@ same order of hole groups and tools as the export. The report is intended
 for readers, so headings, whitespace and other prose can use the
 exporter's own wording. A supplied report path overrides its default
 destination. The report and maps are supplementary files.
+
+## KiCad 11 output changes
+
+The drill file format revisions are unchanged. The reviewed KiCad 11 writer groups backdrills into one output per backdrill layer span for both Excellon and Gerber drill, including pad backdrills. Keep the original operation’s span and plating in the file classification.
+
+In Excellon, the full header uses the tool `TA.AperFunction` spellings `ViaDrill`, `BackDrill`, `ComponentDrill`, `MechanicalDrill`, `CastellatedDrill`, or `ComponentDrill,PressFit` according to the hole kind. Plating is carried by the file function. An unknown tool function emits the exact line `; #@! TD` followed by a newline. A minimal header omits the tool attributes, including this deletion line. Gerber drill gives pad backdrills the `BackDrill` aperture function. See the [version and implementation checklist](KiCad%2011%20Format%20Changes.md).
+
+The board’s `20261217` tolerance profile supplies hole and slot deviations to IPC-2581 and ODB++ output where supported. IPC-2581 writes nonnegative `plusTol` and `minusTol` magnitudes in its output units, using `0.0` for an unspecified tolerance. A backdrill has no tolerance assigned by that profile. See [PCB File Format](PCB%20File%20Format.md#20261217--drill-tolerances).

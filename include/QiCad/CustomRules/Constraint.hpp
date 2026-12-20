@@ -41,7 +41,7 @@ namespace qicad::customRules {
         SolderPasteAbsoluteMargin,  ///< `solder_paste_abs_margin`: how far solder paste reaches past its pad.
         SolderPasteRelativeMargin,  ///< `solder_paste_rel_margin`: how far solder paste reaches past its pad, as a part of the pad's size.
         TextHeight,                 ///< `text_height`: how high text is.
-        TextThickness,              ///< `text_thickness`: how thick text's strokes are.
+        LineWidth,                  ///< `line_width`, or `text_thickness`: how thick the strokes of text, graphics and text boxes' borders are.
         ThermalReliefGap,           ///< `thermal_relief_gap`: the gap around a pad connected by thermal reliefs.
         ThermalSpokeWidth,          ///< `thermal_spoke_width`: how wide a thermal relief's spokes are.
         TrackWidth,                 ///< `track_width`: how wide a track is.
@@ -85,7 +85,8 @@ namespace qicad::customRules {
     enum class QuantityKind {
         Length,        ///< A length: values need mm, mil or in.
         LengthOrTime,  ///< length, net_chain_length, stub_length, skew: a length, or a time in fs or ps.
-        Unitless,      ///< Counts, ratios and angles in degrees: values may not use any unit.
+        Unitless,      ///< Counts and ratios: values may not use any unit.
+        Angle,         ///< track_angle: an angle, in degrees whether or not it says `deg`.
         General,       ///< solder_paste_rel_margin: the general evaluator; a length or a plain number.
     };
     /// How the values of `type` are evaluated.
@@ -152,7 +153,10 @@ namespace qicad::customRules {
         std::optional<std::string> expression;            ///< `assertion`: what must hold.
         std::optional<std::string> layer;                 ///< `return_path`: the layer the return current is on.
         std::optional<std::string> net;                   ///< `return_path`: the net of the zones it flows in, if any will not do.
-        Extra extra;                                      ///< What else it holds: comments, and members this library does not type.
+        /// `line_width` spelled `text_thickness`, as KiCad 10 has it.  Either is one
+        /// constraint here; a KiCad 10 that reads it tests text alone.
+        bool spelledTextThickness = false;
+        Extra extra;  ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const Constraint&, const Constraint&) = default;
     };

@@ -125,8 +125,13 @@ namespace qicad::excellon {
         }
         out += "\n";
         for (std::size_t i = 0; i < _tools.size(); ++i) {
-            for (const auto& attribute : _tools[i].attributes) {
-                out += "; #@! " + attribute + "\n";
+            if (!_options.minimalHeader) {
+                for (const auto& attribute : _tools[i].attributes) {
+                    out += "; #@! " + attribute + "\n";
+                }
+                if (_tools[i].attributes.empty()) {
+                    out += "; #@! TD\n";  // lest it take those of the tool before
+                }
             }
             out += "T" + std::to_string(i + 1) + "C" + fixed(inUnits(_tools[i].diameter, units), decimalDigits(units)) + "\n";
         }

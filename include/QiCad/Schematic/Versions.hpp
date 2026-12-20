@@ -9,7 +9,7 @@ namespace qicad::schematic {
     /// Format versions that change how a schematic is read.
     namespace versions {
         /// Newest format this library reads, and the format it writes.
-        inline constexpr std::int64_t current = 20261015;
+        inline constexpr std::int64_t current = 20261130;
         /// The first S-expression schematic format.
         inline constexpr std::int64_t oldest = 20200310;
         inline constexpr std::int64_t paperSpelling = 20200506;           ///< `page` -> `paper`
@@ -38,6 +38,12 @@ namespace qicad::schematic {
         inline constexpr std::int64_t imageScale = 20260623;              ///< Image-scale correction
         inline constexpr std::int64_t closedFill = 20260803;              ///< Normalized polygon closing edge
         inline constexpr std::int64_t fontBaseThickness = 20260826;       ///< Bold stroke-font thickness is the base width
+        inline constexpr std::int64_t requiredMembers = 20261015;         ///< A placed symbol's unit, style and flags required from this
+        inline constexpr std::int64_t imageRotation = 20261025;           ///< Image `rotate` and `opacity`
+        inline constexpr std::int64_t pinMetadata = 20261106;             ///< `custom_property` on placed pins and sheet pins
+        inline constexpr std::int64_t ruleAreaVariants = 20261113;        ///< Rule area `instances`
+        inline constexpr std::int64_t pinStackDisplay = 20261123;         ///< Library pin `number_display` and `stack_icon_on_name`
+        inline constexpr std::int64_t ellipseArcEndings = 20261130;       ///< Line endings on elliptical arcs
     }  // namespace versions
 
 }  // namespace qicad::schematic

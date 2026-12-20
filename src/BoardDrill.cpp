@@ -42,7 +42,8 @@ namespace qicad {
             PlatedPad,
             CastellatedPad,
             PressFitPad,
-            NonPlatedPad
+            NonPlatedPad,
+            PadBackdrill
         };
 
         /// One drilling operation, in board coordinates.
@@ -125,7 +126,7 @@ namespace qicad {
                 return found == stack.end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - stack.begin()));
             };
             const std::size_t last = stack.empty() ? 0 : stack.size() - 1;
-            const auto backdrill = [&](const std::optional<board::LayerSpanDrill>& drill, const Point2d& at) {
+            const auto backdrill = [&](const std::optional<board::LayerSpanDrill>& drill, const Point2d& at, Purpose purpose) {
                 if (!drill || !(drill->size.value_or(0.0) > 0.0)) {
                     return;
                 }
@@ -134,7 +135,7 @@ namespace qicad {
                 if (!from || !to) {
                     return;
                 }
-                out.push_back({false, *drill->size, Purpose::Backdrill, at, std::nullopt, *from, *to});
+                out.push_back({false, *drill->size, purpose, at, std::nullopt, *from, *to});
             };
             for (const board::Item& item : board.items()) {
                 if (const auto* via = qicad::getIf<board::ViaItem>(&item)) {
@@ -154,8 +155,8 @@ namespace qicad {
                         const Purpose purpose = from == 0 && to == last ? Purpose::ThroughVia : Purpose::PartialVia;
                         out.push_back({true, drill, purpose, at, std::nullopt, from, to});
                     }
-                    backdrill(via->backdrill, at);
-                    backdrill(via->tertiaryDrill, at);
+                    backdrill(via->backdrill, at, Purpose::Backdrill);
+                    backdrill(via->tertiaryDrill, at, Purpose::Backdrill);
                     continue;
                 }
                 const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
@@ -165,18 +166,24 @@ namespace qicad {
                 const Matrix3x3d frame = detail::footprintFrame(*footprint);
                 for (const auto& child : footprint->footprint.items) {
                     const auto* pad = qicad::getIf<board::PadItem>(&child);
-                    if (!pad || !pad->drill) {
+                    if (!pad) {
+                        continue;
+                    }
+                    const Matrix3x3d placed = frame * pad->position().matrix();
+                    const Point2d at = geo::transformPoint(placed, Point2d{});
+                    backdrill(pad->backdrill, at, Purpose::PadBackdrill);
+                    backdrill(pad->tertiaryDrill, at, Purpose::PadBackdrill);
+                    if (!pad->drill) {
                         continue;
                     }
                     const Vector2d size = detail::drillSize(*pad, *footprint);
                     if (!(size.x() > 0.0) && !(size.y() > 0.0)) {
                         continue;
                     }
-                    const Matrix3x3d placed = frame * pad->position().matrix();
                     Hole hole;
                     hole.from = 0;
                     hole.to = last;
-                    hole.at = geo::transformPoint(placed, Point2d{});
+                    hole.at = at;
                     hole.plated = pad->type != board::PadType::NonPlatedThroughHole;
                     hole.purpose = !hole.plated                                                      ? Purpose::NonPlatedPad
                                    : pad->property == std::optional(board::PadProperty::Castellated) ? Purpose::CastellatedPad
@@ -206,25 +213,28 @@ namespace qicad {
             return std::tuple(!a.plated, a.tool, a.purpose, a.at.x(), a.at.y()) < std::tuple(!b.plated, b.tool, b.purpose, b.at.x(), b.at.y());
         }
 
-        /// The tool comment's function values (Excellon), as `Plated,PTH,ViaDrill`.
-        std::vector<std::string> toolFunction(const Hole& hole, std::size_t layers) {
-            const std::string kind = hole.from == 0 && hole.to + 1 == layers                                                ? "PTH"
-                                     : (hole.from == 0 || hole.to + 1 == layers || hole.from + 1 == layers || hole.to == 0) ? "Blind"
-                                                                                                                            : "Buried";
+        bool isBackdrill(const Hole& hole) {
+            return hole.purpose == Purpose::Backdrill || hole.purpose == Purpose::PadBackdrill;
+        }
+
+        /// The values of `.AperFunction` for a hole's tool; what its file's
+        /// function says, the plating among it, is not repeated.
+        std::vector<std::string> toolFunction(const Hole& hole) {
             switch (hole.purpose) {
                 case Purpose::ThroughVia:
                 case Purpose::PartialVia:
-                    return {"Plated", kind, "ViaDrill"};
+                    return {"ViaDrill"};
                 case Purpose::Backdrill:
-                    return {"NonPlated", "Blind", "BackDrill"};
+                case Purpose::PadBackdrill:
+                    return {"BackDrill"};
                 case Purpose::PlatedPad:
-                    return {"Plated", "PTH", "ComponentDrill"};
+                    return {"ComponentDrill"};
                 case Purpose::CastellatedPad:
-                    return {"Plated", "PTH", "CastellatedDrill"};
+                    return {"CastellatedDrill"};
                 case Purpose::PressFitPad:
-                    return {"Plated", "PTH", "ComponentDrill", "PressFit"};
+                    return {"ComponentDrill", "PressFit"};
                 case Purpose::NonPlatedPad:
-                    return {"NonPlated", "NPTH", "ComponentDrill"};
+                    return {"MechanicalDrill"};
             }
             return {};
         }
@@ -264,7 +274,7 @@ namespace qicad {
             std::map<std::pair<std::size_t, std::size_t>, Group> backdrills;
             for (Hole& hole : holes) {
                 const bool through = hole.from == 0 && hole.to + 1 == layers;
-                if (hole.purpose == Purpose::Backdrill) {
+                if (isBackdrill(hole)) {
                     auto& group = backdrills[{hole.from, hole.to}];
                     if (group.suffix.empty()) {
                         group.suffix = "_Backdrills_Drill_" + std::to_string(hole.from + 1) + "_" + std::to_string(hole.to + 1);
@@ -311,7 +321,7 @@ namespace qicad {
             return {tools, first};
         }
 
-        std::string excellonFile(const Group& group, std::size_t layers, const Options& options, const Point2d& origin, const std::string& date) {
+        std::string excellonFile(const Group& group, const Options& options, const Point2d& origin, const std::string& date) {
             const Generator& generator = Generator::currentLibQiCad;
             excellon::Writer::Options settings;
             settings.units = options.units == Options::Units::Millimetres ? excellon::Units::Millimetres : excellon::Units::Inches;
@@ -326,7 +336,7 @@ namespace qicad {
             excellon::Writer writer(settings);
             const auto [tools, first] = toolsOf(group.holes);
             for (const Hole* hole : first) {
-                writer.addTool({hole->tool, {"TA.AperFunction," + joined(toolFunction(*hole, layers))}});
+                writer.addTool({hole->tool, {"TA.AperFunction," + joined(toolFunction(*hole))}});
             }
             const auto point = [&](const Point2d& p) {
                 const Point2d relative = p - origin;
@@ -345,7 +355,7 @@ namespace qicad {
             return writer.finish();
         }
 
-        std::string gerberFile(const Group& group, std::size_t layers, const Options& options, const Point2d& origin, const std::string& date) {
+        std::string gerberFile(const Group& group, const Options& options, const Point2d& origin, const std::string& date) {
             const Generator& generator = Generator::currentLibQiCad;
             gerber::Writer writer({.integerDigits = 4, .decimals = options.gerberPrecision == 6 ? 6 : 5, .x2 = true});
             writer.fileAttribute({".GenerationSoftware", {generator.name, generator.name, generator.version.value_or("")}});
@@ -357,12 +367,7 @@ namespace qicad {
                 return Point2d{p.x() - origin.x(), -(p.y() - origin.y())};
             };
             for (const Hole& hole : group.holes) {
-                std::vector<std::string> function = toolFunction(hole, layers);
-                function.erase(function.begin(), function.begin() + 2);
-                if (hole.purpose == Purpose::NonPlatedPad) {
-                    function = {"MechanicalDrill"};
-                }
-                const int dcode = writer.aperture({gerber::Aperture::Shape::Circle, {hole.tool, hole.tool}, {{".AperFunction", function}}});
+                const int dcode = writer.aperture({gerber::Aperture::Shape::Circle, {hole.tool, hole.tool}, {{".AperFunction", toolFunction(hole)}}});
                 if (hole.slot) {
                     if (hole.tool > 0.0) {
                         writer.line(dcode, geo::Line2d{point(hole.slot->first), point(hole.slot->second)});
@@ -471,12 +476,12 @@ namespace qicad {
             if (group.holes.empty() && (gerber || !group.always)) {
                 continue;
             }
-            const std::string text = gerber ? gerberFile(group, stack.size(), options, origin, date) : excellonFile(group, stack.size(), options, origin, date);
+            const std::string text = gerber ? gerberFile(group, options, origin, date) : excellonFile(group, options, origin, date);
             if (auto wrote = write(names[g], text); !wrote) {
                 return std::unexpected(wrote.error());
             }
             // A backdrill's compatibility copy, under its pair's name.
-            if (!gerber && !group.holes.empty() && group.holes.front().purpose == Purpose::Backdrill) {
+            if (!gerber && !group.holes.empty() && isBackdrill(group.holes.front())) {
                 const Hole& hole = group.holes.front();
                 const std::string pair =
                     positionName(std::min(hole.from, hole.to), stack.size()) + "-" + positionName(std::max(hole.from, hole.to), stack.size());

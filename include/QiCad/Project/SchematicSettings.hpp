@@ -88,6 +88,11 @@ namespace qicad::project {
     struct AnnotationSettings {
         std::optional<std::int64_t> sortOrder;  ///< `sort_order`: the code of the order symbols are numbered in.
         std::optional<std::int64_t> method;     ///< `method`: the code of how numbers are chosen.
+        /// `reused_sheet_suffixes`: whether the uses of a sheet share its symbols' numbers, their
+        /// sheets' reference suffixes telling them apart (`R1_A`, `R1_B`); false if unset.
+        std::optional<bool> reusedSheetSuffixes;
+        /// `increment_pasted_suffix`: whether pasting a sheet gives it the next suffix; true if unset.
+        std::optional<bool> incrementPastedSuffix;
         Json extra = Json::object();            ///< Members this library does not type, kept as read.
 
         friend bool operator==(const AnnotationSettings&, const AnnotationSettings&) = default;
@@ -138,6 +143,11 @@ namespace qicad::project {
         std::optional<bool> fixIncludePaths;
         /// Simulator compatibility mode, 0 through 5, default 4.
         std::optional<std::int64_t> modelMode;
+        /// `options`: what the simulator's `.options` are given, by name: `method`
+        /// (`trap` or `gear`), `itl1` and `itl4` (positive integers), and `reltol`,
+        /// `abstol`, `vntol`, `chgtol`, `trtol`, `gmin`, `gshunt`, `rshunt`, `temp` and
+        /// `tnom` (SPICE numbers).  Others are kept, and not used.
+        std::optional<StringMap> options;
         Json extra = Json::object();  ///< Members this library does not type, kept as read.
 
         friend bool operator==(const NgspiceSettings&, const NgspiceSettings&) = default;

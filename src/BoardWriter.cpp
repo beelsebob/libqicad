@@ -624,7 +624,8 @@ namespace qicad::detail::pcb {
 
             /// `(backdrill (size D) (layers START END))` / `(tertiary_drill ...)`.
             void layerSpanDrill(List& l, std::string head, const std::optional<board::LayerSpanDrill>& d) {
-                if (!d) {
+                // One with no size, or that starts from no layer, drills nothing.
+                if (!d || !(d->size.value_or(0.0) > 0.0) || d->startLayer.value_or("").empty()) {
                     return;
                 }
                 List dl(std::move(head));
@@ -1015,6 +1016,54 @@ namespace qicad::detail::pcb {
                 }
             }
 
+            /// The `(tolerance ...)` list of a drill symbol profile.
+            List drillTolerances(const board::DrillTolerances& t) {
+                List out("tolerance");
+                for (const auto& entry : t.entries) {
+                    List e(entry.diameter ? "drill" : (entry.plated ? "plated" : "non_plated"));
+                    if (entry.diameter) {
+                        e.symbol(entry.plated ? "plated" : "non_plated");
+                        e.number(*entry.diameter);
+                    }
+                    e.number(entry.deviation.plus);
+                    e.number(entry.deviation.minus);
+                    out.add(std::move(e));
+                }
+                extra(out, t.extra);
+                return out;
+            }
+
+            /// The typed tolerance goes into the `drill_symbol_profile` record
+            /// among the kept setup members, in its documented place: after
+            /// `freeze_assignments` and before the assignments.  A record is
+            /// made when there is none to hold it.  The written format has no
+            /// place for the list, so writing it is refused (see laterForm()).
+            void addDrillTolerances(List& setup, const board::DrillTolerances& t) {
+                List tolerance = drillTolerances(t);
+                for (auto& member : setup.args) {
+                    auto* profile = std::get_if<List>(&member.value);
+                    if (!profile || profile->head != "drill_symbol_profile") {
+                        continue;
+                    }
+                    std::size_t at = profile->args.size();
+                    for (std::size_t i = 0; i < profile->args.size(); ++i) {
+                        const auto* child = std::get_if<List>(&profile->args[i].value);
+                        if (child && child->head == "assignment") {
+                            at = i;
+                            break;
+                        }
+                        if (child && child->head == "freeze_assignments") {
+                            at = i + 1;
+                        }
+                    }
+                    profile->args.insert(profile->args.begin() + static_cast<std::ptrdiff_t>(at), Node(std::move(tolerance)));
+                    return;
+                }
+                List profile("drill_symbol_profile");
+                profile.add(std::move(tolerance));
+                setup.args.push_back(Node(std::move(profile)));
+            }
+
             List setup(const board::Setup& s) {
                 List l("setup");
                 if (s.stackup) {
@@ -1050,6 +1099,9 @@ namespace qicad::detail::pcb {
                     l.add(pointForm("grid_origin", *s.gridOrigin));
                 }
                 extra(l, s.extra);
+                if (s.drillTolerances && !s.drillTolerances->entries.empty()) {
+                    addDrillTolerances(l, *s.drillTolerances);
+                }
                 return l;
             }
 
@@ -1118,23 +1170,10 @@ namespace qicad::detail::pcb {
                 return l;
             }
 
-            List drillChart(const board::DrillChartItem& t) {
-                List l("drill_chart");
-                tableMembers(l, t);
-                return l;
-            }
-
-            List stackupTable(const board::StackupTableItem& t) {
-                static constexpr std::array<std::string_view, 3> units = {"mm", "inch", "mils"};
+            /// The `(column ...)` records of a generated table, in display order.
+            void tableColumns(List& l, const std::vector<board::TableColumn>& columns) {
                 static constexpr std::array<std::string_view, 3> justifications = {"center", "left", "right"};
-                List l("stackup_table");
-                if (t.units != board::StackupTableUnits::Millimetres) {
-                    l.add(List("units").symbol(pick(units, t.units)));
-                }
-                if (t.precision != 3) {
-                    optInteger(l, "precision", t.precision);
-                }
-                for (const auto& c : t.columns) {
+                for (const auto& c : columns) {
                     List column("column");
                     column.add(List("id").symbol(c.id));
                     optString(column, "name", c.name);
@@ -1150,6 +1189,25 @@ namespace qicad::detail::pcb {
                     extra(column, c.extra);
                     l.add(std::move(column));
                 }
+            }
+
+            List drillChart(const board::DrillChartItem& t) {
+                List l("drill_chart");
+                tableColumns(l, t.columns);
+                tableMembers(l, t);
+                return l;
+            }
+
+            List stackupTable(const board::StackupTableItem& t) {
+                static constexpr std::array<std::string_view, 3> units = {"mm", "inch", "mils"};
+                List l("stackup_table");
+                if (t.units != board::StackupTableUnits::Millimetres) {
+                    l.add(List("units").symbol(pick(units, t.units)));
+                }
+                if (t.precision != 3) {
+                    optInteger(l, "precision", t.precision);
+                }
+                tableColumns(l, t.columns);
                 if (!t.rowKeys.empty()) {
                     List keys("row_keys");
                     for (const auto& [row, key] : t.rowKeys) {

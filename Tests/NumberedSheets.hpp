@@ -17,8 +17,9 @@ namespace test {
     /// (page 3); B places N as page 1.  03 and 3 are one number but not one page, so
     /// neither is repaired.  The orders of its sheets are:
     ///  * in the files, depth first: /, /B/, /B/N/, /A/;
-    ///  * walked by position: /, /A/, /B/, /B/N/, which is how it is plotted;
-    ///  * by page number: /B/N/, /A/, /B/, /.
+    ///  * walked by position: /, /A/, /B/, /B/N/;
+    ///  * as plotted, 03 before 3: /, /B/, /B/N/, /A/;
+    ///  * by page number: /B/N/, /B/, /A/, /.
     ///
     /// Each sheet has a resistor with its pin 1 on a local label X: R1 on N, R2
     /// on A, R3 on B and R4 on the root.  N and A each have an R9 too, its value
@@ -92,7 +93,7 @@ namespace test {
         static qicad::Schematic schematic(const std::string& items) {
             const std::string pins = std::string("(pin passive line (at -2.54 0 0) (length 1) (name \"\" ") + effects + ") (number \"1\" " + effects +
                                      ")) (pin passive line (at 2.54 0 180) (length 1) (name \"\" " + effects + ") (number \"2\" " + effects + "))";
-            auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootPath).substr(1) +
+            auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootPath).substr(1) +
                                                   "\") (paper \"A4\") (lib_symbols (symbol \"L:R\" (exclude_from_sim no) (in_bom yes) (on_board yes)"
                                                   " (in_pos_files yes)" +
                                                   property("Reference", "R") + property("Value", "R") + " (symbol \"R_1_1\" " + pins + ")))" + items + ")");

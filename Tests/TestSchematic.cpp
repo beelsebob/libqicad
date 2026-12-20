@@ -71,7 +71,7 @@ namespace {
     }
 
     /// A schematic around `body`; current files need a root UUID.
-    std::string sch(const std::string& body, const std::string& version = "20261015") {
+    std::string sch(const std::string& body, const std::string& version = "20261130") {
         return "(kicad_sch (version " + version + ") (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n" + body + "\n)";
     }
 
@@ -116,7 +116,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     const auto parsed = qicad::Schematic::parse(fixture("full.kicad_sch"));
     REQUIRE_OK(parsed);
     const qicad::Schematic& s = *parsed;
-    CHECK_EQ(s.version(), 20261015);
+    CHECK_EQ(s.version(), 20261130);
     CHECK_EQ(*s.rootSheetId(), qicad::Uuid("a0000000-0000-4000-8000-000000000001"));
     CHECK_EQ(qicad::get<std::string>(s.pageSetup()->size), std::string("A4"));
     CHECK_EQ(*s.embeddedFonts(), false);
@@ -355,7 +355,7 @@ TEST_CASE("schematic: field validation") {
     // The assembly flags are explicit yes/no, never presence forms.
     expectError(sch("(symbol (lib_id \"L:S\") (at 0 0 0) (in_bom) " + U + ")", "20250101"), ErrorCode::InvalidDimensions, "in_bom");
     expectError(sch("(paper \"A4\") (paper \"A3\")"), ErrorCode::DuplicateEntry, "paper");
-    expectError("(kicad_sch (version 20261015))", ErrorCode::MissingRequiredField, "root (uuid ...)");
+    expectError("(kicad_sch (version 20261130))", ErrorCode::MissingRequiredField, "root (uuid ...)");
     // Values out of range are retained, not rejected.
     CHECK(qicad::Schematic::parse(sch("(junction (at 0 0) (diameter -1) (color 999 0 0 7) " + U + ")")).has_value());
 }
@@ -504,19 +504,107 @@ TEST_CASE("schematic: image scales are converted to keep the displayed size") {
 
     // A whole old file converts and is written in the current format; its
     // fixture image is a truncated PNG, so its scale is kept.
-    const auto old = qicad::Schematic::parse(fixture("full.kicad_sch").replace(fixture("full.kicad_sch").find("(version 20261015)"), 18, "(version 20210701)"));
+    const auto old = qicad::Schematic::parse(fixture("full.kicad_sch").replace(fixture("full.kicad_sch").find("(version 20261130)"), 18, "(version 20210701)"));
     REQUIRE_OK(old);
     CHECK_EQ(*all_of<qicad::schematic::ImageItem>(old->items()).at(0).scale, 1.5);
     CHECK(old->validate().empty());
     const auto written = old->serialize();
     REQUIRE_OK(written);
-    CHECK(written->find("(version 20261015)") != std::string::npos);
+    CHECK(written->find("(version 20261130)") != std::string::npos);
     // The converted scale is written, and not converted again on reading.
     const auto reread = qicad::Schematic::parse(sch("(image (at 0 0) (scale 2) " + U + " (data " + PNG_96 + "))", "20230121"));
     REQUIRE_OK(reread);
     const auto again = qicad::Schematic::parse(*reread->serialize());
     REQUIRE_OK(again);
     CHECK(near(all_of<qicad::schematic::ImageItem>(again->items()).at(0).scale, 2.0 * 96 / 300));
+}
+
+TEST_CASE("schematic: image angles and opacity") {
+    const auto readImage = [](const std::string& members) {
+        const auto s = qicad::Schematic::parse(sch("(image (at 0 0) " + members + " " + U + " (data " + PNG_NONE + "))"));
+        if (!s) {
+            test::fail(__FILE__, __LINE__, s.error().message);
+            return std::optional<qicad::schematic::ImageItem>{};
+        }
+        return std::optional<qicad::schematic::ImageItem>(all_of<qicad::schematic::ImageItem>(s->items()).at(0));
+    };
+    const auto plain = readImage("");
+    REQUIRE(plain.has_value());
+    CHECK(near(plain->position().angle.degrees(), 0.0));
+    CHECK(!plain->opacity.has_value());
+    const auto turned = readImage("(rotate 90) (opacity 0.5)");
+    REQUIRE(turned.has_value());
+    CHECK(near(turned->position().angle.degrees(), 90.0));
+    CHECK(near(turned->opacity, 0.5));
+    // Opacity is clamped to 0..1.
+    CHECK_EQ(*readImage("(opacity 2)")->opacity, 1.0);
+    CHECK_EQ(*readImage("(opacity -1)")->opacity, 0.0);
+    // Angles and opacities are written, and KiCad 10's format has neither: a
+    // quarter turn is written by turning its pixels, anything else is refused.
+    const qicad::WriteOptions ten{.allowVersionDowngrade = true, .release = qicad::KiCadRelease::V10};
+    const auto both = qicad::Schematic::parse(sch("(image (at 0 0) (rotate 30) (opacity 0.5) " + U + " (data " + PNG_NONE + "))"));
+    REQUIRE_OK(both);
+    const auto same = qicad::Schematic::parse(*both->serialize());
+    REQUIRE_OK(same);
+    CHECK(near(all_of<qicad::schematic::ImageItem>(same->items()).at(0).position().angle.degrees(), 30.0));
+    CHECK(near(all_of<qicad::schematic::ImageItem>(same->items()).at(0).opacity, 0.5));
+    const auto quarter = qicad::Schematic::parse(sch("(image (at 0 0) (rotate 90) " + U + " (data " + PNG_NONE + "))"));
+    REQUIRE_OK(quarter);
+    CHECK(quarter->compatibility(qicad::KiCadRelease::V10).refused.empty());
+    const auto written = quarter->serialize(ten);
+    REQUIRE_OK(written);
+    CHECK(written->find("(rotate") == std::string::npos);
+    const auto reread = qicad::Schematic::parse(*written);
+    REQUIRE_OK(reread);
+    CHECK(near(all_of<qicad::schematic::ImageItem>(reread->items()).at(0).position().angle.degrees(), 0.0));
+    const auto faded = qicad::Schematic::parse(sch("(image (at 0 0) (opacity 0.5) " + U + " (data " + PNG_NONE + "))"));
+    REQUIRE_OK(faded);
+    const auto refused = faded->compatibility(qicad::KiCadRelease::V10).refused;
+    REQUIRE(refused.size() == 1U);
+    CHECK(refused[0].message.find("show what is behind them") != std::string::npos);
+    const auto skewed = qicad::Schematic::parse(sch("(image (at 0 0) (rotate 30) " + U + " (data " + PNG_NONE + "))"));
+    REQUIRE_OK(skewed);
+    const auto alsoRefused = skewed->compatibility(qicad::KiCadRelease::V10).refused;
+    REQUIRE(alsoRefused.size() == 1U);
+    CHECK(alsoRefused[0].message.find("quarter turn") != std::string::npos);
+    // An opacity of 1 is left out, as absent.
+    const auto full = qicad::Schematic::parse(sch("(image (at 0 0) (opacity 1) " + U + " (data " + PNG_NONE + "))"));
+    REQUIRE_OK(full);
+    const auto plainWritten = full->serialize();
+    REQUIRE_OK(plainWritten);
+    CHECK(plainWritten->find("opacity") == std::string::npos);
+}
+
+TEST_CASE("schematic: pin metadata on placed pins and sheet pins") {
+    const auto s = qicad::Schematic::parse(
+        sch("(lib_symbols (symbol \"L:S\" (pin input line (name \"N\") (number \"1\") (custom_property \"k\" \"lib\"))))\n" +
+                placed("(pin \"1\" (uuid \"a0000000-0000-4000-8000-0000000000bc\") (custom_property \"k\" \"placed\") (alternate \"A\"))") + "\n" +
+                "(sheet (at 0 0) (size 10 10) (exclude_from_sim no) (in_bom yes) (on_board yes) " + U +
+                " (pin \"P\" input (at 1 2 0) (uuid \"a0000000-0000-4000-8000-0000000000bd\") (custom_property \"k\" \"port\")))",
+            "20261130"));
+    REQUIRE_OK(s);
+    // The placed pin keeps its UUID, its alternate and its own metadata.
+    const auto placedPin = all_of<qicad::schematic::SymbolInstanceItem>(s->items()).at(0);
+    CHECK_EQ(placedPin.pins.size(), 1U);
+    CHECK_EQ(placedPin.pins.at(0).customProperties.size(), 1U);
+    CHECK_EQ(placedPin.pins.at(0).customProperties.at(0).name, std::string("k"));
+    CHECK_EQ(placedPin.pins.at(0).customProperties.at(0).value, std::string("placed"));
+    CHECK_EQ(placedPin.pins.at(0).alternate, std::optional<std::string>("A"));
+    CHECK(placedPin.pins.at(0).uuid.has_value());
+    // A sheet port keeps the metadata after its geometry and effects.
+    const auto sheet = all_of<qicad::schematic::SheetItem>(s->items()).at(0);
+    CHECK_EQ(sheet.pins.size(), 1U);
+    CHECK_EQ(sheet.pins.at(0).customProperties.size(), 1U);
+    CHECK_EQ(sheet.pins.at(0).customProperties.at(0).value, std::string("port"));
+    // They are written as they were read.
+    const auto written = s->serialize();
+    REQUIRE_OK(written);
+    const auto reread = qicad::Schematic::parse(*written);
+    REQUIRE_OK(reread);
+    CHECK(all_of<qicad::schematic::SymbolInstanceItem>(reread->items()).at(0).pins == placedPin.pins);
+    CHECK(all_of<qicad::schematic::SheetItem>(reread->items()).at(0).pins.at(0).customProperties == sheet.pins.at(0).customProperties);
+    // KiCad 10's format has no place for them.
+    CHECK(!s->compatibility(qicad::KiCadRelease::V10).exact());
 }
 
 TEST_CASE("schematic: old overbar notation is converted") {
@@ -954,9 +1042,9 @@ TEST_CASE("schematic: fields an older format named otherwise") {
 
 TEST_CASE("schematic: versions and the vertical bar") {
     using qicad::ErrorCode;
-    expectError(sch("", "20261016"), ErrorCode::UnsupportedVersion, "newer");
+    expectError(sch("", "20261201"), ErrorCode::UnsupportedVersion, "newer");
     expectError("(kicad_sch (uuid \"x\"))", ErrorCode::MissingRequiredField, "(version ...)");
-    expectError("(kicad_pcb (version 20261015))", ErrorCode::InvalidValue, "kicad_sch");
+    expectError("(kicad_pcb (version 20261130))", ErrorCode::InvalidValue, "kicad_sch");
     expectError(sch("(page \"A3\")"), ErrorCode::InvalidValue, "spelling before format 20200506");
     expectError(sch("(paper \"A3\")", "20200505"), ErrorCode::InvalidValue, "begins at format 20200506");
     expectError(sch("(text a|b (at 0 0 0) " + U + ")"), ErrorCode::InvalidSyntax, "'|'");
@@ -1013,7 +1101,7 @@ TEST_CASE("schematic: building a schematic from code") {
     reference.text.text = "R1";
     reference.position = qicad::geo::RigidTransform{{5, 4}, qicad::Angled::degrees(0.0)};
     sym.properties.push_back(reference);
-    sym.pins.push_back(qicad::schematic::SymbolInstancePin{"1", qicad::newUuid(), std::nullopt});
+    sym.pins.push_back(qicad::schematic::SymbolInstancePin{"1", qicad::newUuid(), std::nullopt, {}});
     REQUIRE_OK(s.transaction("Edit", [&](auto& m) { m.addItem(sym); }));
 
     const auto text = s.serialize();
@@ -1358,4 +1446,79 @@ TEST_CASE("schematic: cached bodies are named without the library prefix") {
     CHECK(!unitAndStyle("74xGxx:74AHCT1G125_1_2"));  // the full ID is malformed
     CHECK(!unitAndStyle("74xGxx_1_1"));
     CHECK(!unitAndStyle("Other_1_1"));
+}
+
+TEST_CASE("schematic: rule areas differ by variant on each use of their sheet") {
+    const std::string variants =
+        "(instances (project \"p\" (path \"/a/b\" (variant (name \"Lite\") (dnp yes) (in_bom no)) (variant (name \"\") (dnp yes)))"
+        " (path \"/a/c\" (variant (name \"Lite\") (exclude_from_sim yes)))))";
+    const std::string outline = "(polyline (pts (xy 0 0) (xy 1 0) (xy 1 1)) (stroke (width 0) (type dash)) (fill (type none)) " + U + ")";
+    const auto s = qicad::Schematic::parse(sch("(rule_area (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) " + variants + " " + outline + ")"));
+    REQUIRE_OK(s);
+    const auto area = all_of<qicad::schematic::RuleAreaItem>(s->items()).at(0);
+    const auto here = area.flags("p", "/a/b", "Lite");
+    CHECK(here.dnp);
+    CHECK(!here.inBom);
+    CHECK(here.onBoard);
+    CHECK(!here.excludeFromSimulation);
+    const auto there = area.flags("p", "/a/c", "Lite");
+    CHECK(!there.dnp);
+    CHECK(there.inBom);
+    CHECK(there.excludeFromSimulation);
+    CHECK(area.flags("p", "/a/b", std::nullopt) == qicad::schematic::RuleAreaFlags{});
+    CHECK(area.flags("other", "/a/b", "Lite") == qicad::schematic::RuleAreaFlags{});
+    // The one without a name is ignored, and only what differs is written.
+    const auto text = s->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("(name \"\")") == std::string::npos);
+    const auto again = qicad::Schematic::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(all_of<qicad::schematic::RuleAreaItem>(again->items()).at(0).flags("p", "/a/b", "Lite") == here);
+    CHECK(!s->compatibility(qicad::KiCadRelease::V10).exact());
+}
+
+TEST_CASE("schematic: a rule area's variant takes the flags read before it, whatever comes after") {
+    const std::string variants = "(instances (project \"p\" (path \"/a/b\" (variant (name \"Lite\") (in_bom no)))))";
+    const std::string outline = "(polyline (pts (xy 0 0) (xy 1 0) (xy 1 1)) (stroke (width 0) (type dash)) (fill (type none)) " + U + ")";
+    const auto s = qicad::Schematic::parse(sch("(rule_area (exclude_from_sim yes) " + variants + " (dnp yes) " + outline + " (locked yes))"));
+    REQUIRE_OK(s);
+    const auto area = all_of<qicad::schematic::RuleAreaItem>(s->items()).at(0);
+    CHECK(area.flags("p", "/a/b", std::nullopt).dnp);
+    const auto lite = area.flags("p", "/a/b", "Lite");
+    CHECK(!lite.dnp);
+    CHECK(lite.excludeFromSimulation);
+    CHECK(!lite.inBom);
+    // Written in the format's order, it means the same.
+    const auto text = s->serialize();
+    REQUIRE_OK(text);
+    const auto start = text->find("(rule_area");
+    std::size_t last = start;
+    for (const char* head : {"(locked yes)", "(exclude_from_sim yes)", "(dnp yes)", "(instances", "(polyline"}) {
+        const auto found = text->find(head, start);
+        REQUIRE(found != std::string::npos);
+        CHECK(found > last);
+        last = found;
+    }
+    const auto again = qicad::Schematic::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(all_of<qicad::schematic::RuleAreaItem>(again->items()).at(0).flags("p", "/a/b", "Lite") == lite);
+}
+
+TEST_CASE("schematic: elliptical arcs have line endings") {
+    const std::string arc =
+        "(ellipse_arc (center 10 10) (major_radius 5) (minor_radius 3) (rotation_angle 0) (start_angle 0) (end_angle 90) "
+        "(stroke (width 0) (type default)) (fill (type none)) (start_shape arrow (length 2)) (end_shape circle) " +
+        U + ")";
+    const auto s = qicad::Schematic::parse(sch(arc));
+    REQUIRE_OK(s);
+    const auto text = s->serialize();
+    REQUIRE_OK(text);
+    const auto again = qicad::Schematic::parse(*text);
+    REQUIRE_OK(again);
+    const auto shape = all_of<qicad::schematic::ShapeItem>(again->items()).at(0);
+    REQUIRE(shape.startShape && shape.endShape);
+    CHECK(shape.startShape->style == qicad::LineEndingStyle::Arrow);
+    CHECK(shape.endShape->style == qicad::LineEndingStyle::Circle);
+    CHECK(shape == all_of<qicad::schematic::ShapeItem>(s->items()).at(0));
+    CHECK(!s->compatibility(qicad::KiCadRelease::V10).exact());
 }

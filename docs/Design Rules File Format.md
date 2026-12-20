@@ -146,7 +146,8 @@ Use the following constraint forms.
 | `solder_paste_abs_margin` | opt | Absolute paste-margin adjustment. |
 | `solder_paste_rel_margin` | opt | Relative paste-margin adjustment. |
 | `text_height` | min, max | Text and text-box height. |
-| `text_thickness` | min, max | Text and text-box stroke thickness. |
+| `text_thickness` | min, max | Text and text-box stroke thickness in KiCad 10. Legacy alias of `line_width` in KiCad 11. |
+| `line_width` | min, max | KiCad 11. Text stroke, graphic stroke and text-box border widths. |
 | `thermal_relief_gap` | min | Gap around a thermal-relief connection. |
 | `thermal_spoke_width` | opt | Thermal-relief spoke width. |
 | `track_width` | min, opt, max | Track and track-arc width. |
@@ -349,3 +350,9 @@ When a reader is intended to round-trip a file, preserve comments and unrecognis
 ## Minimal valid file
 
 The smallest useful document is a version list and an empty rule set.  In compact notation it is `(version 2)`.  A typical conditional rule then consists of one rule name, one constraint, and one quoted condition, with no enclosing document list.
+
+## KiCad 11 line width
+
+KiCad 11 adds this vocabulary without a version bump. Current editor output uses `(version 2)`, and version-1 files are also readable. It adds `(constraint line_width (min D) (max D))`, where each present bound is a length. The reader accepts the older `text_thickness` spelling as an alias and resolves it as the same KiCad 11 constraint. Its receiver is the tested item `A`. The check covers text strokes, outlines of graphic shapes when they are not solid-filled, and enabled text-box borders. A text box may have both a border width and a text stroke width to check. The board-setup minimum applies to both silkscreen layers. An explicit custom rule can target other layers. Use the `line_width` severity and violation key in current output. The loaded graphic width, default minima and marker aliases are detailed in [Design Rule Checking](Design%20Rule%20Checking.md#line-width-in-kicad-11).
+
+KiCad 10.0.0 accepts the `text_thickness` spelling with its text-only scope. A rename can preserve a custom rule’s exact effect only when graphic and border checks cannot affect the result. The [project format](Project%20File%20Format.md#kicad-11-project-and-local-state-changes) specifies the related settings migration. A constraint with a `test` expression that fails compilation is rejected by the current reader. The KiCad 11 `track_angle` parser treats a bare bound as degrees and also accepts explicitly dimensioned angle expressions. This applies to `min`, `opt` and `max`. A writer for the older grammar should express an equivalent bound in bare degrees.

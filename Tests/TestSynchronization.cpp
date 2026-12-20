@@ -706,7 +706,7 @@ namespace {
     }
 
     qicad::Schematic schematicOf(const std::string& items) {
-        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
                                               library() + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
@@ -1350,7 +1350,7 @@ TEST_CASE("board update: each page's groups are spread by a factor of its own, t
     const std::string atRoot = std::string("(path \"/") + rootUuid + "\"";
     const std::string child = replaced(placed("L:D", "U3", 1, 20, 20, 12, ic), atRoot, below) + replaced(placed("L:D", "U4", 1, 40, 20, 13, ic), atRoot, below);
     {
-        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"b1000000-0000-4000-8000-000000000001\") (paper \"A4\")" +
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"b1000000-0000-4000-8000-000000000001\") (paper \"A4\")" +
                                               library() + child + ")");
         REQUIRE(parsed.has_value());
         REQUIRE_OK(parsed->write(directory / "child.kicad_sch"));
@@ -1379,6 +1379,52 @@ TEST_CASE("board update: each page's groups are spread by a factor of its own, t
     CHECK(std::abs(at("U3").y() - at("U1").y() - 17.35) < 1e-6);
     CHECK(std::abs(at("U3").x() - at("U1").x()) < 1e-6);
     fs::remove_all(directory);
+}
+
+TEST_CASE("schematic update: each unit of a package renumbered has the suffix of its own sheet") {
+    const fs::path directory = fs::temp_directory_path() / "qicad_synchronization_suffixes";
+    const auto renumbered = [&](const std::string& rootSuffixed, const std::string& to) {
+        fs::remove_all(directory);
+        fs::create_directories(directory);
+        constexpr const char* first = "b0000000-0000-4000-8000-000000000001";
+        constexpr const char* second = "b0000000-0000-4000-8000-000000000002";
+        const std::string atRoot = std::string("(path \"/") + rootUuid + "\"";
+        const auto sheet = [&](const char* id, const std::string& file, const std::string& suffix, double x, const std::string& page) {
+            return std::string("(sheet (at ") + num(x) + " 100) (size 20 10) (uuid \"" + id + "\")" + " (property \"Sheetname\" \"" + file +
+                   "\" (at 100 100 0) " + effects + ") (property \"Sheetfile\" \"" + file + ".kicad_sch\" (at 100 110 0) " + effects +
+                   ") (property \"Reference Suffix\" \"" + suffix + "\" (at 100 110 0) " + effects + ") (instances (project \"root\" (path \"/" + rootUuid +
+                   "\" (page \"" + page + "\")))))";
+        };
+        const auto child = [&](const char* id, const std::string& file, const std::string& reference, int unit) {
+            const std::string fields = property("Value", "D") + property("Footprint", "Lib:R_0402");
+            const std::string at = std::string("(path \"/") + rootUuid + "/" + id + "\"";
+            auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"b1000000-0000-4000-8000-00000000000" +
+                                                  std::to_string(unit) + "\") (paper \"A4\")" + library() +
+                                                  replaced(placed("L:D", reference, unit, 20, 20, 10 + unit, fields), atRoot, at) + ")");
+            REQUIRE_OK(parsed);
+            REQUIRE_OK(parsed->write(directory / (file + ".kicad_sch")));
+        };
+        child(first, "one", "U7_B", 1);
+        child(second, "two", "U7" + rootSuffixed, 2);
+        qicad::Schematic root = schematicOf(sheet(first, "one", "_B", 100, "2") + sheet(second, "two", rootSuffixed, 150, "3"));
+        qicad::Environment environment = qicad::Environment{}.forSchematic(root, (directory / "root.kicad_sch").string());
+        environment.projectPath = directory / "root.kicad_pro";
+        const qicad::Board board = boardOf(footprint("Lib:R_0402", to, "D", 10, std::string("/") + first + "/" + symbolUuid(11), 10, 10, "", ""));
+        qicad::schematic::BoardUpdateOptions options;
+        options.netNames = false;
+        const auto report = root.updateFromBoard(board, environment, options);
+        REQUIRE_OK(report);
+        std::vector<std::string> out(2);
+        for (const auto& changed : report->sheets) {
+            const bool isFirst = changed.path.filename() == "one.kicad_sch";
+            out[isFirst ? 0 : 1] = instanceReference(symbolOf(*changed.schematic, isFirst ? 11 : 12));
+        }
+        fs::remove_all(directory);
+        return out;
+    };
+    // The package is U7_A, or where one sheet has no suffix U7.
+    CHECK((renumbered("_A", "U9_A") == std::vector<std::string>{"U9_B", "U9_A"}));
+    CHECK((renumbered("", "U9") == std::vector<std::string>{"U9_B", "U9"}));
 }
 
 TEST_CASE("board update: added footprints are apart by all they draw") {
@@ -1447,4 +1493,32 @@ TEST_CASE("board update: from a schematic, end to end") {
     const auto second = drawnBox(board, *r2);
     CHECK(std::abs((std::min(first.min().x(), second.min().x()) + std::max(first.max().x(), second.max().x())) / 2.0 - 148.5) < 1e-5);
     CHECK(std::abs((std::min(first.min().y(), second.min().y()) + std::max(first.max().y(), second.max().y())) / 2.0 - 105.0) < 1e-5);
+}
+
+TEST_CASE("board update: a pad that is no component's takes the net of its number, like any other") {
+    std::string text = footprint("Lib:R_0402", "R1", "10k", 10, "/u1", 10, 10, "OLD", "KEPT");
+    const auto second = text.find("(pad \"2\" smd");
+    REQUIRE(second != std::string::npos);
+    text.replace(second, std::string("(pad \"2\" smd").size(), "(pad \"2\" non_component");
+    auto board = qicad::Board::parse(
+        "(kicad_pcb (version 20261217) (generator \"test\")"
+        " (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (35 \"F.Fab\" user) (25 \"Edge.Cuts\" user))" +
+        text + ")");
+    REQUIRE_OK(board);
+    const qicad::Environment environment = environmentWith("noncomponent");
+    REQUIRE_OK(board->updateFromNetlist(twoResistors(), environment));
+    const auto* updated = footprintNamed(*board, "R1");
+    REQUIRE(updated != nullptr);
+    CHECK(padNet(*updated, "1") != "OLD");
+    CHECK(padNet(*updated, "2") != "KEPT");
+
+    // One whose number no pin has loses its net.
+    text.replace(text.find("(pad \"2\" non_component"), std::string("(pad \"2\"").size(), "(pad \"9\"");
+    auto free = qicad::Board::parse(
+        "(kicad_pcb (version 20261217) (generator \"test\")"
+        " (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (35 \"F.Fab\" user) (25 \"Edge.Cuts\" user))" +
+        text + ")");
+    REQUIRE_OK(free);
+    REQUIRE_OK(free->updateFromNetlist(twoResistors(), environment));
+    CHECK_EQ(padNet(*footprintNamed(*free, "R1"), "9"), std::string());
 }

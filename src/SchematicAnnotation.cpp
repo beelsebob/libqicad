@@ -280,7 +280,14 @@ namespace qicad {
             bool inScope = false;
             std::string before;
             std::string after;
-            /// The parts of `before`.
+            /// The suffix of its sheet or package, which `after` ends in.
+            std::string suffix;
+            std::string base;  ///< `before` without its suffix.
+            /// The other uses of its sheet that are to have its number, each under
+            /// its own suffix (see shareBases()); those have it as their `leader`.
+            std::vector<std::size_t> followers;
+            std::optional<std::size_t> leader;
+            /// The parts of `before`, less that.
             ReferenceParts parts;
         };
 
@@ -446,7 +453,9 @@ namespace qicad {
                             placement.before = field->text.text;
                         }
                         placement.after = placement.before;
-                        placement.parts = detail::referenceParts(placement.before);
+                        placement.suffix = _project.pages[page].referenceSuffix;
+                        placement.base = _project.pages[page].baseOf(*symbol, placement.before);
+                        placement.parts = detail::referenceParts(placement.base);
                         _placements.push_back(std::move(placement));
                     }
                 }
@@ -548,7 +557,7 @@ namespace qicad {
                     if (page != placement.page) {
                         page = placement.page;
                         scope = detail::inSheetScope(_project.environment, _project.pages, *page);
-                        status = detail::sheetStatus(_project.pages, *page, _project.environment.variant);
+                        status = detail::effectiveStatus(_project.pages, *page, _project.environment, _project.environment.variant);
                     }
                     if (const auto* field = fieldOf(*placement.symbol, "Value")) {
                         const SchematicPage& here = _project.pages[*page];
@@ -563,17 +572,127 @@ namespace qicad {
             // --- numbering ----------------------------------------------------------
 
             /// Whether `options` has `placement` numbered.
-            static bool isCandidate(const Placement& placement, const AnnotationOptions& options) {
-                return placement.inScope && placement.definition && !placement.before.starts_with('#') && (options.reset || !placement.parts.numbered);
+            bool isCandidate(const Placement& placement, const AnnotationOptions& options) const {
+                // One sharing its number with other uses of its sheet is numbered when any is in scope.
+                const bool reached =
+                    placement.inScope || std::ranges::any_of(placement.followers, [this](std::size_t index) { return _placements[index].inScope; });
+                return reached && !placement.leader && placement.definition && !placement.before.starts_with('#') &&
+                       ((options.reset && placement.inScope) || !placement.parts.numbered);
+            }
+
+            /// Where the project says so, has the uses of each reused sheet share
+            /// numbers: those of one symbol that show one unit of it follow its
+            /// first use, whose number all have, each with its own suffix, if any of
+            /// them is in scope.  Uses that show another unit are numbered apart.
+            /// Fails when two uses of a file in scope have the same suffix, which
+            /// would give them the same references.
+            Result<void> shareBases() {
+                std::set<std::size_t> scoped;
+                std::map<std::pair<std::size_t, std::size_t>, std::vector<std::size_t>> uses;
+                for (std::size_t index = 0; index < _placements.size(); ++index) {
+                    const Placement& placement = _placements[index];
+                    if (placement.inScope) {
+                        scoped.insert(placement.file);
+                    }
+                    uses[{placement.file, placement.item}].push_back(index);
+                }
+                std::map<std::pair<std::size_t, std::string>, std::size_t> suffixes;
+                std::set<std::pair<std::size_t, std::string>> seen;
+                for (std::size_t page = 0; page < _project.pages.size(); ++page) {
+                    const SchematicPage& here = _project.pages[page];
+                    const std::size_t file = _project.fileOf.at(here.document);
+                    if (!scoped.contains(file) || !seen.emplace(file, here.sheet.path).second) {
+                        continue;
+                    }
+                    if (const auto [other, fresh] = suffixes.try_emplace({file, here.referenceSuffix}, page); !fresh) {
+                        return failure(
+                            ErrorCode::InvalidValue,
+                            "the sheets " + _project.pages[other->second].sheetPath + " and " + here.sheetPath + " are uses of one file with " +
+                                (here.referenceSuffix.empty() ? std::string("no reference suffix") : "the reference suffix " + here.referenceSuffix) +
+                                ", so their symbols cannot share numbers: give each a Reference Suffix of its own");
+                    }
+                }
+                const std::vector<std::size_t> places = detail::pageNumberPlaces(_project.pages);
+                for (auto& [item, all] : uses) {
+                    if (!_placements[all.front()].definition || _placements[all.front()].before.starts_with('#') ||
+                        std::ranges::none_of(all, [this](std::size_t index) { return _placements[index].inScope; })) {
+                        continue;
+                    }
+                    const std::size_t first = *std::ranges::min_element(all, {}, [&](std::size_t index) { return places[_placements[index].page]; });
+                    for (const std::size_t index : all) {
+                        Placement& other = _placements[index];
+                        if (index != first && other.unit == _placements[first].unit && !other.before.starts_with('#')) {
+                            other.leader = first;
+                            _placements[first].followers.push_back(index);
+                        }
+                    }
+                }
+                return {};
+            }
+
+            /// `placement`, then those that follow it.
+            std::vector<std::size_t> sharing(std::size_t index) const {
+                std::vector<std::size_t> out{index};
+                out.insert(out.end(), _placements[index].followers.begin(), _placements[index].followers.end());
+                return out;
             }
 
             /// Whether the units `units` of a symbol like `placement` can join
-            /// those that have a number now.
+            /// those that have a number now, on each of the suffixes it is given.
             bool canJoin(const Placement& placement, const std::set<std::int64_t>& units, const std::vector<std::size_t>& owners) const {
-                return placement.units > 1 && std::ranges::all_of(owners, [&](std::size_t index) {
-                           const Placement& owner = _placements[index];
-                           return owner.symbol->libraryId == placement.symbol->libraryId && owner.value == placement.value && !units.contains(owner.unit);
-                       });
+                // Units on sheets of several suffixes are one package while none is there twice.
+                std::set<std::int64_t> taken;
+                const bool repeats = std::ranges::any_of(owners, [&](std::size_t index) { return !taken.insert(_placements[index].unit).second; });
+                if (!repeats && std::ranges::any_of(units, [&taken](std::int64_t unit) { return taken.contains(unit); })) {
+                    return false;
+                }
+                const auto joins = [&](const std::string& suffix) {
+                    bool some = false;
+                    for (const std::size_t index : owners) {
+                        const Placement& owner = _placements[index];
+                        if (owner.suffix == suffix) {
+                            some = true;
+                            if (units.contains(owner.unit)) {
+                                return false;
+                            }
+                        }
+                    }
+                    return some;
+                };
+                return placement.units > 1 &&
+                       std::ranges::all_of(owners,
+                                           [&](std::size_t index) {
+                                               const Placement& owner = _placements[index];
+                                               return owner.symbol->libraryId == placement.symbol->libraryId && owner.value == placement.value;
+                                           }) &&
+                       joins(placement.suffix) && std::ranges::all_of(placement.followers, [&](std::size_t index) { return joins(_placements[index].suffix); });
+            }
+
+            /// Has `index` and those that follow it own `number`.
+            void own(std::size_t index, std::int64_t number) {
+                auto& owners = _owners[_placements[index].parts.prefix][number];
+                for (const std::size_t each : sharing(index)) {
+                    owners.push_back(each);
+                    occupy(_placements[each].after);
+                }
+            }
+
+            /// Notes that a symbol has `reference`, for those whose suffixes could make it of another number.
+            void occupy(const std::string& reference) {
+                if (_suffixed) {
+                    _occupied.insert(reference);
+                }
+            }
+
+            /// Whether `number` makes a reference that another symbol has, though its
+            /// number is another: `R1` with the suffix `1` is `R11`.
+            bool isOccupied(std::size_t index, std::int64_t number) const {
+                if (!_suffixed || number < 0) {
+                    return false;
+                }
+                const std::string base = _placements[index].parts.prefix + std::to_string(number);
+                return std::ranges::any_of(sharing(index),
+                                           [&](std::size_t each) { return _occupied.contains(detail::withReferenceSuffix(base, _placements[each].suffix)); });
             }
 
             /// The first number from `from` that `units` of a symbol like
@@ -718,6 +837,12 @@ namespace qicad {
                                                                                                                  : AnnotationNumbering::FirstFree);
                 const std::int64_t after = options.firstFreeAfter.value_or(settings ? settings->annotateStartNumber.value_or(0) : 0);
                 _reuse = options.reuseReferences.value_or(settings ? settings->reuseDesignators.value_or(true) : true);
+                _suffixed = std::ranges::any_of(_project.pages, [](const SchematicPage& page) { return !page.referenceSuffix.empty(); });
+                if (stored && stored->reusedSheetSuffixes.value_or(false)) {
+                    if (auto shared = shareBases(); !shared) {
+                        return std::unexpected(shared.error());
+                    }
+                }
                 _history = DesignatorHistory(settings ? settings->usedDesignators.value_or("") : std::string());
                 _sheetNumbers = detail::sheetNumbers(_project.pages);
 
@@ -726,11 +851,23 @@ namespace qicad {
                     return std::unexpected(first.error());
                 }
                 for (std::size_t index = 0; index < _placements.size(); ++index) {
-                    const Placement& placement = _placements[index];
+                    Placement& placement = _placements[index];
+                    if (placement.leader || isCandidate(placement, options)) {
+                        continue;
+                    }
+                    // It keeps its number, but under the suffix its sheet has now.
+                    if (placement.inScope) {
+                        placement.after = detail::withReferenceSuffix(placement.base, placement.suffix);
+                    }
+                    for (const std::size_t follower : placement.followers) {
+                        _placements[follower].after = detail::withReferenceSuffix(placement.base, _placements[follower].suffix);
+                    }
                     // One with no definition takes no number; the check
                     // afterwards finds any other symbol given its reference.
-                    if (placement.parts.number && placement.definition && !isCandidate(placement, options)) {
-                        _owners[placement.parts.prefix][*placement.parts.number].push_back(index);
+                    if (placement.parts.number && placement.definition) {
+                        own(index, *placement.parts.number);
+                    } else {
+                        occupy(placement.after);
                     }
                 }
                 const std::vector<std::size_t> ordered = candidates(options, order);
@@ -740,17 +877,21 @@ namespace qicad {
                     Placement& placement = _placements[index];
                     const auto found = kept.find(packageOf(placement));
                     Package* package = placement.units > 1 && found != kept.end() ? &found->second : nullptr;
-                    const std::set<std::int64_t> own{placement.unit};
+                    const std::set<std::int64_t> unit{placement.unit};
                     std::optional<std::int64_t> chosen;
                     if (package && package->number) {
                         // The package's number has an owner: its first unit.
-                        if (canJoin(placement, own, _owners[placement.parts.prefix][*package->number])) {
+                        if (canJoin(placement, unit, _owners[placement.parts.prefix][*package->number])) {
                             chosen = package->number;
                         }
                     }
                     if (!chosen) {
                         const bool leads = package && !package->number;
-                        chosen = freeNumber(placement, leads ? package->units : own, (*first)[placement.page]);
+                        const std::set<std::int64_t>& units = leads ? package->units : unit;
+                        chosen = freeNumber(placement, units, (*first)[placement.page]);
+                        while (chosen && _owners[placement.parts.prefix][*chosen].empty() && isOccupied(index, *chosen)) {
+                            chosen = freeNumber(placement, units, *chosen + 1);
+                        }
                         if (!chosen) {
                             return failure(ErrorCode::OutOfRange, "there is no free number for " + placement.before);
                         }
@@ -758,17 +899,16 @@ namespace qicad {
                             package->number = chosen;
                         }
                     }
-                    auto& owners = _owners[placement.parts.prefix][*chosen];
-                    if (*chosen < 0) {
-                        placement.after = placement.parts.prefix + "?";
-                    } else {
-                        placement.after = placement.parts.prefix + std::to_string(*chosen);
-                        if (owners.empty()) {
-                            const ReferenceParts read = detail::referenceParts(placement.after);
-                            given = _history.add(read.prefix, *read.number) || given;
-                        }
+                    const bool fresh = _owners[placement.parts.prefix][*chosen].empty();
+                    const std::string base = placement.parts.prefix + (*chosen < 0 ? std::string("?") : std::to_string(*chosen));
+                    for (const std::size_t each : sharing(index)) {
+                        _placements[each].after = detail::withReferenceSuffix(base, _placements[each].suffix);
                     }
-                    owners.push_back(index);
+                    if (*chosen >= 0 && fresh) {
+                        const ReferenceParts read = detail::referenceParts(base);
+                        given = _history.add(read.prefix, *read.number) || given;
+                    }
+                    own(index, *chosen);
                 }
                 if (given) {
                     if (std::string history = _history.str(); !settings || history != settings->usedDesignators) {
@@ -802,7 +942,7 @@ namespace qicad {
             /// Puts the references changed in the symbols' items and the report.
             /// Each symbol changed records all its uses, as those with no record
             /// are read from its Reference field, which takes that of the first
-            /// in page-number order, as its own unit does.
+            /// (isFirstUse()), as its own unit does.
             void recordReferences() {
                 std::map<std::pair<std::size_t, std::size_t>, std::vector<const Placement*>> uses;
                 std::set<std::pair<std::size_t, std::size_t>> changed;
@@ -823,12 +963,10 @@ namespace qicad {
                     change.unitSuffix = detail::unitSuffix(placement.definition, placement.unit, _project.environment);
                     change.before = placement.before;
                     change.after = placement.after;
+                    const std::string tail = placement.before.substr(std::min(placement.base.size(), placement.before.size()));
+                    change.shownBefore = detail::displayedReference(placement.base, change.unitSuffix, tail);
+                    change.shownAfter = detail::displayedReference(baseAfter(placement), change.unitSuffix, placement.suffix);
                     _report.changes.push_back(std::move(change));
-                }
-                const std::vector<std::size_t> order = detail::pageNumberOrder(_project.pages);
-                std::vector<std::size_t> place(order.size());
-                for (std::size_t at = 0; at < order.size(); ++at) {
-                    place[order[at]] = at;
                 }
                 for (const auto& [file, item] : changed) {
                     auto& symbol = qicad::get<SymbolInstanceItem>(_project.editable(_project.files[file], item));
@@ -837,7 +975,8 @@ namespace qicad {
                         record(symbol, _project.pages[placement->page].sheet.path, placement->after, placement->unit);
                     }
                     const auto field = std::ranges::find(symbol.properties, "Reference", &schematic::Property::name);
-                    const Placement& first = **std::ranges::min_element(all, {}, [&place](const Placement* use) { return place[use->page]; });
+                    const Placement& first = **std::ranges::min_element(
+                        all, [this](const Placement* a, const Placement* b) { return detail::isFirstUse(_project.pages, a->page, b->page); });
                     if (field != symbol.properties.end()) {
                         field->text.text = first.after;
                     }
@@ -908,15 +1047,36 @@ namespace qicad {
                 }
             }
 
+            /// The reference `placement` will have without the suffix of its sheet.
+            static std::string baseAfter(const Placement& placement) {
+                return placement.after == placement.before ? placement.base : detail::withoutReferenceSuffix(placement.after, placement.suffix);
+            }
+
             /// Checks the annotation in scope as it will be.
             void validate() {
+                // The component each is, or is a unit of.
+                std::vector<detail::SuffixedUnit> units;
+                std::vector<std::size_t> unitAt;
+                std::vector<std::string> components;
+                for (const Placement& placement : _placements) {
+                    const std::string base = baseAfter(placement);
+                    if (placement.units > 1 && !base.empty() && !base.ends_with('?')) {
+                        unitAt.push_back(components.size());
+                        units.push_back({base, placement.symbol->libraryId, placement.unit, placement.suffix});
+                    }
+                    components.push_back(detail::withReferenceSuffix(base, placement.suffix));
+                }
+                const std::vector<std::string> suffixes = detail::packageSuffixes(units);
+                for (std::size_t unit = 0; unit < units.size(); ++unit) {
+                    components[unitAt[unit]] = detail::withReferenceSuffix(units[unit].base, suffixes[unit]);
+                }
                 std::vector<AnnotatedUse> uses;
                 std::vector<std::size_t> placed;
                 for (std::size_t index = 0; index < _placements.size(); ++index) {
                     const Placement& placement = _placements[index];
-                    if (placement.inScope && !placement.after.starts_with('#')) {
+                    if ((placement.inScope || placement.after != placement.before) && !placement.after.starts_with('#')) {
                         uses.push_back(
-                            {placement.after, placement.unit, placement.definition ? std::optional(placement.units) : std::nullopt, placement.value});
+                            {components[index], placement.unit, placement.definition ? std::optional(placement.units) : std::nullopt, placement.value});
                         placed.push_back(index);
                     }
                 }
@@ -943,7 +1103,8 @@ namespace qicad {
                 out.item = placement.item;
                 out.uuid = placement.uuid;
                 out.position = placement.symbol->position().position;
-                out.reference = placement.after + detail::unitSuffix(placement.definition, placement.unit, _project.environment);
+                out.reference = detail::displayedReference(baseAfter(placement), detail::unitSuffix(placement.definition, placement.unit, _project.environment),
+                                                           placement.suffix);
                 out.baseReference = placement.after;
                 out.libraryItem = symbolLibraries::splitLibraryId(placement.symbol->libraryId).item;
                 return out;
@@ -966,10 +1127,13 @@ namespace qicad {
             /// In page order and then document order.
             std::vector<Placement> _placements;
             std::vector<std::int64_t> _sheetNumbers;
-            /// The placements with each number of each prefix.
+            /// The placements with each number.
             std::map<std::string, std::map<std::int64_t, std::vector<std::size_t>>> _owners;
             /// How far the search from a number for a single unit has come.
             std::map<std::pair<std::string, std::int64_t>, std::int64_t> _reached;
+            /// Whether any sheet gives its references a suffix, and if so every reference taken.
+            bool _suffixed = false;
+            std::set<std::string> _occupied;
             DesignatorHistory _history;
             bool _reuse = true;
             AnnotationReport _report;

@@ -101,6 +101,9 @@ which tests run; the application version and ERC settings do.
 | wire_dangling | WIRE_DANGLING | E | Wire island without a name driver or pin |
 | lib_symbol_issues | LIB_SYMBOL_ISSUES | W | Symbol library or item cannot be located |
 | lib_symbol_mismatch | LIB_SYMBOL_MISMATCH | W | Cached symbol differs from current library definition |
+| duplicate_sheet_suffix | DUPLICATE_SHEET_SUFFIX | E | KiCad 11 reused-sheet suffix collision |
+| ref_suffix_mismatch | REF_SUFFIX_MISMATCH | W | KiCad 11 reference does not match its reused sheet |
+| lib_part_not_released | LIB_PART_NOT_RELEASED | W | KiCad 11 team library release state |
 | footprint_link_issues | FOOTPRINT_LINK_ISSUES | W | Invalid or unresolved footprint identifier |
 | footprint_filter | FOOTPRINT_FILTERS | I | Assigned footprint matches none of the symbol's filters |
 | unannotated | UNANNOTATED | E | Reference is not annotated |
@@ -475,7 +478,10 @@ the first symbol's position.
   duplicate pins and does not declare them jumpers, defer mismatch
   reporting to the duplicate pin check. A missing library prevents
   this comparison. Library results are reused for repeated screens
-  but markers use the individual instance context.
+  but markers use the individual instance context. In KiCad 11 a change to a library pin's
+  `number_display` or `stack_icon_on_name` is compared even if the pin's current
+  number does not form a stack. A change confined to the line endings of a graphic
+  shape does not trigger this check. This covers the ending style, dimensions and stroke.
 - **footprint_link_issues:** for each nonempty resolved assigned
   footprint, require a syntactically valid library ID, then an
   existing enabled library and an item in it. The footprint
@@ -1268,3 +1274,25 @@ exclusions and structured reports must use the machine-readable
 identities rather than this wording. See
 [Project File Format](Project%20File%20Format.md#schematic-common-data)
 for `schematic.compare_symbols` and its defaults.
+
+## Sheet suffix and team library checks
+
+The following checks apply to the reviewed KiCad 11 revision. ERC JSON uses the severity key as the report type. The listed marker type is the `error_type` in project exclusions.
+
+| Report type | Exclusion marker type | Report title | Marker items and position |
+|---|---|---|---|
+| `duplicate_sheet_suffix` | `ERCET_DUPLICATE_SHEET_SUFFIX` | Reused sheets have the same reference suffix | Main item is the colliding sheet symbol, auxiliary is the first use with that suffix. Place at the main sheet symbol's anchor on its parent page. Store both items' respective parent paths and make the marker specific to the main parent path. No separate message replaces the title. |
+| `ref_suffix_mismatch` | `ERCET_REF_SUFFIX_MISMATCH` | Reference does not match its reused sheet | One symbol at its anchor. The marker and main item use that symbol's sheet-instance path. The detailed message is given below. |
+| `lib_part_not_released` | `ERCET_LIB_PART_NOT_RELEASED` | Team library part is not released | One symbol at its anchor on the instance path being reported. The marker and main item are specific to that instance. |
+
+`duplicate_sheet_suffix` runs when reused-sheet suffix annotation is enabled. Compare only instances of the same loaded schematic file. Use the entire resolved suffix, including ancestors. Two empty suffixes collide. Report each later use against the first use with that suffix, rather than against the immediately preceding use. Different files can share a suffix. Duplicate complete reference designators are checked separately.
+
+`ref_suffix_mismatch` also runs only in suffix mode. For a stored instance reference flagged during load, report `Reference REF was saved without the suffix SUFFIX`. Here `REF` is the unmatched saved base. This diagnostic is about the missing tail, so it does not require a numeric base and it can apply to `#` references. A successful strip, a recognised package suffix, or an unannotated reference ending in `?` does not produce that diagnostic. Otherwise, for a later use of a reused file, report `Reference REF does not share the base of FIRST` when that symbol and its first use are annotated and their bases differ. This second case uses the effective references in the message. It excludes `#` references and copies selecting different units. It can apply with an empty suffix. Each item gets at most one of the two messages per instance.
+
+For the shared-base comparison, the first use is the first instance of that loaded sheet file in KiCad's global page order. [Shared-base annotation](Schematic%20Annotation.md#sheet-reference-suffixes) uses the same hierarchy order. Numeric page numbers come first in numeric order. Other page numbers use natural order. Exact text breaks ties between different page strings with the same numeric or natural order.
+
+Normal editor and command-line loading [repairs duplicate page strings](Schematic%20File%20Format.md#load-time-page-number-repair) across the entire hierarchy before this check. If two equal page claims also have the same depth-first position in different trees, the native UUID-path hash can decide which claim keeps its page during repair. For duplicates still present in memory, ERC's global sort uses the same page, position and hash keys. The writer's fallback reference has its own lexicographic UUID-path tie-break. An unannotated or missing reference on the first use prevents the shared-base comparison for that symbol.
+
+`lib_part_not_released` needs team-library membership and a release listing with the published revisions, lifecycle and enough information to compare the placed symbol with released content. Design files and the `MDW_Part` identity alone cannot answer that question. An ordinary local library produces no finding. For an identified team library with no listing, emit one warning for the first affected symbol in that library with the message `Release state of symbols from library 'LIBRARY' was not checked, since no listing of it is available`. A checker with no team-library information should report the check unavailable without inferring state from a cached symbol.
+
+When a listing is available, a part that is not checked in, has no release, differs from all releases, or matches a blocked or unpublished revision can produce `Symbol 'NAME' is not released as placed: STATUS`, with the release-state reason in `STATUS`. A revision flagged against new designs can separately produce `Symbol 'NAME' is placed from revision REVISION, which is not for new designs`. A usable published revision that merely has a newer release does not produce a finding. Suppress repeated warnings for annotated units sharing the same full reference and library ID. Unannotated symbols are reported individually.

@@ -3,6 +3,7 @@
 /// File-Format Conventions.md` describes under "Schematic and symbol-library
 /// conversion to KiCad 10" and "Inverse conversions".
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -12,10 +13,12 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/BoardImages.hpp"
 #include "Detail/Compatibility.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/SExpression.hpp"
 #include "Detail/Schematic.hpp"
+#include "Detail/SchematicGraph.hpp"
 #include "QiCad/Schematic/Versions.hpp"
 #include "QiCad/SymbolLibrary/Versions.hpp"
 
@@ -194,7 +197,20 @@ namespace qicad::detail::sch {
                     }
                     return false;
                 }
+                if (head == "instances" && parent.head == "rule_area") {
+                    // Only the flags that differ from the area's own are there.
+                    refuse(place, "KiCad 10 has no variants of rule areas, and this one's flags differ in some");
+                    return false;
+                }
+                if (head == "property" && parent.head == "sheet" && textAt(child, 0) == "Reference Suffix" && !textAt(child, 1).value_or("").empty()) {
+                    _out.unverified.push_back(Error{
+                        ErrorCode::ConversionRefused,
+                        place + ": KiCad 10 shows the references with the sheet's suffix, but does not know it for one, so annotating there loses it"});
+                }
                 const std::string inside = placeOf(child, place);
+                if (head == "pin" && parent.head == "symbol" && childOf(child, "number")) {
+                    stackDisplay(child, inside);
+                }
                 if (head == "ellipse") {
                     if (!ellipse(child, inside)) {
                         return false;
@@ -297,7 +313,75 @@ namespace qicad::detail::sch {
                 }
             }
 
+            /// How a stacked pin's number and name are drawn, which changes nothing
+            /// for a pin that is of one contact, or hidden.
+            void stackDisplay(List& pin, const std::string& place) {
+                const List* display = childOf(pin, "number_display");
+                const List* icon = childOf(pin, "stack_icon_on_name");
+                if ((display && textAt(*display, 0) != "all") || (icon && saysYes(*icon))) {
+                    const auto number = textAt(*childOf(pin, "number"), 0).value_or("");
+                    // A library's numbers were respelled as they were read.
+                    const auto contacts = pinContacts(number, _library ? symbolLibrary::versions::current : _source);
+                    const List* hide = childOf(pin, "hide");
+                    if (contacts && contacts->size() > 1 && !(hide && saysYes(*hide))) {
+                        refuse(place, "KiCad 10 draws the stacked pin number \"" + number + "\" whole, and has no icon for a stack");
+                    }
+                }
+                std::erase_if(pin.args, [](const Node& node) {
+                    return node.isList() && (node.list().head == "number_display" || node.list().head == "stack_icon_on_name");
+                });
+            }
+
+            /// KiCad 10 has no angle for an image: one turned by quarters has its
+            /// picture turned instead.
+            void turnImage(List& picture, const std::string& place) {
+                constexpr double tolerance = 1e-6;  // degrees
+                const Angled angle = Angled::degrees(numberOf(picture, "rotate").value_or(0.0));
+                std::erase_if(picture.args, [](const Node& node) { return node.isList() && node.list().head == "rotate"; });
+                const int turn = pictureTurn(angle);
+                if (std::abs((angle - Angled::degrees(90.0 * turn)).normalisedSigned().degrees()) > tolerance) {
+                    refuse(place, "KiCad 10 has no images turned by other than quarter turns");
+                    return;
+                }
+                if (turn == 0) {
+                    return;
+                }
+                List* data = childOf(picture, "data");
+                StringList chunks;
+                for (std::size_t i = 0; data && i < data->args.size(); ++i) {
+                    chunks.push_back(textAt(*data, i).value_or(""));
+                }
+                using enum PixelChange;
+                auto scale = numberOf(picture, "scale");
+                if (!data || !changePixels(chunks, scale, std::array{QuarterTurn, HalfTurn, ThreeQuarterTurn}.at(static_cast<std::size_t>(turn) - 1))) {
+                    refuse(place, "KiCad 10 has no turned images, and this one cannot be read to turn its picture instead");
+                    return;
+                }
+                data->args.clear();
+                for (auto& chunk : chunks) {
+                    data->symbol(std::move(chunk));
+                }
+                if (scale) {
+                    setScale(picture, *scale);
+                }
+            }
+
+            static void setScale(List& picture, double value) {
+                List scale("scale");
+                scale.number(value);
+                if (List* held = childOf(picture, "scale")) {
+                    *held = std::move(scale);
+                } else {
+                    picture.args.insert(picture.args.begin() + 1, Node(std::move(scale)));  // after its position
+                }
+            }
+
             void image(List& picture, const std::string& place) {
+                if (childOf(picture, "opacity")) {  // there only below 1
+                    refuse(place, "KiCad 10 has no images that show what is behind them");
+                    std::erase_if(picture.args, [](const Node& node) { return node.isList() && node.list().head == "opacity"; });
+                }
+                turnImage(picture, place);
                 std::string base64;
                 if (const List* data = childOf(picture, "data")) {
                     for (const auto& node : data->args) {
@@ -314,13 +398,7 @@ namespace qicad::detail::sch {
                 if (corrected == old) {
                     return;
                 }
-                List scale("scale");
-                scale.number(numberOf(picture, "scale").value_or(1.0) * static_cast<double>(old) / static_cast<double>(corrected));
-                if (List* held = childOf(picture, "scale")) {
-                    *held = std::move(scale);
-                } else {
-                    picture.args.insert(picture.args.begin() + 1, Node(std::move(scale)));  // after its position
-                }
+                setScale(picture, numberOf(picture, "scale").value_or(1.0) * static_cast<double>(old) / static_cast<double>(corrected));
             }
 
             /// The width bold text is drawn with, which the font had until format

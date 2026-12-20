@@ -99,6 +99,7 @@ namespace qicad {
                 {"board.design_settings.rules.min_resolved_spokes", "Minimum thermal spokes"},
                 {"board.design_settings.rules.min_silk_clearance", "Silkscreen clearance"},
                 {"board.design_settings.rules.min_text_height", "Minimum text height"},
+                {"board.design_settings.rules.min_silk_line_width", "Minimum silkscreen line width"},
                 {"board.design_settings.rules.min_text_thickness", "Minimum text thickness"},
                 {"board.design_settings.rules.min_through_hole_diameter", "Minimum through hole"},
                 {"board.design_settings.rules.min_track_width", "Minimum track width"},

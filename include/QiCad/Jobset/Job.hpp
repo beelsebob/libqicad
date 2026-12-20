@@ -13,7 +13,9 @@
 namespace qicad::jobset {
 
     /// The job type strings registered by the documented KiCad build, in the
-    /// order the specification lists them.
+    /// order the specification lists them.  The comparison and Gerber inspection
+    /// jobs earlier builds registered (`pcb_diff`, `gerber_info` and the like) are
+    /// not among them: their records are kept, but run nothing.
     [[nodiscard]] std::span<const std::string_view> registeredJobTypes() noexcept;
 
     /// Whether `type` is one of registeredJobTypes() (exact, case-sensitive).

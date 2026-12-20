@@ -11,7 +11,7 @@ namespace qicad::project {
     namespace versions {
         inline constexpr std::int64_t current = 4;                 ///< The project as a whole.
         inline constexpr std::int64_t netSettings = 5;             ///< Its `net_settings`.
-        inline constexpr std::int64_t designSettings = 3;          ///< Its `board.design_settings`.
+        inline constexpr std::int64_t designSettings = 4;          ///< Its `board.design_settings`.
         inline constexpr std::int64_t schematic = 1;               ///< Its `schematic`.
         inline constexpr std::int64_t ngspice = 0;                 ///< Its `schematic.ngspice`.
         inline constexpr std::int64_t erc = 1;                     ///< Its `erc`.

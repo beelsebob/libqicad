@@ -80,6 +80,18 @@ namespace qicad::detail {
         return inside;
     }
 
+    bool RuleAreaOutline::touches(const geo::Box2d& box) const {
+        const Point2d low = box.min();
+        const Point2d high = box.max();
+        const Point2d a = low;
+        const Point2d b(high.x(), low.y());
+        const Point2d c = high;
+        const Point2d d(low.x(), high.y());
+        const bool vertexInside =
+            std::ranges::any_of(points, [&](const Point2d& v) { return v.x() >= low.x() && v.x() <= high.x() && v.y() >= low.y() && v.y() <= high.y(); });
+        return vertexInside || overlaps(a, b, 0.0) || overlaps(b, c, 0.0) || overlaps(c, d, 0.0) || overlaps(d, a, 0.0);
+    }
+
     bool RuleAreaOutline::overlaps(const Point2d& a, const Point2d& b, double tolerance) const {
         if (contains(a, tolerance) || contains(b, tolerance)) {
             return true;
@@ -856,7 +868,8 @@ namespace qicad::detail {
                         const auto found = values.find(name);
                         return found == values.end() ? std::string() : found->second;
                     };
-                    const std::string reference = value("SHORT_REFERENCE");
+                    // A pad is of its component, so is named by the package's reference; a pin by name is of its unit.
+                    const std::string reference = sheetPage.packageReferenceOf(*symbol, recordedReference(*symbol, sheetPage.sheet.path));
                     const std::string displayed = value("Reference");
                     const std::string uuid = symbol->uuid() ? symbol->uuid()->str() : std::string();
                     const bool names = symbol->onBoard && !status.excludeFromBoard && !reference.starts_with('#');

@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/DatabaseLibrary/Connection.hpp"
 #include "QiCad/DatabaseLibrary/TableMapping.hpp"
 #include "QiCad/DatabaseLibrary/Versions.hpp"
@@ -182,6 +183,10 @@ namespace qicad {
 
         /// Every problem strict writing would report for this descriptor.
         [[nodiscard]] std::vector<Error> validate() const;
+
+        /// What becomes of the descriptor written for `release`: whether it can
+        /// connect to the source, which the schema version does not say.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
 
         friend bool operator==(const DatabaseLibrary&, const DatabaseLibrary&) = default;
         /// @}

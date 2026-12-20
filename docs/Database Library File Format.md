@@ -4,7 +4,7 @@
 
 A `.kicad_dbl` file is a UTF-8 JSON descriptor for a database-backed symbol
 library. It does not contain the database or symbols. Instead, it defines an
-ODBC connection and maps database tables and columns to KiCad symbols,
+database connection and maps database tables and columns to KiCad symbols,
 footprints, symbol properties, and fields.
 
 The descriptor is normally named in a symbol-library-table entry. One
@@ -62,6 +62,8 @@ text.
 | Member | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `type` | string | `"odbc"` | Connection mechanism. The defined value is `odbc`. |
+| `type` | string | `"odbc"` | KiCad 11 source type, one of `odbc`, `sqlite`, `access`. See the [source-specific rules](#kicad-11-source-types). |
+| `path` | string | `""` | File path for a native SQLite or Access source. |
 | `dsn` | string | `""` | ODBC data-source name. |
 | `username` | string | `""` | Login name for a DSN connection. |
 | `password` | string | `""` | Password supplied in the descriptor. |
@@ -226,3 +228,9 @@ empty `properties` object or `fields` array. It preserves the order of
 does not silently serialize a resolved credential-store password into
 `source.password`. A password already present in source.password is preserved
 unless the caller explicitly asks to remove stored passwords.
+
+## KiCad 11 source types
+
+The document still uses `meta.version: 1`. Under `source`, the optional `type` string selects `odbc`, `sqlite` or `access`. An omitted type means `odbc`. The ODBC path continues to use the existing `dsn` or `connection_string` settings. SQLite and Access use the `path` string. Native Access uses the Windows Access provider, so a valid Access source can be unavailable on another platform. For a file source, `${CWD}` expands to the directory of the database-library definition. A file inside that directory can be stored as `${CWD}/relative/path`; keep the authored path expression for an unchanged document.
+
+An unrecognised type is an unsupported source with its original value retained. Preserve its data while declining to run it. File sources do not use the ODBC login or password resolution path. A native file source has no automatic exact KiCad 10 representation. An explicitly verified ODBC configuration for the same database is a separate conversion. See the [implementation checklist](KiCad%2011%20Format%20Changes.md).

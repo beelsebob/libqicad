@@ -23,7 +23,7 @@ namespace {
 
     const fs::path fixture = fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_blocks";
 
-    const std::string schematicText = "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\"))";
+    const std::string schematicText = "(kicad_sch (version 20261130) (uuid \"a0000000-0000-4000-8000-0000000000aa\"))";
     const std::string boardText = "(kicad_pcb (version 20260206))";
 
     /// A fresh, empty `Test.kicad_blocks` directory removed when the test ends.

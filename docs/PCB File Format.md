@@ -135,6 +135,8 @@ through 360°.
 
 Before `20211229`, graphics commonly use a direct `width` member instead of a `stroke` list. On upgrade, convert it to a stroke with the same width and type `solid`; legacy width has no dash-style information. This applies to graphic and footprint graphic shapes, not to unrelated `width` fields such as tracks, pads, or dimensions.
 
+With no explicit `fill` and a loaded stroke width of zero, KiCad reads a circle or rectangle as solid filled. A `gr_rect` or `fp_rect` with a positive `radius` is still a rectangle for this rule. An explicit unfilled value prevents that inference. An unfilled graphic with an absent, zero or negative stroke width uses the 0.10 mm PCB graphic default after loading. See [Design Rule Checking](Design%20Rule%20Checking.md#line-width-in-kicad-11) for which outlines are tested.
+
 #### Graphic stroke and hatch rendering
 
 This subsection describes the visual construction of a graphic `stroke` and
@@ -3005,7 +3007,7 @@ A board save records the resulting centre and embedded picture without an image 
 
 ## Later format changes through 20261217
 
-The latest supported date in KiCad 11 revision `bed28eb8d8` is **20261217** for both board and footprint-library files. The sequences diverge briefly. Check the root keyword as well as the date.
+The latest supported date in KiCad 11 revision `5bb7fb329` is **20261217** for both board and footprint-library files. See [the patch review](KiCad%2011%20Format%20Changes.md). The sequences diverge briefly. Check the root keyword as well as the date.
 
 | Date | Board | Standalone footprint library file |
 |---|---|---|
@@ -3052,7 +3054,7 @@ On refresh, the rows follow the board stackup, including one row per dielectric 
 
 ### 20261031 — non-component pads
 
-The positional type between pad number and shape is `non_component`. The number slot is still present, including when empty. The same spelling applies in both file contexts. The record retains the usual pad shape, dimensions and layers. Its ordinary drill is zero on load. An inner-only pad is supported with a custom footprint stackup. The checker’s mask, paste, layer and drill diagnostics are documented in the footprint checker specification. KiCad 10 has no corresponding native type.
+The positional type between pad number and shape is `non_component`. The number slot is still present, including when empty. The same spelling applies in both file contexts. The record retains the usual pad shape, dimensions and layers. Its ordinary drill is zero on load. An inner-only pad is supported with a custom footprint stackup. The pad can appear by number in a net-tie or jumper group under the ordinary group rules. When updating an associated footprint from schematic, its pad type does not protect its existing net. A copper pad with a matching incoming pin takes that net and a pad without a usable incoming net is disconnected. The checker’s mask, paste, layer and drill diagnostics are documented in the footprint checker specification. KiCad 10 has no corresponding native type.
 
 ### 20261217 — drill tolerances
 
@@ -3072,7 +3074,9 @@ The new drill chart column ID is `tolerance`. It is right-aligned and absent fro
 
 ### Other compatibility details
 
-The reviewed writer also retains a true `locked` on footprint property fields. Keep it independent of text `unlocked`, which controls upright orientation. Secondary and tertiary drill records on pads and vias are emitted only with positive diameter and a defined start layer. These writer corrections have no separate board version date.
+The reviewed writer also retains a true `locked` on footprint property fields. Keep it independent of text `unlocked`, which controls upright orientation. Secondary and tertiary drill records on pads and vias are emitted only with positive diameter and a defined start layer. These writer corrections have no separate board version date. For a custom footprint property, an explicit effects record preserves the stored style, including automatic thickness. A record without effects may use the board’s style defaults when a board is available. Preserve original footprint-local polygon points when their transform matches the placed geometry to prevent drift on save. A collinear modern three-point PCB arc loads as a segment with the same start, end and UUID, in routing or graphic geometry as applicable. Legacy pad nets can have names that lex like numbers. Resolve each `net` form independently and apply the existing net-code/name precedence to that occurrence.
+
+A dielectric sublayer can carry `epsilon_r`, `loss_tangent`, `spec_frequency` and `dielectric_model` independently of a material name. The writer preserves effective non-default values with unspecified material and writes the unspecified-material value explicitly when omission would restore a default material. Keep each frequency with its own sublayer. These fixes do not change the original version of the stackup grammar.
 
 ## Compatibility and writer policy
 

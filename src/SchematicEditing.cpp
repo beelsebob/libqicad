@@ -64,7 +64,7 @@ namespace qicad {
                 for (const auto& bodyItem : body->items) {
                     const auto* pin = qicad::getIf<schematic::LibraryPin>(&bodyItem);
                     if (pin != nullptr && pin->number && !pin->number->text.text.empty()) {
-                        placed.pins.push_back(schematic::SymbolInstancePin{pin->number->text.text, newUuid(), std::nullopt});
+                        placed.pins.push_back(schematic::SymbolInstancePin{pin->number->text.text, newUuid(), std::nullopt, {}});
                     }
                 }
             }

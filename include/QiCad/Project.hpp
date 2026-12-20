@@ -45,6 +45,7 @@
 #include "QiCad/Project/SchematicSettings.hpp"
 #include "QiCad/Project/TuningProfiles.hpp"
 #include "QiCad/Project/Versions.hpp"
+#include "QiCad/Project/Workspace.hpp"
 
 namespace qicad {
 
@@ -68,6 +69,7 @@ namespace qicad {
             /// `board`: what the board shares with the project: design rules, defaults and views.
             std::optional<project::BoardSettings> boardSettings;
             std::optional<project::PcbnewSettings> pcbnewSettings;  ///< `pcbnew`: what the board editor keeps.
+            std::optional<project::Workspace> workspace;            ///< `workspace`: the workspace its libraries are from.
             Json extra = Json::object();                            ///< Members this library does not type, kept as read.
             /// Members kept only for older files: read and written back as the
             /// format requires, but not to be created by new code.  The leading
@@ -198,6 +200,9 @@ namespace qicad {
         /// See project::Content::pcbnewSettings.
         [[nodiscard]] const std::optional<project::PcbnewSettings>& pcbnewSettings() const noexcept { return content().pcbnewSettings; }
 
+        /// See project::Content::workspace.
+        [[nodiscard]] const std::optional<project::Workspace>& workspace() const noexcept { return content().workspace; }
+
         /// See project::Content::extra.
         [[nodiscard]] const Json& extra() const noexcept { return content().extra; }
 
@@ -323,6 +328,9 @@ namespace qicad {
 
         /// Set project::Content::pcbnewSettings.
         void setPcbnewSettings(std::optional<project::PcbnewSettings> value) { set(&project::Content::pcbnewSettings, std::move(value)); }
+
+        /// Set project::Content::workspace.
+        void setWorkspace(std::optional<project::Workspace> value) { set(&project::Content::workspace, std::move(value)); }
 
         /// Set project::Content::extra.
         void setExtra(Json value) { set(&project::Content::extra, std::move(value)); }

@@ -39,6 +39,16 @@ namespace qicad::schematic {
         NonLogic,       ///< `non_logic`: with a cross.
     };
 
+    /// What is drawn where a stacked pin's number goes.  It is only for a pin that
+    /// stands for two contacts or more, and changes nothing but the drawing.
+    enum class PinNumberDisplay {
+        All,            ///< `all`: the number as it is spelled.
+        First,          ///< `first`: the first contact's number alone.
+        FirstAndIcon,   ///< `first_and_icon`: that number, and the icon of a stack.
+        FirstAndCount,  ///< `first_and_count`: that number, and how many contacts there are.
+        IconOnly,       ///< `icon_only`: the icon alone.
+    };
+
     /// `(alternate NAME ELECTRICAL-TYPE GRAPHICAL-STYLE)`
     struct PinAlternate {
         std::string name;                                     ///< The name the pin has when this is used.
@@ -75,6 +85,8 @@ namespace qicad::schematic {
         /// checker looks at this; it is not written, and means nothing once `number`
         /// is changed.
         std::optional<std::string> originalNumber;
+        PinNumberDisplay numberDisplay = PinNumberDisplay::All;  ///< What is drawn for its number, if it is stacked.
+        bool stackIconOnName = false;                            ///< Whether the icon of a stack is drawn beside its name, if it is stacked.
         std::optional<bool> hide;              ///< Whether it is hidden.
         std::vector<PinAlternate> alternates;  ///< The other functions it can be given.
         CustomProperties customProperties;     ///< Its `custom_property` records.

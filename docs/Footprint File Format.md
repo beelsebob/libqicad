@@ -709,3 +709,7 @@ identifier. `placed`, `sheetname`, and `sheetfile` are not automatically
 stripped by KiCad's library writer, although they are board-instance metadata
 and a clean reusable-library writer should normally omit them. A round-trip
 implementation must retain comments and unknown future members as opaque data.
+
+### KiCad 11 compatibility details
+
+The independent library header starts at `20261028` and the reviewed writer reaches `20261217`. The current library write uses the wrapper, while direct footprint records remain valid input and direct standalone output retains its own version. The fields and corrections shared with embedded footprints are listed in the [board format](PCB%20File%20Format.md#later-format-changes-through-20261217) and the [implementation checklist](KiCad%2011%20Format%20Changes.md).

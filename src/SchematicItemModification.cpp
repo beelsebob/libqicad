@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "Detail/ItemAttributes.hpp"
+#include "Detail/SchematicText.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Geometry/Transform.hpp"
 #include "QiCad/Schematic.hpp"
@@ -668,6 +669,21 @@ namespace qicad::schematic {
                     image.scale = numberOf(value);
                     return {};
                 }));
+            out.push_back(both<ImageItem, Context>(
+                "orientation", numberKind, [](const ImageItem& image, const Context&) -> Result<Value> { return number(image.position().angle.degrees()); },
+                [](ImageItem& image, const Value& value, Context&) -> Result<void> {
+                    image.setPosition(geo::RigidTransform(image.position().position, geo::Angled::degrees(numberOf(value))));
+                    return {};
+                }));
+            out.push_back(both<ImageItem, Context>(
+                "opacity", numberKind, [](const ImageItem& image, const Context&) -> Result<Value> { return number(image.opacity.value_or(1.0)); },
+                [](ImageItem& image, const Value& value, Context&) -> Result<void> {
+                    if (numberOf(value) < 0 || numberOf(value) > 1) {
+                        return failure("@opacity must be from 0 to 1");
+                    }
+                    image.opacity = numberOf(value) == 1 ? std::nullopt : std::optional(numberOf(value));
+                    return {};
+                }));
             return kindOf("image", std::move(out), false);
         }
 
@@ -964,6 +980,12 @@ namespace qicad::detail {
             return failure(std::format("setting {}: it has no fields", made.fields.front().field));
         }
         for (const auto& [field, value] : made.fields) {
+            if (field == detail::referenceSuffixField && value && qicad::getIf<SheetItem>(&out.item) != nullptr) {
+                if (value->find_first_of(" ?,\t\r\n") != std::string::npos || (!value->empty() && value->front() >= '0' && value->front() <= '9')) {
+                    return failure(
+                        std::format("setting {}: \"{}\" must not start with a digit, nor have a space, a question mark or a comma in it", field, *value));
+                }
+            }
             setField(*fields, field, value, at);
         }
         return out;

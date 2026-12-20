@@ -22,12 +22,12 @@ namespace {
 
     const qicad::WriteOptions forTen{.release = KiCadRelease::V10};
 
-    std::string schematicWith(const std::string& items, int version = 20261015) {
+    std::string schematicWith(const std::string& items, int version = 20261130) {
         return "(kicad_sch (version " + std::to_string(version) +
                ") (generator \"test\") (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\") (lib_symbols) " + items + ")";
     }
 
-    qicad::Schematic schematic(const std::string& items, int version = 20261015) {
+    qicad::Schematic schematic(const std::string& items, int version = 20261130) {
         auto read = qicad::Schematic::parse(schematicWith(items, version));
         REQUIRE_OK(read);
         return std::move(*read);
@@ -167,7 +167,7 @@ TEST_CASE("downgrade: a form from a newer file that is not known here") {
 TEST_CASE("downgrade: stacked pin numbers lose escapes only where that changes nothing") {
     const auto library = [](const std::string& number) {
         auto read = qicad::SymbolLibrary::parse(
-            "(kicad_symbol_lib (version 20261015) (generator \"test\") (symbol \"S\" (in_bom yes) (on_board yes) (symbol \"S_1_1\" (pin passive line (at 0 0 0) "
+            "(kicad_symbol_lib (version 20261130) (generator \"test\") (symbol \"S\" (in_bom yes) (on_board yes) (symbol \"S_1_1\" (pin passive line (at 0 0 0) "
             "(length 2.54) (name \"A\" (effects (font (size 1.27 1.27)))) (number \"" +
             number + "\" (effects (font (size 1.27 1.27))))))))");
         REQUIRE_OK(read);
@@ -185,7 +185,7 @@ TEST_CASE("downgrade: stacked pin numbers lose escapes only where that changes n
 }
 
 TEST_CASE("downgrade: a symbol library declares KiCad 10's version") {
-    auto read = qicad::SymbolLibrary::parse("(kicad_symbol_lib (version 20261015) (generator \"test\") (symbol \"S\" (in_bom yes) (on_board yes) (in_pos_files yes)))");
+    auto read = qicad::SymbolLibrary::parse("(kicad_symbol_lib (version 20261130) (generator \"test\") (symbol \"S\" (in_bom yes) (on_board yes) (in_pos_files yes)))");
     REQUIRE_OK(read);
     const auto text = read->serialize(forTen);
     REQUIRE_OK(text);
@@ -193,7 +193,7 @@ TEST_CASE("downgrade: a symbol library declares KiCad 10's version") {
     // A placed symbol's own default.
     CHECK(!has(*text, "in_pos_files"));
     // The other value is not known to be there.
-    auto excluded = qicad::SymbolLibrary::parse("(kicad_symbol_lib (version 20261015) (generator \"test\") (symbol \"S\" (in_pos_files no)))");
+    auto excluded = qicad::SymbolLibrary::parse("(kicad_symbol_lib (version 20261130) (generator \"test\") (symbol \"S\" (in_pos_files no)))");
     REQUIRE_OK(excluded);
     const auto found = excluded->compatibility(KiCadRelease::V10);
     CHECK(found.refused.empty());
@@ -208,7 +208,7 @@ TEST_CASE("downgrade: definitions keep their font-embedding flags") {
     // nothing.  A placed symbol instance has no such member, so on a newer
     // schema it stays the unknown form it was read as.
     const auto library = qicad::SymbolLibrary::parse(
-        "(kicad_symbol_lib (version 20261015) (generator \"test\") "
+        "(kicad_symbol_lib (version 20261130) (generator \"test\") "
         "(symbol \"S\" (in_bom yes) (embedded_fonts yes)))");
     REQUIRE_OK(library);
     CHECK(library->compatibility(KiCadRelease::V10).exact());
@@ -218,7 +218,7 @@ TEST_CASE("downgrade: definitions keep their font-embedding flags") {
     CHECK(has(*libText, "(embedded_fonts yes)"));
 
     const auto schematic = qicad::Schematic::parse(
-        "(kicad_sch (version 20261015) (generator \"test\") "
+        "(kicad_sch (version 20261130) (generator \"test\") "
         "(uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\") "
         "(lib_symbols (symbol \"L:Q4\" (embedded_fonts yes))) "
         "(symbol (lib_id \"L:Q4\") (at 0 0 0) (unit 1) (body_style 0) "
@@ -232,7 +232,7 @@ TEST_CASE("downgrade: definitions keep their font-embedding flags") {
     CHECK(has(*schText, "(embedded_fonts yes)"));
 
     const auto placed = qicad::Schematic::parse(
-        "(kicad_sch (version 20261015) (generator \"test\") "
+        "(kicad_sch (version 20261130) (generator \"test\") "
         "(uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\") "
         "(lib_symbols (symbol \"L:Q4\")) "
         "(symbol (lib_id \"L:Q4\") (at 0 0 0) (unit 1) (body_style 0) "

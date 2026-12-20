@@ -123,7 +123,7 @@ namespace {
         static qicad::Schematic schematic(const std::string& uuid, const std::string& items) {
             const std::string pins = "(pin passive line (at -2.54 0 0) (length 1) (name \"\" " + effects + ") (number \"1\" " + effects +
                                      ")) (pin passive line (at 2.54 0 180) (length 1) (name \"\" " + effects + ") (number \"2\" " + effects + "))";
-            auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + uuid +
+            auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261130) (generator test) (uuid \"" + uuid +
                                                   "\") (paper \"A4\") (lib_symbols (symbol \"L:R\" (exclude_from_sim no) (in_bom yes) (on_board yes)"
                                                   " (in_pos_files yes)" +
                                                   property("Reference", "R") + property("Value", "R") + " (symbol \"R_1_1\" " + pins + ")))" + items + ")");
@@ -286,7 +286,7 @@ TEST_CASE("top-level sheets: nets are named below them, and global labels join t
     // file is on disk for the job's own thread to read.
     qicad::Schematic crossing(sheets.power);
     const auto label = qicad::Schematic::parse(
-        "(kicad_sch (version 20261015) (generator test) (uuid \"a0000000-0000-4000-8000-00000000000f\") (paper \"A4\") (label \"${R3:VALUE}\" (at 200 100 0) " +
+        "(kicad_sch (version 20261130) (generator test) (uuid \"a0000000-0000-4000-8000-00000000000f\") (paper \"A4\") (label \"${R3:VALUE}\" (at 200 100 0) " +
         effects + " (uuid \"e0000000-0000-4000-8000-00000000000f\")))");
     REQUIRE_OK(label);
     REQUIRE_OK(crossing.transaction("Add a label", [&](auto& m) { m.addItem(label->items()[0]); }));

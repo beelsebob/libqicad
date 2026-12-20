@@ -339,7 +339,8 @@ TEST_CASE("dru: constraint forms are validated") {
     EXPECT_ERROR(rule("(constraint clearance (min 10ps))"), ErrorCode::InvalidValue, "time units");
     EXPECT_ERROR(rule("(constraint via_count (max 2deg))"), ErrorCode::InvalidValue, "unitless");
     EXPECT_ERROR(rule("(constraint via_count (max 2mm))"), ErrorCode::InvalidValue, "via_count is unitless");
-    EXPECT_ERROR(rule("(constraint track_angle (max 45deg))"), ErrorCode::InvalidValue, "track_angle is unitless");
+    EXPECT_ERROR(rule("(constraint track_angle (max 45mm))"), ErrorCode::InvalidValue, "track_angle");
+    EXPECT_ERROR(rule("(constraint track_angle (max 45ps))"), ErrorCode::InvalidValue, "track_angle");
     EXPECT_ERROR(rule("(constraint hole_aspect_ratio (max \"4mm / 1mm\"))"), ErrorCode::InvalidValue, "unitless");
     EXPECT_ERROR(rule("(constraint clearance (min 1mm) (within_diff_pairs))"), ErrorCode::InvalidValue, "only skew");
     EXPECT_ERROR(rule("(constraint skew (within_diff_pairs) (within_diff_pairs))"), ErrorCode::DuplicateEntry, "more than once");
@@ -830,7 +831,7 @@ TEST_CASE("dru: vocabulary") {
     CHECK(!qicad::customRules::constraintType("nonsense"));
     CHECK(qicad::customRules::isNumeric(ConstraintType::Skew));
     CHECK(!qicad::customRules::isNumeric(ConstraintType::ReturnPath));
-    CHECK(qicad::customRules::quantityKind(ConstraintType::TrackAngle) == qicad::customRules::QuantityKind::Unitless);
+    CHECK(qicad::customRules::quantityKind(ConstraintType::TrackAngle) == qicad::customRules::QuantityKind::Angle);
     CHECK(qicad::customRules::quantityKind(ConstraintType::Skew) == qicad::customRules::QuantityKind::LengthOrTime);
     CHECK(qicad::customRules::quantityKind(ConstraintType::SolderPasteRelativeMargin) == qicad::customRules::QuantityKind::General);
     CHECK((qicad::customRules::intendedValueClauses(ConstraintType::HoleSize) == qicad::customRules::ValueClauses{true, true, true}));
@@ -870,4 +871,37 @@ TEST_CASE("dru: files") {
     REQUIRE(!failed);
     CHECK(failed.error().message.find("broken.kicad_dru") != std::string::npos);
     CHECK(failed.error().message.find("rule[0]/constraint[0] clearance/min (line 3, column 25)") != std::string::npos);
+}
+
+TEST_CASE("dru: line_width, and text_thickness as it was spelled") {
+    const auto current = qicad::CustomRules::parse(rule("(constraint line_width (min 0.1mm))"));
+    REQUIRE_OK(current);
+    const auto legacy = qicad::CustomRules::parse(rule("(constraint text_thickness (min 0.1mm))"));
+    REQUIRE_OK(legacy);
+    CHECK(find(*current->rules().front(), ConstraintType::LineWidth) != nullptr);
+    CHECK(find(*legacy->rules().front(), ConstraintType::LineWidth) != nullptr);
+    CHECK(current->serialize()->find("(constraint line_width") != std::string::npos);
+    CHECK(legacy->serialize()->find("(constraint text_thickness") != std::string::npos);
+    CHECK(qicad::customRules::constraintType("text_thickness") == ConstraintType::LineWidth);
+
+    // KiCad 10 tests text alone by it, so it is the same rule there only if it says so.
+    using qicad::KiCadRelease;
+    CHECK_EQ(current->compatibility(KiCadRelease::V10).unverified.size(), 1U);
+    CHECK(legacy->compatibility(KiCadRelease::V10).unverified.empty());
+    const auto ofText = qicad::CustomRules::parse(rule("(constraint line_width (min 0.1mm)) (condition \"A.Type == 'Text'\")"));
+    REQUIRE_OK(ofText);
+    CHECK(ofText->compatibility(KiCadRelease::V10).unverified.empty());
+    const auto ten = ofText->serialize(qicad::WriteOptions{.release = KiCadRelease::V10});
+    REQUIRE_OK(ten);
+    CHECK(ten->find("(constraint text_thickness") != std::string::npos);
+}
+
+TEST_CASE("dru: a track angle may say it is in degrees") {
+    const auto parsed = qicad::CustomRules::parse(rule("(constraint track_angle (min 45deg) (max 135))"));
+    REQUIRE_OK(parsed);
+    CHECK(parsed->serialize()->find("45deg") != std::string::npos);
+    const auto ten = parsed->serialize(qicad::WriteOptions{.release = qicad::KiCadRelease::V10});
+    REQUIRE_OK(ten);
+    CHECK(ten->find("(min 45)") != std::string::npos);
+    CHECK(ten->find("deg") == std::string::npos);
 }

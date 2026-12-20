@@ -355,9 +355,9 @@ TEST_CASE("drawing pixels: glyphs are filled where their matrices place them") {
 }
 
 TEST_CASE("drawing pixels: images show their pixels over the square they are placed on") {
-    auto drawing = drawingOf({DrawnPage::SetColour{white},
-                              DrawnPage::Image{0, qicad::geo::translationMatrix(Vector2d(10, 10)) * scaled(20.0)},
-                              DrawnPage::Image{1, qicad::geo::translationMatrix(Vector2d(40, 40)) * scaled(2.0)}});
+    auto drawing = drawingOf(
+        {DrawnPage::SetColour{white}, DrawnPage::Image{0, qicad::geo::translationMatrix(Vector2d(10, 10)) * scaled(20.0), std::nullopt},
+         DrawnPage::Image{1, qicad::geo::translationMatrix(Vector2d(40, 40)) * scaled(2.0), std::nullopt}});
     // Red, green / blue, half-clear white, top row first.
     qicad::detail::DrawnImage quadrants;
     quadrants.pixels = {2, 2, {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128}};

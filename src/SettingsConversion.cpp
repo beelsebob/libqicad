@@ -18,6 +18,7 @@
 #include "Detail/Compatibility.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/Schematic.hpp"
+#include "QiCad/DatabaseLibrary.hpp"
 #include "QiCad/DesignRules.hpp"
 #include "QiCad/ElectricalRules.hpp"
 #include "QiCad/Jobset.hpp"
@@ -178,6 +179,19 @@ namespace qicad::detail {
             return std::nullopt;
         }
 
+        /// The active layer of a local state before its schema 4, whose number
+        /// changed.  Its mask of visible layers is kept as it is.
+        std::optional<Error> localActiveLayer(Json& root) {
+            if (Json* active = memberAt(root, {"board", "active_layer"}); active && active->is_number_integer()) {
+                const auto current = currentLayer(active->get<std::int64_t>());
+                if (!current) {
+                    return refused("/board/active_layer", "there is no telling which layer the old number " + active->dump() + " is of");
+                }
+                *active = *current;
+            }
+            return std::nullopt;
+        }
+
         std::optional<Error> layerPresetNames(Json& root) {
             for (Json* preset : elements(memberAt(root, {"board", "layer_presets"}))) {
                 Json* shown = memberAt(*preset, {"renderLayers"});
@@ -282,6 +296,43 @@ namespace qicad::detail {
             }
         }
 
+        /// Moves the member `from` of `object` to `to`, unless that is there already;
+        /// either way `from` goes.
+        void renameMember(Json* object, const char* from, const char* to) {
+            if (!object || !object->is_object() || !object->contains(from)) {
+                return;
+            }
+            if (!object->contains(to)) {
+                (*object)[to] = (*object)[from];
+            }
+            object->erase(from);
+        }
+
+        /// Takes the severities of board settings `group` that had another name or
+        /// form: an old name's only where the current one has none, and those KiCad
+        /// 5.1's importer wrote as Booleans, whatever the current one is.
+        void legacySeverities(Json& group) {
+            if (!group.is_object()) {
+                return;
+            }
+            Json* severities = memberAt(group, {"rule_severities"});
+            renameMember(severities, "hole_near_hole", "hole_to_hole");
+            if (severities && severities->is_object()) {
+                for (const auto& [from, to] :
+                     {std::pair{"legacy_no_courtyard_defined", "missing_courtyard"}, std::pair{"legacy_courtyards_overlap", "courtyards_overlap"}}) {
+                    if (const auto found = severities->find(from); found != severities->end()) {
+                        if (found->is_boolean()) {
+                            (*severities)[to] = found->get<bool>() ? "error" : "ignore";
+                        }
+                        severities->erase(from);
+                    }
+                }
+            }
+            // Misspelt ones, which mean nothing.
+            group.erase("rule_severitieslegacy_no_courtyard_defined");
+            group.erase("rule_severitieslegacy_courtyards_overlap");
+        }
+
         std::vector<Step> designSettingsSteps(const std::string& path, std::vector<Error>& kept) {
             return {
                 [path](Json& group) -> std::optional<Error> {
@@ -312,6 +363,12 @@ namespace qicad::detail {
                         const auto decoded = drc::decodeExclusion(entry);
                         return decoded ? std::optional(drc::encode(*decoded)) : std::nullopt;
                     });
+                    return std::nullopt;
+                },
+                [](Json& group) -> std::optional<Error> {
+                    renameMember(memberAt(group, {"rule_severities"}), "text_thickness", "line_width");
+                    renameMember(memberAt(group, {"rules"}), "min_text_thickness", "min_silk_line_width");
+                    legacySeverities(group);
                     return std::nullopt;
                 },
             };
@@ -412,7 +469,8 @@ namespace qicad::detail {
             if (marker.items.size() > 2) {
                 return refuse("an exclusion of " + std::to_string(marker.items.size()) + " items, where KiCad 10's are of two at most");
             }
-            std::string text = *key + "|" + std::to_string(marker.xNanometres) + "|" + std::to_string(marker.yNanometres);
+            std::string text = (marker.type == drc::MarkerType::LineWidth ? "text_thickness" : *key) + "|" + std::to_string(marker.xNanometres) + "|" +
+                               std::to_string(marker.yNanometres);
             for (std::size_t i = 0; i < 2; ++i) {
                 text += "|" + (i < marker.items.size() ? marker.items[i].str() : std::string(nilUuidText));
             }
@@ -434,6 +492,10 @@ namespace qicad::detail {
             const auto& marker = exclusion.marker;
             const auto refuse = [](std::string why) { return std::unexpected(Error{ErrorCode::ConversionRefused, std::move(why)}); };
             const auto key = settingsKey(marker.type);
+            if (marker.type == erc::MarkerType::DuplicateSheetSuffix || marker.type == erc::MarkerType::ReferenceSuffixMismatch ||
+                marker.type == erc::MarkerType::LibraryPartNotReleased) {
+                return refuse("an exclusion of a check KiCad 10 does not have, " + std::string(erc::to_string(marker.type)));
+            }
             if (!key) {
                 return refuse("an exclusion of a check without a name of its own, " + std::string(erc::to_string(marker.type)));
             }
@@ -894,7 +956,12 @@ namespace qicad::detail {
                               }
                           }
                       }),
-                shown(true, [](Json& items) { items.push_back(41); }),
+                [filledShapes = shown(true, [](Json& items) { items.push_back(41); })](Json& root) -> std::optional<Error> {
+                    if (auto error = localActiveLayer(root)) {
+                        return error;
+                    }
+                    return filledShapes(root);
+                },
                 shown(false,
                       [](Json& items) {
                           Json names = Json::array();
@@ -986,6 +1053,22 @@ namespace qicad::detail {
                 }
                 ++index;
             }
+            // KiCad 10 tests text alone against the one setting, and newer releases
+            // graphics and text boxes' borders too.
+            if (const Json* severity = memberAt(*design, {"rule_severities", "line_width"}); !severity || *severity != "ignore") {
+                if (const Json* width = memberAt(*design, {"rules", "min_silk_line_width"}); width && width->is_number() && *width > 0.0) {
+                    out.unverified.push_back(refused(path + "/rules/min_silk_line_width",
+                                                     "it becomes min_text_thickness, which KiCad 10 tests text alone against: not graphics, nor the borders "
+                                                     "of text boxes"));
+                }
+            }
+            for (const auto& [parent, from, to] :
+                 {std::tuple{"rule_severities", "line_width", "text_thickness"}, std::tuple{"rules", "min_silk_line_width", "min_text_thickness"}}) {
+                if (Json* group = memberAt(*design, {parent}); group && group->is_object() && group->contains(from)) {
+                    (*group)[to] = (*group)[from];
+                    group->erase(from);
+                }
+            }
             lowerVersion(*design, target.designSettings);
         }
         // These later export options are outside the 10.0.0 settings.  The
@@ -1052,12 +1135,37 @@ namespace qicad::detail {
         }
         if (Json* schematic = memberAt(document, {"schematic"})) {
             lowerVersion(*schematic, target.schematicSettings);
+            if (Json* annotation = memberAt(*schematic, {"annotation"}); annotation && annotation->is_object()) {
+                // References are stored whole; only annotating again would differ.
+                if (isTrue(memberAt(*annotation, {"reused_sheet_suffixes"}))) {
+                    out.unverified.push_back(refused("/schematic/annotation/reused_sheet_suffixes",
+                                                     "KiCad 10 has no sheet reference suffixes, so annotating there would number the sheets' symbols again"));
+                }
+                annotation->erase("reused_sheet_suffixes");
+                annotation->erase("increment_pasted_suffix");
+            }
             if (Json* ngspice = memberAt(*schematic, {"ngspice"})) {
+                if (Json* options = memberAt(*ngspice, {"options"})) {
+                    if (options->is_object() && std::ranges::any_of(*options, [](const Json& value) { return value != ""; })) {
+                        out.unverified.push_back(refused("/schematic/ngspice/options", "KiCad 10 gives the simulator none of them, so its results may differ"));
+                    }
+                    ngspice->erase("options");
+                }
                 lowerVersion(*ngspice, target.ngspiceSettings);
             }
         }
         if (Json* electrical = memberAt(document, {"erc"})) {
             legacyExclusions(memberAt(*electrical, {"erc_exclusions"}), "/erc/erc_exclusions", out, erc::decodeExclusion);
+            // Checks KiCad 10 does not have.
+            if (Json* severities = memberAt(*electrical, {"rule_severities"}); severities && severities->is_object()) {
+                for (const auto& [name, usual] :
+                     {std::pair{"duplicate_sheet_suffix", "error"}, {"ref_suffix_mismatch", "warning"}, {"lib_part_not_released", "warning"}}) {
+                    if (const Json* severity = memberAt(*severities, {name}); severity && *severity != usual) {
+                        out.dropped.push_back(refused("/erc/rule_severities/" + std::string(name), "KiCad 10 does not have this check"));
+                    }
+                    severities->erase(name);
+                }
+            }
             lowerVersion(*electrical, target.erc);
         }
         if (Json* tuning = memberAt(document, {"tuning_profiles"})) {
@@ -1098,6 +1206,12 @@ namespace qicad::detail {
                 }
             }
             lowerVersion(*classes, target.componentClassSettings);
+        }
+        if (Json* workspace = memberAt(document, {"workspace"})) {
+            if (workspace->is_object() && !workspace->empty()) {
+                out.unverified.push_back(refused("/workspace", "KiCad 10 has no workspaces, so the project's link to one is lost: a known loss"));
+            }
+            document.erase("workspace");
         }
         // From schema 4 an empty table means that there are none; before, that
         // the sheets' own are taken (the 3 -> 4 migration).
@@ -1158,6 +1272,15 @@ namespace qicad::detail {
             if (!out.dropped.empty() && items->empty()) {
                 items->push_back("none");
             }
+        }
+        if (document.is_object() && document.erase("workspace") > 0) {
+            out.dropped.push_back(refused("/workspace", "KiCad 10 has no workspaces, so what is kept of one is left out"));
+        }
+        if (Json* opacity = memberAt(document, {"board", "opacity"}); opacity && opacity->is_object()) {
+            if (const Json* outside = memberAt(*opacity, {"outside_group"}); outside && *outside != 1.0) {
+                out.dropped.push_back(refused("/board/opacity/outside_group", "KiCad 10 does not fade what is outside a group"));
+            }
+            opacity->erase("outside_group");
         }
         // KiCad 10 cannot group the net inspector by net chain; the setting is a
         // loss of UI state, left out as such.
@@ -1234,6 +1357,22 @@ namespace qicad {
         return ten;
     }
 
+    Compatibility DatabaseLibrary::compatibility(KiCadRelease release) const {
+        switch (release) {
+            case KiCadRelease::V10:
+                break;
+        }
+        Compatibility out;
+        if (const auto known = source().knownType(); !known) {
+            out.unverified.push_back(
+                detail::refused("/source/type", "whether KiCad 10 can connect to a source of type \"" + source().typeOrDefault() + "\" is not established"));
+        } else if (*known != databaseLibrary::SourceType::Odbc) {
+            out.refused.push_back(detail::refused(
+                "/source/type", "KiCad 10 connects to a database only by ODBC, not to the file of a \"" + source().typeOrDefault() + "\" source"));
+        }
+        return out;
+    }
+
     Compatibility Jobset::compatibility(KiCadRelease release) const {
         // Only KiCad 10's vocabulary is documented.
         switch (release) {
@@ -1263,6 +1402,11 @@ namespace qicad {
                     detail::checkIpc2581JobSettings(settings, path, out);
                 } else if (job->type == "sch_export_plot_pdf") {
                     detail::checkPdfJobSettings(settings, path, out);
+                } else if (job->type == "pcb_export_hyperlynx") {
+                    out.refused.push_back(detail::refused(path, "KiCad 10 has no job that exports HyperLynx files"));
+                } else if (constexpr std::array never = {"fp_diff", "gerber_diff", "gerber_export_png", "gerber_info", "pcb_diff", "sch_diff", "sym_diff"};
+                           std::ranges::find(never, std::string_view(job->type)) != never.end()) {
+                    out.refused.push_back(detail::refused(path, "no KiCad 10 runs \"" + job->type + "\" jobs: it is kept, but is not available there"));
                 } else {
                     // No applicable execution schema for the type: registration
                     // alone does not establish what the job runs in the target,

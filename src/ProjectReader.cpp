@@ -178,6 +178,8 @@ namespace qicad {
         const auto annotationSettings = objectOf<project::AnnotationSettings>([](ObjectReader& r, project::AnnotationSettings& v) {
             r.optional("sort_order", v.sortOrder, anyInteger);
             r.optional("method", v.method, anyInteger);
+            r.optional("reused_sheet_suffixes", v.reusedSheetSuffixes, boolean);
+            r.optional("increment_pasted_suffix", v.incrementPastedSuffix, boolean);
         });
 
         const auto symbolComparison = objectOf<project::SymbolComparison>([](ObjectReader& r, project::SymbolComparison& v) {
@@ -202,6 +204,7 @@ namespace qicad {
             r.optional("workbook_filename", v.workbookFilename, anyString);
             r.optional("fix_include_paths", v.fixIncludePaths, boolean);
             r.optional("model_mode", v.modelMode, anyInteger);
+            r.optional("options", v.options, mapOf(anyString));
         });
 
         const auto schematicSettings = objectOf<project::SchematicSettings>([](ObjectReader& r, project::SchematicSettings& v) {
@@ -766,6 +769,29 @@ namespace qicad {
             r.optional("last_paths", v.lastPaths, pcbnewLastPaths);
         });
 
+        // --- workspace ---------------------------------------------------------------
+
+        const auto librarySourcePin = objectOf<project::LibrarySourcePin>([](ObjectReader& r, project::LibrarySourcePin& v) {
+            r.optional("token", v.token, anyString);
+            r.optional("label", v.label, anyString);
+        });
+
+        const auto librarySource = objectOf<project::LibrarySource>([](ObjectReader& r, project::LibrarySource& v) {
+            r.optional("id", v.id, anyString);
+            r.optional("backend_id", v.backendId, anyString);
+            r.optional("locator", v.locator, anyString);
+            r.optional("name", v.name, anyString);
+            r.optional("prefix", v.prefix, anyString);
+            r.optional("pin", v.pin, librarySourcePin);
+        });
+
+        const auto workspace = objectOf<project::Workspace>([](ObjectReader& r, project::Workspace& v) {
+            r.optional("backend", v.backend, anyString);
+            r.optional("workspace_id", v.workspaceId, anyString);
+            r.optional("binding", v.binding, anyString);
+            r.optional("library_sources", v.librarySources, arrayOf(librarySource));
+        });
+
         // --- root --------------------------------------------------------------------
 
         const auto projectDocument = objectOf<project::Content>([](ObjectReader& r, project::Content& v) {
@@ -783,6 +809,7 @@ namespace qicad {
             r.optional("time_domain_parameters", v._legacy.timeDomainParameters(), AnyObjectParser{});
             r.optional("board", v.boardSettings, boardSettings);
             r.optional("pcbnew", v.pcbnewSettings, pcbnewSettings);
+            r.optional("workspace", v.workspace, workspace);
         });
 
     }  // namespace
