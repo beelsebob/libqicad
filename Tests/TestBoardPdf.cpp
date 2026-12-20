@@ -148,6 +148,7 @@ TEST_CASE("board pdf: refilling leaves the board alone, and exportPdf writes pdf
     REQUIRE(board.exportPdf(path, drawingIn(sheet), nullptr).has_value());
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close();
     CHECK((written == *data));
     std::filesystem::remove(path);
 }

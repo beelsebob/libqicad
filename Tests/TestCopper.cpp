@@ -1132,12 +1132,12 @@ TEST_CASE("copper: Code 39 characters are three wide elements of nine") {
 
     // Text beyond the basic set is encoded in the full ASCII mode (Table A.2).
     using qicad::detail::code39FullAscii;
-    const std::array<std::pair<unsigned char, const char*>, 18> fullAscii{{
+    const std::array<std::pair<int, const char*>, 18> fullAscii{{
         {0, "%U"},   {1, "$A"},   {26, "$Z"},   {27, "%A"},  {31, "%E"},  {'!', "/A"},  {',', "/L"},  {'/', "/O"},  {':', "/Z"},
         {';', "%F"}, {'?', "%J"}, {'@', "%V"},  {'[', "%K"}, {'_', "%O"}, {'`', "%W"},  {'a', "+A"},  {'{', "%P"},  {127, "%T"},
     }};
     for (const auto& [c, code] : fullAscii) {
-        CHECK_EQ(code39FullAscii(c), std::string(code));
+        CHECK_EQ(code39FullAscii(static_cast<unsigned char>(c)), std::string(code));
     }
     for (const char c : std::string("09AZ -.")) {
         CHECK_EQ(code39FullAscii(static_cast<unsigned char>(c)), std::string(1, c));

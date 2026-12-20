@@ -491,8 +491,8 @@ namespace qicad::drc {
 
     struct Report {
         MeasuredFills measured = MeasuredFills::Latest;
-        std::flat_set<Violation, ViolationOrder> violations;
-        std::flat_set<SkippedCheck> skipped;
+        FlatSet<Violation, ViolationOrder> violations;
+        FlatSet<SkippedCheck> skipped;
         /// Rules that could not be taken into account, and the like.
         std::vector<Error> warnings;
         std::shared_ptr<const qicad::detail::DrcJob> job;  ///< For Board::isCurrent().
@@ -570,7 +570,8 @@ a `RuleSet`, which is all clearance needs.
 
 ## Choices worth your eye
 
-1. **`std::flat_set`, with an identity order.** `BRep2d` has `==` but no
+1. **`FlatSet`, with an identity order.** It is C++23's `std::flat_set`, as far
+   as is needed, for standard libraries without that. `BRep2d` has `==` but no
    ordering, and two reports of one cause should merge anyway, so the set
    orders by identity (`ViolationOrder`) rather than by a defaulted `<=>`.
    Two violations differing only in region keep the first found. While

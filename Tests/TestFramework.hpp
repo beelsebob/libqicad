@@ -2,6 +2,7 @@
 /// Minimal self-contained unit-test harness.
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <sstream>
@@ -36,6 +37,12 @@ namespace test {
     inline void fail(std::string_view file, int line, std::string_view message) {
         ++failures();
         std::cerr << "    " << file << ":" << line << ": " << message << '\n';
+    }
+
+    /// `path`, such as `/work/a.kicad_pro`, as an absolute path in the host's own
+    /// spelling: itself, but on Windows with a drive and backslashes.
+    inline std::filesystem::path rooted(const std::filesystem::path& path) {
+        return std::filesystem::absolute(path).lexically_normal().make_preferred();
     }
 
     /// S-expression text with its layout flattened, to look for structure in

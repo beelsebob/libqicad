@@ -32,7 +32,6 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <flat_set>
 #include <functional>
 #include <map>
 #include <memory>
@@ -49,6 +48,7 @@
 #include "QiCad/Common.hpp"
 #include "QiCad/CustomRules.hpp"
 #include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/FlatSet.hpp"
 #include "QiCad/Geometry/BRep.hpp"
 #include "QiCad/Json.hpp"
 #include "QiCad/Project/DesignSettings.hpp"
@@ -742,9 +742,9 @@ namespace qicad {
 
         /// What a check of a board found.
         struct Report {
-            MeasuredFills measured = MeasuredFills::Latest;       ///< The zone fills it measured.
-            std::flat_set<Violation, ViolationOrder> violations;  ///< The violations, in order.
-            std::flat_set<SkippedCheck> skipped;                  ///< The checks it could not run.
+            MeasuredFills measured = MeasuredFills::Latest;  ///< The zone fills it measured.
+            FlatSet<Violation, ViolationOrder> violations;   ///< The violations, in order.
+            FlatSet<SkippedCheck> skipped;                   ///< The checks it could not run.
             /// Rules that could not be taken into account, items that could not be
             /// measured, and the like.
             std::vector<Error> warnings;

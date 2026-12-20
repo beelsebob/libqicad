@@ -1825,6 +1825,7 @@ TEST_CASE("board step: exportStep names the product after the file") {
     REQUIRE_OK(stepBoard().exportStep(directory / "widget.step", qicad::Environment{}, nullptr, options));
     std::ifstream in(directory / "widget.step", std::ios::binary);
     const std::string file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close();
     CHECK(has(file, "PRODUCT('widget','widget'"));
     fs::remove_all(directory);
 }

@@ -395,12 +395,12 @@ namespace qicad::geo {
                     const Vector<2, T> p0 = out.empty() ? pointAt(s0) : out.back().end;
                     const Vector<2, T> p1 = pointAt(s1);
                     const Bezier<2, T> piece{p0, p0 + derivativeAt(s0) * (length / 3), p1 - derivativeAt(s1) * (length / 3), p1};
-                    bool near = true;
-                    for (int k = 1; near && length > shortest && k < 8; ++k) {
+                    bool isNear = true;
+                    for (int k = 1; isNear && length > shortest && k < 8; ++k) {
                         const T u = static_cast<T>(k) / 8;
-                        near = magnitudeOf(piece.pointAt(u) - pointAt(s0 + length * u)) <= maxError;
+                        isNear = magnitudeOf(piece.pointAt(u) - pointAt(s0 + length * u)) <= maxError;
                     }
-                    if (!near) {
+                    if (!isNear) {
                         parts.emplace_back((s0 + s1) / 2, s1);
                         parts.emplace_back(s0, (s0 + s1) / 2);
                         continue;

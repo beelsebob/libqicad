@@ -1071,7 +1071,7 @@ namespace qicad::geo {
             // edges only graze.  Only an edge whose box reaches the other
             // shape's can be near one of its edges, so only those are
             // prepared.
-            const auto near = [&](const BRep& shape, const Box<2, T>& reach) {
+            const auto isNear = [&](const BRep& shape, const Box<2, T>& reach) {
                 std::vector<Prepared> out;
                 for (const auto& loop : shape.loops) {
                     for (const auto& edge : loop.edges) {
@@ -1082,8 +1082,8 @@ namespace qicad::geo {
                 }
                 return out;
             };
-            const std::vector<Prepared> mine = near(*this, otherBox);
-            const std::vector<Prepared> theirs = near(other, box);
+            const std::vector<Prepared> mine = isNear(*this, otherBox);
+            const std::vector<Prepared> theirs = isNear(other, box);
             for (const Prepared& a : mine) {
                 for (const Prepared& b : theirs) {
                     if (!overlap(a.box, b.box, tolerance)) {
@@ -1169,6 +1169,10 @@ namespace qicad::geo {
                     _boxes = std::move(boxes);
                 }
             }
+
+            /// Measures `shape` from now on: the shape it was made of, copied or
+            /// moved to another place.
+            void setShape(const BRep& shape) noexcept { _shape = &shape; }
 
             /// How many times the loops wind round `point`, as BRep::windingAt() counts it.
             [[nodiscard]] int windingAt(const Vector<2, T>& point) const {
@@ -1758,8 +1762,8 @@ namespace qicad::geo {
                         // to r + h, and on the far side the one out to h - r.
                         parts.push_back({{Loop{{Line<2, T>{c, outer.startPoint()}, outer, Line<2, T>{outer.endPoint(), c}}}}});
                         if (r < h) {
-                            const Arc<T> far{c, h - r, arc.start + Angle<T>::degrees(T{180}), arc.sweep};
-                            parts.push_back({{Loop{{Line<2, T>{c, far.startPoint()}, far, Line<2, T>{far.endPoint(), c}}}}});
+                            const Arc<T> farSide{c, h - r, arc.start + Angle<T>::degrees(T{180}), arc.sweep};
+                            parts.push_back({{Loop{{Line<2, T>{c, farSide.startPoint()}, farSide, Line<2, T>{farSide.endPoint(), c}}}}});
                         }
                     } else if constexpr (std::same_as<E, Bezier<2, T>>) {
                         // A Bézier along a line, running one way, is that line.
@@ -2016,7 +2020,7 @@ namespace qicad::geo {
             // inside outside the other's is kept (turned as the result's loops turn), and
             // dropped where it isn't.  A small shape cut from a large one, or a large one
             // clipped to it, then splits only the large one's loops near it.
-            const auto near = [&](const Loop& loop, const Box<2, T>& box) {
+            const auto isNear = [&](const Loop& loop, const Box<2, T>& box) {
                 const Box<2, T> mine = loop.boundingBox();
                 for (std::size_t i = 0; i < 2; ++i) {
                     if (mine.start[i] > box.end[i] + tolerance || box.start[i] > mine.end[i] + tolerance) {
@@ -2031,12 +2035,12 @@ namespace qicad::geo {
             // The part of `shape` near `against`: all of it, as it is, where every loop is.
             const auto sort = [&](const BRep& shape, const BRep& against, BRep& kept, bool keepsFar) -> const BRep* {
                 const Box<2, T> box = against.boundingBox();
-                if (std::ranges::all_of(shape.loops, [&](const Loop& loop) { return near(loop, box); })) {
+                if (std::ranges::all_of(shape.loops, [&](const Loop& loop) { return isNear(loop, box); })) {
                     return &shape;
                 }
                 const bool backward = keepsFar && shape.signedArea() < T{};
                 for (const auto& loop : shape.loops) {
-                    if (near(loop, box)) {
+                    if (isNear(loop, box)) {
                         kept.loops.push_back(loop);
                     } else if (keepsFar) {
                         passed.loops.push_back(backward ? loop.reversed() : loop);
@@ -2214,8 +2218,8 @@ namespace qicad::geo {
                 const Vector<2, T> m{std::cos(to.radians() + gap / 2), std::sin(to.radians() + gap / 2)};
                 const T along = r * std::cos(gap / 2);
                 const T across = std::sqrt(std::max(T{}, h * h - r * r * std::sin(gap / 2) * std::sin(gap / 2)));
-                const Vector<2, T> far = arc.center + m * (along + across);
-                const Vector<2, T> near = arc.center + m * (along - across);
+                const Vector<2, T> farSide = arc.center + m * (along + across);
+                const Vector<2, T> isNear = arc.center + m * (along - across);
                 // The anticlockwise turn from `start` to `end`, in [0, 2 pi).
                 const auto turn = [&](Angle<T> start, Angle<T> end) {
                     T t = std::fmod(end.radians() - start.radians(), 2 * pi);
@@ -2224,12 +2228,12 @@ namespace qicad::geo {
                 const Angle<T> half = Angle<T>::degrees(T{180});
                 Loop outline;
                 outline.edges.emplace_back(Arc<T>{arc.center, r + h, from, arc.sweep});
-                outline.edges.emplace_back(Arc<T>{b, h, to, turn(to, direction(far - b))});
-                outline.edges.emplace_back(Arc<T>{a, h, direction(far - a), turn(direction(far - a), from)});
+                outline.edges.emplace_back(Arc<T>{b, h, to, turn(to, direction(farSide - b))});
+                outline.edges.emplace_back(Arc<T>{a, h, direction(farSide - a), turn(direction(farSide - a), from)});
                 Loop hole;
                 hole.edges.emplace_back(Arc<T>{arc.center, r - h, to, -arc.sweep});
-                hole.edges.emplace_back(Arc<T>{a, h, from + half, turn(from + half, direction(near - a))});
-                hole.edges.emplace_back(Arc<T>{b, h, direction(near - b), turn(direction(near - b), to + half)});
+                hole.edges.emplace_back(Arc<T>{a, h, from + half, turn(from + half, direction(isNear - a))});
+                hole.edges.emplace_back(Arc<T>{b, h, direction(isNear - b), turn(direction(isNear - b), to + half)});
                 return {{std::move(outline), std::move(hole)}};
             }
             Loop loop;
@@ -3801,7 +3805,7 @@ namespace qicad::geo {
                 }
                 return box;
             };
-            std::vector<char> near(pieces, 1);
+            std::vector<char> isNear(pieces, 1);
             for (std::size_t k = 0; k < pieces; ++k) {
                 const Edge stretch = piece(a.edge, static_cast<T>(k) / static_cast<T>(pieces), static_cast<T>(k + 1) / static_cast<T>(pieces));
                 Box<2, T> box;
@@ -3820,16 +3824,16 @@ namespace qicad::geo {
                 } else {
                     box = edgeBox(stretch);
                 }
-                near[k] = overlap(box, b.box, 2 * tolerance) ? 1 : 0;
+                isNear[k] = overlap(box, b.box, 2 * tolerance) ? 1 : 0;
             }
             std::vector<std::optional<std::pair<T, T>>> sides(pieces + 1);
             for (std::size_t k = 0; k <= pieces; ++k) {
-                if ((k > 0 && near[k - 1]) || (k < pieces && near[k])) {
+                if ((k > 0 && isNear[k - 1]) || (k < pieces && isNear[k])) {
                     sides[k] = side(static_cast<T>(k) / static_cast<T>(pieces));
                 }
             }
             for (std::size_t k = 0; k < pieces; ++k) {
-                if (!near[k]) {
+                if (!isNear[k]) {
                     continue;
                 }
                 const auto& here = sides[k];

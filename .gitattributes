@@ -1,0 +1,5 @@
+# Text is checked out with LF everywhere, on Windows too: files are written with
+# LF, and the tests compare what is written with the files in Tests/Data.
+* text=auto eol=lf
+# Files as they are, whatever their line endings.
+Tests/Data/** -text

@@ -412,10 +412,11 @@ TEST_CASE("placed items: straight shapes' board copies draw the same copper") {
 }
 
 TEST_CASE("placed items: circles' board copies draw the same copper") {
-    checkItems({
-        stroked("fp_circle", "(center 1 1) (end 3 2) " + solid),
-        stroked("fp_circle", "(center 1 1) (end 3 2) (stroke (width 0.2) (type solid)) (fill yes)"),
-    });
+    checkItems({stroked("fp_circle", "(center 1 1) (end 3 2) " + solid)});
+}
+
+TEST_CASE("placed items: filled circles' board copies draw the same copper") {
+    checkItems({stroked("fp_circle", "(center 1 1) (end 3 2) (stroke (width 0.2) (type solid)) (fill yes)")});
 }
 
 TEST_CASE("placed items: arcs' and curves' board copies draw the same copper") {

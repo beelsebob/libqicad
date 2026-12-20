@@ -175,6 +175,17 @@ endif()
 
 # --- dependencies -------------------------------------------------------------
 
+# vcpkg's own pkg-config, when it is installed: Windows has no other.
+if(WIN32 AND VCPKG_INSTALLED_DIR AND NOT PKG_CONFIG_EXECUTABLE)
+    foreach(triplet ${VCPKG_HOST_TRIPLET} ${VCPKG_TARGET_TRIPLET})
+        set(qicad_pkgconf "${VCPKG_INSTALLED_DIR}/${triplet}/tools/pkgconf/pkgconf.exe")
+        if(EXISTS "${qicad_pkgconf}")
+            set(PKG_CONFIG_EXECUTABLE "${qicad_pkgconf}" CACHE FILEPATH "pkg-config executable")
+            break()
+        endif()
+    endforeach()
+endif()
+
 find_package(nlohmann_json 3.11 QUIET)
 if(NOT nlohmann_json_FOUND)
     if(NOT QICAD_FETCH_JSON)
@@ -471,10 +482,17 @@ endif()
 # Only within an expression, as Clang does.  Public, as much of the geometry is
 # templates, compiled into what uses it.
 target_compile_options(qicad PUBLIC $<$<CXX_COMPILER_ID:GNU>:-ffp-contract=on>)
+# Visual C++ does so only when asked; without it, iterations such as those for
+# reflowed solder are much slower on ARM64.
+target_compile_options(qicad PUBLIC $<$<CXX_COMPILER_ID:MSVC>:/fp:contract>)
 
 function(qicad_set_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive-)
+        # The source is UTF-8.  C4611 warns of every setjmp in C++; libpng and
+        # libjpeg need it.  C4459 warns of a local variable with the name of
+        # anything global, and C4127 of constants in templates' conditions.
+        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 /wd4611 /wd4459 /wd4127)
+        target_compile_definitions(${target} PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
         if(QICAD_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
         endif()
@@ -504,6 +522,14 @@ function(qicad_set_warnings target)
 endfunction()
 
 qicad_set_warnings(qicad)
+
+# A program that gives the library paths as text, as these do, needs the process's
+# code page to be UTF-8 on Windows, where only its manifest can make it so.
+function(qicad_set_manifest target)
+    if(MSVC)
+        target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/Tools/Windows.manifest)
+    endif()
+endfunction()
 
 # --- install ------------------------------------------------------------------
 
@@ -551,17 +577,39 @@ if(QICAD_BUILD_TOOLS)
     # The command-line tool, qicad (its target named apart from the library's).
     add_executable(qicad_tool Tools/QiCadTool.cpp Tools/SettingsMenu.cpp Tools/Terminal.cpp Tools/FootprintAssigner.cpp)
     set_target_properties(qicad_tool PROPERTIES OUTPUT_NAME qicad)
+    if(MSVC)
+        # It has more sections than an object file may usually have.
+        set_source_files_properties(Tools/QiCadTool.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+    endif()
     target_link_libraries(qicad_tool PRIVATE qicad::qicad)
     qicad_set_warnings(qicad_tool)
+    qicad_set_manifest(qicad_tool)
 
     add_executable(kicad_show Tools/KiCadShow.cpp)
     target_link_libraries(kicad_show PRIVATE qicad::qicad)
     qicad_set_warnings(kicad_show)
+    qicad_set_manifest(kicad_show)
 
     # The logger is internal; the tools reach it directly.
     target_include_directories(qicad_tool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_include_directories(kicad_show PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    install(TARGETS kicad_show qicad_tool RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    if(WIN32)
+        # With the DLLs they need, which Windows looks for beside them, but for
+        # its own.
+        if(POLICY CMP0207)
+            cmake_policy(SET CMP0207 NEW)  # Paths are matched with forward slashes.
+        endif()
+        install(TARGETS kicad_show qicad_tool
+            RUNTIME_DEPENDENCY_SET qicad_dependencies
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        install(RUNTIME_DEPENDENCY_SET qicad_dependencies
+            PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
+            POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
+            DIRECTORIES $<TARGET_FILE_DIR:qicad_tool>
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    else()
+        install(TARGETS kicad_show qicad_tool RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
 endif()
 
 if(QICAD_BUILD_TESTS)

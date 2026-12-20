@@ -5,7 +5,8 @@
 # tested would calculate by those rules too.
 function(qicad_set_test_options target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/O1>")
+        # But for speed here: the linker mostly keeps the tests' copies of the
+        # geometry's templates, which /O1 makes much slower.
     else()
         target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-Os>")
     endif()
@@ -17,6 +18,7 @@ add_executable(qicad_tests
     TestLocalState.cpp
     TestValidation.cpp
     TestFiles.cpp
+    TestFlatSet.cpp
     TestSExpression.cpp
     TestBoard.cpp
     TestFootprint.cpp
@@ -131,6 +133,7 @@ target_compile_definitions(qicad_tests PRIVATE
     $<$<BOOL:${QICAD_WITH_JPEG}>:QICAD_TEST_JPEG=1>
     $<$<BOOL:${QICAD_WITH_FONTS}>:QICAD_TEST_FONTS=1>)
 qicad_set_warnings(qicad_tests)
+qicad_set_manifest(qicad_tests)
 qicad_set_test_options(qicad_tests)
 
 # How long unit test cases may take, in seconds: on average, and any one of
@@ -171,6 +174,7 @@ function(qicad_add_performance_test area source)
     target_compile_definitions(${target} PRIVATE
         $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:QICAD_OPTIMISED_LIBRARY=1>)
     qicad_set_warnings(${target})
+    qicad_set_manifest(${target})
     qicad_set_test_options(${target})
     add_dependencies(qicad_performance ${target})
     add_test(NAME performance_${area} COMMAND ${target} ${qicad_performance_configurations})
@@ -193,6 +197,7 @@ target_link_libraries(qicad_model_coverage PRIVATE qicad::qicad)
 target_include_directories(qicad_model_coverage PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(qicad_model_coverage PRIVATE QICAD_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Data")
 qicad_set_warnings(qicad_model_coverage)
+qicad_set_manifest(qicad_model_coverage)
 add_test(NAME qicad_model_coverage COMMAND qicad_model_coverage)
 set_tests_properties(qicad_model_coverage PROPERTIES LABELS kicadmodels SKIP_RETURN_CODE 77 TIMEOUT 1800)
 # A prototype's demonstration (docs/SolderReflow.md): reflowed solder on a lone
@@ -202,6 +207,7 @@ add_executable(qicad_solder_reflow SolderReflowDemo.cpp)
 target_link_libraries(qicad_solder_reflow PRIVATE qicad::qicad)
 target_include_directories(qicad_solder_reflow PRIVATE ${PROJECT_SOURCE_DIR}/src)
 qicad_set_warnings(qicad_solder_reflow)
+qicad_set_manifest(qicad_solder_reflow)
 # Reading back what drawn PDFs say, as a viewer finds it, and comparing a
 # viewer's paint of them with the library's own, with PDFium where its
 # submodules are checked out (ThirdParty/PdfiumBuild).  The library itself does

@@ -51,6 +51,13 @@ namespace qicad::tool {
             return width == 0 ? std::string() : out + "…";
         }
 
+        /// Whether `n` is odd, for striping.  Not written `n++ % 2 == 1` in the
+        /// loops: Visual C++ 19.44 compiles that the wrong way round for ARM64,
+        /// where several things are then chosen by it.
+        constexpr bool isOdd(std::size_t n) {
+            return (n & 1) != 0;
+        }
+
         bool isDigit(char c) {
             return std::isdigit(static_cast<unsigned char>(c)) != 0;
         }
@@ -1659,7 +1666,8 @@ namespace qicad::tool {
                             start = focus = body.size();
                             end = start + 1;
                         }
-                        const bool shaded = headers++ % 2 == 1;
+                        const bool shaded = isOdd(headers);
+                        ++headers;
                         body.push_back(sectionLine(*item.header, w, chosen, shaded ? std::optional(stripe) : std::nullopt,
                                                    shaded ? greenStripe : green, chosenGreen));
                         inSection = 0;
@@ -1701,7 +1709,8 @@ namespace qicad::tool {
                     // bold while it is split), a row with a footprint is on green, and
                     // every other row is shaded.
                     const bool assigned = footprint && !footprint->empty();
-                    const bool striped = inSection++ % 2 == 1;
+                    const bool striped = isOdd(inSection);
+                    ++inSection;
                     const std::optional<Rgb> ground = assigned ? std::optional(striped ? greenStripe : green)
                                                       : striped  ? std::optional(stripe)
                                                                  : std::nullopt;

@@ -46,19 +46,28 @@ namespace {
             if (const char* before = std::getenv(_name.c_str())) {
                 _before = before;
             }
-            setenv(_name.c_str(), value.c_str(), 1);
+            set(value.c_str());
         }
         Variable(const Variable&) = delete;
         Variable& operator=(const Variable&) = delete;
         ~Variable() {
-            if (_before) {
-                setenv(_name.c_str(), _before->c_str(), 1);
-            } else {
-                unsetenv(_name.c_str());
-            }
+            set(_before ? _before->c_str() : nullptr);
         }
 
     private:
+        /// Gives it `value`, or with nullptr none.
+        void set(const char* value) const {
+#if defined(_WIN32)
+            _putenv_s(_name.c_str(), value ? value : "");
+#else
+            if (value) {
+                setenv(_name.c_str(), value, 1);
+            } else {
+                unsetenv(_name.c_str());
+            }
+#endif
+        }
+
         std::string _name;
         std::optional<std::string> _before;
     };
@@ -377,7 +386,8 @@ namespace {
     std::vector<std::tuple<fs::path, std::string, fs::file_time_type>> everyFile(const fs::path& directory) {
         std::vector<std::tuple<fs::path, std::string, fs::file_time_type>> out;
         for (const auto& entry : fs::recursive_directory_iterator(directory)) {
-            out.emplace_back(entry.path(), entry.is_regular_file() ? textOf(entry.path()) : std::string(), entry.last_write_time());
+            // (Windows brings the times a directory lists up to date late, so each file is asked.)
+            out.emplace_back(entry.path(), entry.is_regular_file() ? textOf(entry.path()) : std::string(), fs::last_write_time(entry.path()));
         }
         std::ranges::sort(out);
         return out;
@@ -607,8 +617,8 @@ TEST_CASE("project context: a substitute that cannot be read fails, naming both 
     const Directory directory;
     const auto substitutes = unsavedDemo(directory);
     const auto failsNaming = [&](const qicad::Error& error, const fs::path& source, const fs::path& file) {
-        CHECK(error.message.find(source.string()) != std::string::npos);
-        CHECK(error.message.find(file.string()) != std::string::npos);
+        CHECK(error.message.find(test::rooted(source).string()) != std::string::npos);
+        CHECK(error.message.find(test::rooted(file).string()) != std::string::npos);
     };
     for (const auto& [source, substitute] : substitutes) {
         const fs::path& file = substitute.path;
@@ -719,13 +729,13 @@ TEST_CASE("project context: KIPRJMOD and path variables need no more setting up"
     const ProjectContext context = opened(directory.path / "demo.kicad_pcb");
     const auto environment = context.boardEnvironment();
     CHECK_EQ(environment.resolvePath("${KIPRJMOD}/a.step"), directory.path / "a.step");
-    CHECK_EQ(environment.resolvePath("${PARTS}/a.step"), fs::path("/configured/a.step"));
+    CHECK_EQ(environment.resolvePath("${PARTS}/a.step"), test::rooted("/configured/a.step"));
     const auto stock = qicad::libraryPaths::pathVariables().at("KICAD10_3DMODEL_DIR");
     CHECK_EQ(environment.resolvePath("${KICAD10_3DMODEL_DIR}/a.step"), fs::path(stock) / "a.step");
 
     ProjectContextOptions options;
     options.environmentVariables = {{"PARTS", "/given"}};
-    CHECK_EQ(opened(directory.path / "demo.kicad_pcb", options).environment.resolvePath("${PARTS}"), fs::path("/given"));
+    CHECK_EQ(opened(directory.path / "demo.kicad_pcb", options).environment.resolvePath("${PARTS}"), test::rooted("/given"));
 
     // Nor does a board with no project.
     directory.copy("mask_rules.kicad_pcb", "alone.kicad_pcb");

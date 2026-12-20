@@ -197,8 +197,8 @@ qicad downgrade --to 10 keyboard.kicad_pcb
 
 ## Installing
 
-qicad is developed on macOS. The build has support for Linux and Windows, but neither has been
-tested yet.
+qicad is developed on macOS, and has been built and tested on Windows 11 for ARM64 with Visual
+Studio 2022, and on Ubuntu 26.04 for ARM64 with GCC 15.
 
 ### Dependencies
 
@@ -225,6 +225,10 @@ On Debian and Ubuntu these should be the packages:
 ```bash
 sudo apt install g++ cmake ninja-build pkg-config nlohmann-json3-dev libpng-dev zlib1g-dev libjpeg-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libgit2-dev libcurl4-openssl-dev libarchive-dev
 ```
+
+On Windows, Visual Studio 2022 (17.14 is what it is tested with) or its Build Tools, with the C++
+tools, has the compiler, and [vcpkg](https://vcpkg.io) the libraries:
+[Building on Windows](docs/Building.md#building-on-windows) has the steps.
 
 ### Building
 

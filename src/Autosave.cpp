@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "Detail/Autosave.hpp"
+#include "Detail/FileTime.hpp"
 #include "Detail/EmbeddedData.hpp"
 #include "Detail/Files.hpp"
 #include "Detail/Paths.hpp"
@@ -405,13 +406,13 @@ namespace qicad {
                 const std::chrono::sys_seconds time{std::chrono::seconds(made)};
                 // Commits' times are in whole seconds, so one of the second the
                 // source was written in may be from after it.
-                if (seen->found && time < std::chrono::floor<std::chrono::seconds>(fs::file_time_type::clock::to_sys(seen->modified))) {
+                if (seen->found && time < std::chrono::floor<std::chrono::seconds>(detail::systemTime(seen->modified))) {
                     return;
                 }
                 char commit[GIT_OID_MAX_HEXSIZE + 1] = {};
                 git_oid_tostr(commit, sizeof commit, git_commit_id(head));
                 add({Autosave::Storage::History, directory, commit, source, seen->found,
-                     std::chrono::time_point_cast<fs::file_time_type::duration>(fs::file_time_type::clock::from_sys(time)),
+                     detail::fileTime(time),
                      std::make_shared<const std::string>(contents)},
                     besideSources);
             }

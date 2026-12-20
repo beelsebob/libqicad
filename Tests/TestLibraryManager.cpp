@@ -358,6 +358,11 @@ TEST_CASE("library manager: where libraries are kept") {
     const Variable documents("KICAD_DOCUMENTS_HOME", (temporary / "documents").string());
     const Variable home("HOME", (temporary / "home").string());
     const Variable data("XDG_DATA_HOME", std::nullopt);
+#if defined(_WIN32)
+    const Variable local("LOCALAPPDATA", (temporary / "local").string());
+    CHECK(LibraryManager::storageDirectory(Owner::LibQiCad, Scope::User) == temporary / "local" / "libqicad");
+    CHECK(LibraryManager::storageDirectory(Owner::Application, Scope::User) == temporary / "local" / "qicad_tests");
+#endif
 
     CHECK_EQ(LibraryManager::processIdentifier(), std::string("qicad_tests"));
 #if defined(__APPLE__)
@@ -396,6 +401,7 @@ TEST_CASE("library manager: where libraries are kept") {
     fs::remove_all(temporary);
     fs::create_directories(temporary / "home" / "Library" / "Application Support" / "libqicad");
     fs::create_directories(temporary / "home" / ".local" / "share" / "libqicad");
+    fs::create_directories(temporary / "local" / "libqicad");
     fs::create_directories(temporary / "documents" / "8.0" / "3rdparty" / "symbols");
     const auto searched = LibraryManager::defaultSearchPaths();
     CHECK(std::ranges::find(searched, *LibraryManager::storageDirectory(Owner::LibQiCad, Scope::User)) != searched.end());

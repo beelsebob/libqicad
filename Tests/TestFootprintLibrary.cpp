@@ -291,7 +291,9 @@ TEST_CASE("footprint library: write refusals") {
         REQUIRE(!written);
         CHECK(written.error().code == ErrorCode::InvalidFileName);
     }
+#if !defined(_WIN32)  // where the whole path may usually have only 259 characters
     CHECK(file.writeToLibrary(temporaryLibrary.path(), std::string(245, 'x')).has_value());
+#endif
 
     // A name differing only by case is a distinct item, unless the filesystem
     // would make its file the existing member's.
@@ -355,16 +357,23 @@ TEST_CASE("footprint library: the extension is exactly lower-case .kicad_mod") {
 
 TEST_CASE("footprint library: existing members are read whatever their names") {
     TempLibrary temporaryLibrary;
+#if defined(_WIN32)
+    // The whole path may usually have only 259 characters, and no name a colon.
+    const std::string longName(100, 'x');
+    const std::string punctuated = "a\x7f" "b";
+#else
     const std::string longName(244, 'x');  // 254 bytes with the extension
+    const std::string punctuated = "a:b";
+#endif
     writeFile(temporaryLibrary.path() / "CON.kicad_mod", footprint("CON"));
     writeFile(temporaryLibrary.path() / (longName + ".kicad_mod"), footprint("X"));
-    writeFile(temporaryLibrary.path() / "a:b.kicad_mod", footprint("a"));
+    writeFile(temporaryLibrary.path() / (punctuated + ".kicad_mod"), footprint("a"));
     const auto library = qicad::FootprintLibrary::read(temporaryLibrary.path());
     REQUIRE_OK(library);
     CHECK(library->items().size() == 3);
     CHECK(library->find("CON") != nullptr);
     CHECK(library->find(longName) != nullptr);
-    CHECK(library->find("a:b") != nullptr);
+    CHECK(library->find(punctuated) != nullptr);
     CHECK(qicad::FootprintLibrary::readItem(temporaryLibrary.path(), "CON").has_value());
     CHECK(qicad::FootprintLibrary::readItem(temporaryLibrary.path(), longName).has_value());
     // Writing them back under those names is refused by the write policy.

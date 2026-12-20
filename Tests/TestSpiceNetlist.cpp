@@ -133,6 +133,8 @@ namespace {
 
         void write(const std::string& name, const std::string& contents) const { std::ofstream(directory / name, std::ios::binary) << contents; }
         std::string path(const std::string& name) const { return (directory / name).generic_string(); }
+        /// As messages show it.
+        std::string shownPath(const std::string& name) const { return test::rooted(directory / name).string(); }
 
         qicad::Environment environment(const qicad::Schematic& root) const {
             qicad::Environment out;
@@ -975,7 +977,7 @@ TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and besid
     CHECK(library->find("absent") == nullptr);
     REQUIRE(library->problems.size() == 1);
     CHECK(library->problems[0].message.find("includes itself") != std::string::npos);
-    CHECK(library->problems[0].message.starts_with(workspace.path("shared/nested/inner.lib") + ": "));
+    CHECK(library->problems[0].message.starts_with(workspace.shownPath("shared/nested/inner.lib") + ": "));
 
     // A file included twice, not in a cycle, is read twice; a name is the
     // first definition matching it in any case.
@@ -1004,13 +1006,13 @@ TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and besid
     CHECK(partial->find("GOOD") == nullptr);
     REQUIRE(partial->problems.size() == 1);
     CHECK(partial->problems[0].code == qicad::ErrorCode::InvalidSyntax);
-    CHECK(partial->problems[0].message == workspace.path("bad.lib") + ": line 2: the .model BAD has no type");
+    CHECK(partial->problems[0].message == workspace.shownPath("bad.lib") + ": line 2: the .model BAD has no type");
     CHECK(libraries.problems().size() == 2);
     const auto bad = libraries.resolve("bad.lib");
     REQUIRE_OK(bad);
     const auto& failed = libraries.library(*bad);
     REQUIRE(!failed.has_value());
-    CHECK(failed.error().message == workspace.path("bad.lib") + ": line 2: the .model BAD has no type");
+    CHECK(failed.error().message == workspace.shownPath("bad.lib") + ": line 2: the .model BAD has no type");
 
     // An empty include path is looked for, and is not found.
     workspace.write("empty.lib", ".include \"\"\n.model E D\n");
@@ -1020,8 +1022,9 @@ TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and besid
     REQUIRE_OK(emptyIncluded);
     CHECK(emptyIncluded->models.size() == 1);
     REQUIRE(emptyIncluded->problems.size() == 1);
-    CHECK(emptyIncluded->problems[0].message == workspace.path("empty.lib") + ": the SPICE library path is empty");
+    CHECK(emptyIncluded->problems[0].message == workspace.shownPath("empty.lib") + ": the SPICE library path is empty");
 
+#if !defined(_WIN32)  // which takes no notice of spaces at the end of a name
     // An unquoted path's trailing space (before a comment) is looked for
     // as it is, as KiCad does: no such file.
     workspace.write("commented.lib", ".include common.lib ; the shared models\n");
@@ -1031,7 +1034,8 @@ TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and besid
     REQUIRE_OK(commentedIncluded);
     CHECK(commentedIncluded->models.empty());
     REQUIRE(commentedIncluded->problems.size() == 1);
-    CHECK(commentedIncluded->problems[0].message == workspace.path("commented.lib") + ": the SPICE library common.lib  cannot be found");
+    CHECK(commentedIncluded->problems[0].message == workspace.shownPath("commented.lib") + ": the SPICE library common.lib  cannot be found");
+#endif
 
     // A library asked for without reporting keeps its problems to itself.
     qicad::detail::SpiceLibraries quiet(environment);
@@ -1732,7 +1736,7 @@ TEST_CASE("spice: a library's missing include fails the export, once, its other 
     const auto exported = root.exportNetlist(out, environment, options);
     REQUIRE(!exported.has_value());
     const std::string& message = exported.error().message;
-    const std::string problem = workspace.path("broken.lib") + ": the SPICE library nowhere.lib cannot be found";
+    const std::string problem = workspace.shownPath("broken.lib") + ": the SPICE library nowhere.lib cannot be found";
     CHECK(message.find(problem) != std::string::npos);
     CHECK(message.find(problem) == message.rfind(problem));
     CHECK(message.find("D1") == std::string::npos);
@@ -2703,36 +2707,45 @@ TEST_CASE("simulation models: switches, library cards and couplings of the schem
     CHECK(gate.elements.at(0).modelName == "AND");
 }
 
-TEST_CASE("simulation models: what cannot be expanded") {
-    const auto failure = [](const std::string& definitions, const std::string& rest = "S") {
+namespace {
+
+    /// Why a component calling S, or whose SPICE is `rest`, cannot be expanded with `definitions`; empty if it can.
+    std::string expansionFailure(const std::string& definitions, const std::string& rest = "S") {
         const qicad::detail::SpiceScope scope = qicad::detail::spiceDefinitions(definitions);
         const qicad::detail::SpiceExpander expander({&scope});
         std::vector<simulation::Element> out;
         const auto done = expander.expand({"U1", "XU1", {"a", "b"}, {{simulation::Node::Kind::Terminal, 0, "a"}, {simulation::Node::Kind::Terminal, 1, "b"}}, rest}, out);
         return done ? std::string() : done.error().message;
-    };
-    CHECK(failure(".subckt S a b\nX1 a b S\n.ends\n").find("nested too deeply") != std::string::npos);
-    CHECK(failure(".subckt S a b\nX1 a b S\nX2 a b S\n.ends\n").find("nested too deeply") != std::string::npos);
-    CHECK(failure(".subckt S a\nR1 a 0 1\n.ends\n").find("gives the subcircuit S 2 nodes, not 1") != std::string::npos);
-    CHECK(failure(".subckt S a b\nX1 a b T\n.ends\n").find("U1.X1 calls the subcircuit T, which is not defined") != std::string::npos);
-    CHECK(failure(".subckt S a b\n.if (1)\nR1 a b 1\n.endif\n.ends\n").find(".if") != std::string::npos);
-    CHECK(failure("", "").find("names no subcircuit") != std::string::npos);
-    CHECK(failure(".subckt S a b\nR1 a\n.ends\n").find("too few nodes") != std::string::npos);
+    }
+
+}  // namespace
+
+TEST_CASE("simulation models: what cannot be expanded") {
+    CHECK(expansionFailure(".subckt S a b\nX1 a b S\n.ends\n").find("nested too deeply") != std::string::npos);
+    CHECK(expansionFailure(".subckt S a b\nX1 a b S\nX2 a b S\n.ends\n").find("nested too deeply") != std::string::npos);
+    CHECK(expansionFailure(".subckt S a\nR1 a 0 1\n.ends\n").find("gives the subcircuit S 2 nodes, not 1") != std::string::npos);
+    CHECK(expansionFailure(".subckt S a b\nX1 a b T\n.ends\n").find("U1.X1 calls the subcircuit T, which is not defined") != std::string::npos);
+    CHECK(expansionFailure(".subckt S a b\n.if (1)\nR1 a b 1\n.endif\n.ends\n").find(".if") != std::string::npos);
+    CHECK(expansionFailure("", "").find("names no subcircuit") != std::string::npos);
+    CHECK(expansionFailure(".subckt S a b\nR1 a\n.ends\n").find("too few nodes") != std::string::npos);
     // Functions calling themselves twice over, in text and in values.
-    CHECK(failure(".func f(x) {f(x)+f(x)}\n.func g(x) {g(x*x)}\n.subckt S a b\nB1 a b V=f(V(a))+g(V(a))\nR1 a b {f(1)}\n.ends\n").empty());
+    CHECK(expansionFailure(".func f(x) {f(x)+f(x)}\n.func g(x) {g(x*x)}\n.subckt S a b\nB1 a b V=f(V(a))+g(V(a))\nR1 a b {f(1)}\n.ends\n").empty());
     std::string functions = ".func f0(x) {x}\n";
     for (int k = 1; k < 40; ++k) {
         const std::string last = "f" + std::to_string(k - 1) + "(x)";
         functions += ".func f" + std::to_string(k) + "(x) {" + last + "+" + last + "}\n";
     }
-    CHECK(failure(functions + ".subckt S a b\nR1 a b {f39(1)}\nB1 a b V=f39(V(a))\n.ends\n").empty());
+    CHECK(expansionFailure(functions + ".subckt S a b\nR1 a b {f39(1)}\nB1 a b V=f39(V(a))\n.ends\n").empty());
+}
+
+TEST_CASE("simulation models: subcircuits doubling at each level are stopped") {
     // Doubled at each of twenty levels: stopped, not run out of memory.
     std::string doubling = ".subckt S a b\nX1 a b T1\n.ends\n";
     for (int k = 1; k < 20; ++k) {
         const std::string next = "T" + std::to_string(k + 1);
         doubling += ".subckt T" + std::to_string(k) + " a b\nX1 a b " + next + "\nX2 a b " + next + "\n.ends\n";
     }
-    CHECK(failure(doubling + ".subckt T20 a b\nR1 a b 1\n.ends\n").find("too many elements") != std::string::npos);
+    CHECK(expansionFailure(doubling + ".subckt T20 a b\nR1 a b 1\n.ends\n").find("too many elements") != std::string::npos);
 }
 
 TEST_CASE("spice: the project's simulator options") {

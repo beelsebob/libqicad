@@ -571,14 +571,15 @@ TEST_CASE("database library: list values are split on their separators") {
 }
 
 TEST_CASE("database library: ${CWD} is the descriptor's directory") {
+    const std::filesystem::path libraries = test::rooted("/libs");
     qicad::databaseLibrary::Source source;
-    const auto empty = source.resolvedConnectionString("/libs/parts.kicad_dbl");
+    const auto empty = source.resolvedConnectionString(libraries / "parts.kicad_dbl");
     REQUIRE_OK(empty);
     CHECK(empty->empty());
     source.connectionString = "Database=${CWD}/a.db;Backup=${CWD}/b.db;Other=${cwd}";
-    const auto resolved = source.resolvedConnectionString("/libs/./old/../parts.kicad_dbl");
+    const auto resolved = source.resolvedConnectionString(libraries / "./old/../parts.kicad_dbl");
     REQUIRE_OK(resolved);
-    CHECK_EQ(*resolved, std::string("Database=/libs/a.db;Backup=/libs/b.db;Other=${cwd}"));
+    CHECK_EQ(*resolved, "Database=" + libraries.string() + "/a.db;Backup=" + libraries.string() + "/b.db;Other=${cwd}");
     // The caller resolves a relative path first.
     const auto relative = source.resolvedConnectionString("parts.kicad_dbl");
     REQUIRE(!relative);
@@ -616,18 +617,19 @@ TEST_CASE("database library: files") {
 
 TEST_CASE("database library: sources that are files") {
     using qicad::databaseLibrary::SourceType;
+    const std::filesystem::path libraries = test::rooted("/libs");
     qicad::databaseLibrary::Source source;
     CHECK(source.knownType() == SourceType::Odbc);
     CHECK(!source.isFile());
-    CHECK(!source.resolvedPath("/libs/parts.kicad_dbl"));
+    CHECK(!source.resolvedPath(libraries / "parts.kicad_dbl"));
     source.type = "sqlite";
     CHECK(source.knownType() == SourceType::Sqlite);
     CHECK(source.isFile());
-    CHECK(!source.resolvedPath("/libs/parts.kicad_dbl"));  // it gives no path
+    CHECK(!source.resolvedPath(libraries / "parts.kicad_dbl"));  // it gives no path
     source.path = "${CWD}/db/parts.sqlite";
-    const auto resolved = source.resolvedPath("/libs/parts.kicad_dbl");
+    const auto resolved = source.resolvedPath(libraries / "parts.kicad_dbl");
     REQUIRE_OK(resolved);
-    CHECK(*resolved == std::filesystem::path("/libs/db/parts.sqlite"));
+    CHECK(*resolved == libraries / "db/parts.sqlite");
     CHECK(!source.resolvedPath("parts.kicad_dbl"));
     // Left from when it was an ODBC one, and not used.
     source.connectionString = "Database=x";

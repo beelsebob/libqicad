@@ -423,7 +423,7 @@ namespace qicad::board {
         // Which layers now differ from those of `previous`.
         std::vector<char> differs(layerNames->names.size(), reusing ? 0 : 1);
         if (reusing) {
-            std::fill(differs.begin() + static_cast<std::ptrdiff_t>(previous->_trees.size()), differs.end(), 1);
+            std::fill(differs.begin() + static_cast<std::ptrdiff_t>(previous->_trees.size()), differs.end(), char{1});
         }
         const auto markLayers = [&](const ItemRecord& record) {
             for (const auto& placed : record.placements) {

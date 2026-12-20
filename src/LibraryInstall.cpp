@@ -242,7 +242,7 @@ namespace qicad {
         Result<void> unpack(const fs::path& archivePath, const fs::path& into, const std::string& rawName) {
             // Entry names are UTF-8 whatever the process's locale ("C", often,
             // in which libarchive cannot convert a name that is not ASCII).
-            const Utf8Locale utf8;
+            [[maybe_unused]] const Utf8Locale utf8;
 
             struct Reader {
                 ::archive* a = archive_read_new();

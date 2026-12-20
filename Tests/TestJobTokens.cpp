@@ -88,7 +88,8 @@ TEST_CASE("job tokens: every kind gives its own") {
     auto b = board();
     CHECK(b.runJob<JobKind::Snapshot>().has_value());
     CHECK(b.runJob<JobKind::TextSubstitution>().has_value());
-    CHECK(b.runJob<JobKind::SpatialIndex>().value() == b.spatialIndex());
+    const auto index = b.runJob<JobKind::SpatialIndex>();
+    CHECK(index.value() == b.spatialIndex());
     CHECK(b.runJob<JobKind::Clearances>().value() != nullptr);
     const auto fills = b.runJob<JobKind::ZoneFill>();
     REQUIRE_OK(fills);

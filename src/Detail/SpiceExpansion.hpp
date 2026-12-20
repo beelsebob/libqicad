@@ -39,6 +39,12 @@ namespace qicad::detail {
         std::map<std::string, Model> models;
         std::map<std::string, std::unique_ptr<SpiceSubcircuit>> subcircuits;
         std::set<std::string> globals;
+
+        // Only movable, and said to be: std::vector asks, and a std::map of
+        // std::unique_ptr claims to be copyable.
+        SpiceScope() = default;
+        SpiceScope(SpiceScope&&) = default;
+        SpiceScope& operator=(SpiceScope&&) = default;
     };
 
     /// A `.subckt` definition.

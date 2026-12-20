@@ -361,7 +361,7 @@ namespace qicad::detail {
         /// By position among `ends`: whether anything connects it, as the layers find.
         std::vector<char> endConnected;
         /// What connects to what, as the layers find.
-        Groups groups;
+        Groups groups{};
         /// How many nets have nodes, each of which may have pads left apart.
         std::size_t nets = 0;
 

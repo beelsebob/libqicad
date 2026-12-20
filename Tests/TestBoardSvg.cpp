@@ -82,6 +82,7 @@ TEST_CASE("board svg: exportSvg writes svgData") {
     REQUIRE(board.exportSvg(path, {}, nullptr, 1).has_value());
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close();
     CHECK((written == *data));
     std::filesystem::remove(path);
 }

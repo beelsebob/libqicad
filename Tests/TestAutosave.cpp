@@ -2,7 +2,9 @@
 /// Finding what KiCad holds of a project that has not been saved.  The files are
 /// made as `docs/Autosave Files.md` describes them, not by KiCad.
 #include <git2.h>
+#if !defined(_WIN32)
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -16,6 +18,7 @@
 #include <vector>
 
 #include "Detail/Autosave.hpp"
+#include "Detail/FileTime.hpp"
 #include "QiCad/Autosave.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/ProjectContext.hpp"
@@ -56,7 +59,7 @@ namespace {
         static void write(const fs::path& to, const std::string& text, std::chrono::milliseconds after = 0ms) {
             fs::create_directories(to.parent_path());
             std::ofstream(to, std::ios::binary) << text;
-            fs::last_write_time(to, std::chrono::time_point_cast<fs::file_time_type::duration>(fs::file_time_type::clock::from_sys(saved + after)));
+            fs::last_write_time(to, qicad::detail::fileTime(saved + after));
         }
 
         /// `pair`: two top-level sheets, one with a sheet below it, and a board.
@@ -125,7 +128,7 @@ namespace {
         explicit History(const fs::path& directory) {
             git_libgit2_init();
             fs::create_directories(directory);
-            REQUIRE(git_repository_init(&_repository, directory.c_str(), 0) == 0);
+            REQUIRE(git_repository_init(&_repository, directory.string().c_str(), 0) == 0);
         }
         History(const History&) = delete;
         History& operator=(const History&) = delete;
@@ -246,7 +249,7 @@ TEST_CASE("autosave: the settings directory's are found by either path of the pr
     const fs::path real = directory.project / "pair.kicad_pro";
     const fs::path linked = directory.path / "link/pair.kicad_pro";
     const std::string sheet = textOf(directory.project / "logic/timing.kicad_sch");
-    const auto under = [&](const fs::path& project) { return directory.settings / "autosave" / qicad::detail::autosaveKey(project); };
+    const auto under = [&](const fs::path& project) { return directory.settings / "autosave" / qicad::detail::autosaveKey(test::rooted(project)); };
 
     directory.write(under(real) / "logic/timing.kicad_sch", edited(sheet), 60s);
     CHECK(sourcesOf(found(directory, real)) == Paths{directory.project / "logic/timing.kicad_sch"});
@@ -296,7 +299,7 @@ TEST_CASE("autosave: work held only in history is found with its contents") {
         REQUIRE(autosaves[1].contents != nullptr);
         CHECK(*autosaves[1].contents == edited(timing));
         // Made when its contents were first put there, not with the latest.
-        CHECK(autosaves[1].modified == std::chrono::time_point_cast<fs::file_time_type::duration>(fs::file_time_type::clock::from_sys(saved + 120s)));
+        CHECK(autosaves[1].modified == qicad::detail::fileTime(saved + 120s));
 
         // So a file written since is the newer, though a later commit has the old one.
         directory.write(directory.project / "logic/timing.kicad_sch", timing + "\n", 150s);
@@ -341,6 +344,7 @@ TEST_CASE("autosave: what cannot be read is a warning, not nothing") {
     warns(history);
     fs::remove_all(history);
 
+#if !defined(_WIN32)  // whose permissions do not stop a directory being read
     if (geteuid() != 0) {
         const fs::path closed = directory.project / "closed";
         fs::create_directory(closed);
@@ -353,6 +357,7 @@ TEST_CASE("autosave: what cannot be read is a warning, not nothing") {
         warns(stored);
         fs::permissions(stored, fs::perms::owner_all);
     }
+#endif
     CHECK(found(directory, project).empty());
 }
 
@@ -507,10 +512,11 @@ TEST_CASE("autosave: a project is opened with what was found, and nothing is wri
     timing.replace(timing.find("\"10k\""), 5, "\"47k\"");
     directory.write(directory.project / "_autosave-pair.kicad_pcb", board, 60s);
     History(directory.project / ".history").commit({{"logic/timing.kicad_sch", timing}}, 60s);
+    // (Windows brings the times a directory lists up to date late, so each file is asked.)
     const auto everything = [&] {
         std::vector<std::tuple<fs::path, std::string, fs::file_time_type>> out;
         for (const auto& entry : fs::recursive_directory_iterator(directory.path)) {
-            out.emplace_back(entry.path(), entry.is_regular_file() ? textOf(entry.path()) : std::string(), entry.last_write_time());
+            out.emplace_back(entry.path(), entry.is_regular_file() ? textOf(entry.path()) : std::string(), fs::last_write_time(entry.path()));
         }
         std::ranges::sort(out);
         return out;

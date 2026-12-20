@@ -397,26 +397,34 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     temporaryLibrary.block("Empty", {{"Empty.json", "{}"}, {"Other.kicad_sch", schematicText}});
     temporaryLibrary.block("BadMeta", {{"BadMeta.kicad_pcb", boardText}, {"BadMeta.json", "{\"fields\": [1]}"}});
     temporaryLibrary.block("BadBoard", {{"BadBoard.kicad_sch", schematicText}, {"BadBoard.kicad_pcb", "(kicad_pcb (version"}});
+#if !defined(_WIN32)  // which has no file names with what a block's may not have
     temporaryLibrary.block("Bad:Name", {{"Bad:Name.kicad_sch", schematicText}});
+    const auto misnamed = qicad::DesignBlock::read(temporaryLibrary.path() / "Bad:Name.kicad_block");
+    REQUIRE(!misnamed.has_value());
+    CHECK_EQ(misnamed.error().code, ErrorCode::InvalidValue);
+#endif
     fs::create_directories(temporaryLibrary.path() / ".kicad_block");
 
     const qicad::ReadOptions lenient{.validation = qicad::Validation::Lenient};
-    for (const auto* name : {"Empty", "BadMeta", "BadBoard", "Bad:Name"}) {
+    for (const auto* name : {"Empty", "BadMeta", "BadBoard"}) {
         CHECK(!qicad::DesignBlock::read(temporaryLibrary.path() / (std::string(name) + ".kicad_block")).has_value());
     }
     CHECK_EQ(qicad::DesignBlock::read(temporaryLibrary.path() / "Empty.kicad_block").error().code, ErrorCode::MissingRequiredField);
     CHECK_EQ(qicad::DesignBlock::read(temporaryLibrary.path() / "BadMeta.kicad_block").error().code, ErrorCode::TypeMismatch);
     CHECK(qicad::DesignBlock::read(temporaryLibrary.path() / "BadMeta.kicad_block").error().message.find("BadMeta.json") != std::string::npos);
-    CHECK_EQ(qicad::DesignBlock::read(temporaryLibrary.path() / "Bad:Name.kicad_block").error().code, ErrorCode::InvalidValue);
     CHECK(!qicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
 
     const auto result = qicad::DesignBlockLibrary::read(temporaryLibrary.path(), lenient);
     REQUIRE_OK(result);
     const auto& library = result->value;
+#if defined(_WIN32)
+    REQUIRE(library.failures().size() == 1);
+#else
     REQUIRE(library.failures().size() == 2);
-    CHECK_EQ(library.failures()[0].name, std::string(""));
     CHECK_EQ(library.failures()[1].name, std::string("Bad:Name"));
     CHECK_EQ(library.failures()[1].error.code, ErrorCode::InvalidValue);
+#endif
+    CHECK_EQ(library.failures()[0].name, std::string(""));
     REQUIRE(library.items().size() == 4);
 
     const auto* good = library.find("Good");

@@ -372,7 +372,10 @@ TEST_CASE("schematic connectivity: pad numbers, tilde names and unannotated refe
 }
 
 TEST_CASE("schematic connectivity: colliding automatic names keep one plain") {
-    const auto c = connect(schematic(resistor("R1", 10, 10) + resistor("R1", 10, 30)));
+    // Made in order, as the one with the lesser UUID keeps the name.
+    const std::string lesser = resistor("R1", 10, 10);
+    const std::string greater = resistor("R1", 10, 30);
+    const auto c = connect(schematic(lesser + greater));
     const auto& pins = c.sheets[0].symbolPins;
     CHECK(c.nets[pins.at({0, 0})].name == "unconnected-(R1-Pad1)");
     CHECK(c.nets[pins.at({1, 0})].name == "unconnected-(R1-Pad1)_1");

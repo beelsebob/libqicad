@@ -18,7 +18,6 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <flat_set>
 #include <functional>
 #include <map>
 #include <memory>
@@ -30,6 +29,7 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/FlatSet.hpp"
 #include "QiCad/Geometry/Vector.hpp"
 #include "QiCad/Json.hpp"
 #include "QiCad/Project/ERCSettings.hpp"
@@ -580,7 +580,7 @@ namespace qicad {
             /// specification's order of execution, and within one, by page and then
             /// the order of items, nets or pairs it looked at.
             std::vector<Violation> violations;
-            std::flat_set<SkippedCheck> skipped;  ///< The checks it could not run.
+            FlatSet<SkippedCheck> skipped;  ///< The checks it could not run.
             /// Sheets that could not be read, symbols with no definition, and the
             /// like: what makes the check less than complete.
             std::vector<Error> warnings;

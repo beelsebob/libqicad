@@ -190,7 +190,7 @@ TEST_CASE("netlist: components and nets of a flat design") {
     const auto netlist = tree(schematic(basic()));
     CHECK(netlist.boardTransfer);
     CHECK(netlist.warnings.empty());
-    CHECK(netlist.design.source == "/work/root.kicad_sch");
+    CHECK(netlist.design.source == test::rooted("/work/root.kicad_sch").string());
     CHECK(netlist.design.date == date);
     CHECK(netlist.design.tool == tool);
     REQUIRE(netlist.design.sheets.size() == 1);
@@ -243,7 +243,11 @@ TEST_CASE("netlist: native and XML text") {
     CHECK(native.starts_with("(export\n"));
     CHECK(native.ends_with(")\n"));
     const std::string flat = test::flat(native);
-    CHECK(flat.starts_with("(export (version \"E\") (design (source \"/work/root.kicad_sch\") (date \"2026-01-02T03:04:05\") (tool \"test tool\")"));
+    std::string source;
+    for (const char c : test::rooted("/work/root.kicad_sch").string()) {
+        source += c == '\\' ? std::string("\\\\") : std::string(1, c);
+    }
+    CHECK(flat.starts_with("(export (version \"E\") (design (source \"" + source + "\") (date \"2026-01-02T03:04:05\") (tool \"test tool\")"));
     CHECK(flat.find("(comp (ref \"R1\") (value \"1k\") (footprint \"R:R_0603\") (fields (field (name \"Footprint\") \"R:R_0603\") (field (name \"Datasheet\")) "
                     "(field (name \"Description\"))) (libsource (lib \"L\") (part \"R\")") != std::string::npos);
     CHECK(flat.find("(tstamps \"" + symbolUuid(1) + "\")") != std::string::npos);
@@ -400,7 +404,7 @@ TEST_CASE("netlist: Allegro and its device files") {
     const auto files = root.netlistFiles(environment, options(Format::Allegro));
     REQUIRE_OK(files);
     CHECK(files->text == "(NETLIST)\n"
-                         "(Source: /work/root.kicad_sch)\n"
+                         "(Source: " + test::rooted("/work/root.kicad_sch").string() + ")\n"
                          "(Date: 2026-01-02T03:04:05)\n"
                          "$PACKAGES\n"
                          "! '10_k_r_0603' ! '10 k' ; R2\n"

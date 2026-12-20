@@ -58,11 +58,11 @@ namespace qicad {
         /// alternatives being complete.
         template <class U>
             requires std::is_same_v<std::remove_cvref_t<U>, T>
-        Indirect(U&& value) : _value(new T(std::forward<U>(value))), _operations(&operationsFor) {}  // NOLINT(google-explicit-constructor)
+        Indirect(U&& value) : _value(new T(std::forward<U>(value))), _operations(operationsFor()) {}  // NOLINT(google-explicit-constructor)
 
         /// Holds a T made from `args`.
         template <class... Args>
-        explicit Indirect(std::in_place_t /*tag*/, Args&&... args) : _value(new T(std::forward<Args>(args)...)), _operations(&operationsFor) {}
+        explicit Indirect(std::in_place_t /*tag*/, Args&&... args) : _value(new T(std::forward<Args>(args)...)), _operations(operationsFor()) {}
 
         Indirect(const Indirect& other) : _value(other._value ? other._operations->copy(*other._value) : nullptr), _operations(other._operations) {}
 
@@ -134,13 +134,19 @@ namespace qicad {
             void (*setItemId)(T&, ItemId);
         };
 
-        static constexpr Operations operationsFor{
-            [](const T& value) { return new T(value); },
-            [](T* value) { delete value; },
-            [](const T& a, const T& b) { return a == b; },
-            [](const T& value) { return detail::uuidOf(value); },
-            [](T& value, ItemId id) { detail::setItemId(value, id); },
-        };
+        /// Those for T.  In a function, whose body is instantiated only where it
+        /// is called: Visual C++ instantiates the initializer of a static
+        /// constexpr member with the class, when T may only be declared.
+        [[nodiscard]] static const Operations* operationsFor() noexcept {
+            static constexpr Operations operations{
+                [](const T& value) { return new T(value); },
+                [](T* value) { delete value; },
+                [](const T& a, const T& b) { return a == b; },
+                [](const T& value) { return detail::uuidOf(value); },
+                [](T& value, ItemId id) { detail::setItemId(value, id); },
+            };
+            return &operations;
+        }
 
         T* _value;
         const Operations* _operations;

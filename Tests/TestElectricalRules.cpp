@@ -361,8 +361,10 @@ TEST_CASE("erc: names at odds on a wire, and labels connected to too little") {
     CHECK_EQ(count(similar, Check::SimilarLabels), std::size_t{2});
 
     // Split at the last digit: 3V3 is not +3.3V, but 4k7 is 4.7k.
-    const auto values = checked(schematic(label("label", "3V3", 25.4, 25.4) + label("label", "+3.3V", 50.8, 50.8) + label("label", "4k7", 76.2, 76.2) +
-                                          label("label", "4.7k", 101.6, 101.6)));
+    // (Made in order, as the one with the lesser UUID is named first.)
+    const std::string lesser = label("label", "4k7", 76.2, 76.2);
+    const std::string greater = label("label", "4.7k", 101.6, 101.6);
+    const auto values = checked(schematic(label("label", "3V3", 25.4, 25.4) + label("label", "+3.3V", 50.8, 50.8) + lesser + greater));
     REQUIRE(count(values, Check::SimilarLabels) == 1);
     const erc::Violation& alike = first(values, Check::SimilarLabels);
     CHECK((std::get<erc::Names>(alike.detail).names == std::vector<std::string>{"4k7", "4.7k"}));

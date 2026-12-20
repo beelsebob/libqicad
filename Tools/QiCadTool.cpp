@@ -2271,7 +2271,11 @@ namespace {
     std::string localTimeNow() {
         const std::time_t now = std::time(nullptr);
         std::tm local{};
+#if defined(_WIN32)
+        localtime_s(&local, &now);
+#else
         localtime_r(&now, &local);
+#endif
         std::array<char, 32> text{};
         return std::string(text.data(), std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%S", &local));
     }

@@ -114,9 +114,9 @@ TEST_CASE("Environment::resolvePath expands variables and finds relative paths f
     environment.projectPath = fs::path("/work/demo/demo.kicad_pro");
     environment.useProcessEnvironment = false;
     environment.environmentVariables["LIBS"] = "/opt/libs";
-    CHECK(environment.resolvePath("${SUB}/a.kicad_mod") == fs::path("/work/demo/parts/a.kicad_mod"));
-    CHECK(environment.resolvePath("${KIPRJMOD}/../b.kicad_pcb") == fs::path("/work/b.kicad_pcb"));
-    CHECK(environment.resolvePath("${LIBS}/c.kicad_sym") == fs::path("/opt/libs/c.kicad_sym"));
+    CHECK(environment.resolvePath("${SUB}/a.kicad_mod") == test::rooted("/work/demo/parts/a.kicad_mod"));
+    CHECK(environment.resolvePath("${KIPRJMOD}/../b.kicad_pcb") == test::rooted("/work/b.kicad_pcb"));
+    CHECK(environment.resolvePath("${LIBS}/c.kicad_sym") == test::rooted("/opt/libs/c.kicad_sym"));
     CHECK(Environment{}.resolvePath("x/./y.kicad_sch") == fs::path("x/y.kicad_sch"));
 }
 
@@ -543,7 +543,7 @@ TEST_CASE("Board::expandTextVariables keeps what history it found before a gap")
     const std::filesystem::path object = root / ".git" / "objects" / aHex.substr(0, 2) / aHex.substr(2);
     REQUIRE(std::filesystem::exists(object));
     std::filesystem::rename(object, root / "a.object");
-    std::ofstream(root / ".git" / "shallow") << hexOf(b) << "\n";
+    std::ofstream(root / ".git" / "shallow", std::ios::binary) << hexOf(b) << "\n";
     CHECK(shown("@{vcsfileidentifier(\"x.txt\")} @{vcsidentifier()}") == hexOf(b) + " " + hexOf(c));
     // Without the shallow boundary, A's commit is simply missing; what was
     // found before it is kept rather than lost.
@@ -577,6 +577,6 @@ TEST_CASE("Environment: KIPRJMOD is the project's directory, whatever the proces
         unsetenv("KIPRJMOD");
     }
 #endif
-    CHECK(resolved == fs::path("/work/demo/b.kicad_sch"));
-    CHECK(chosen == fs::path("/chosen/b.kicad_sch"));
+    CHECK(resolved == test::rooted("/work/demo/b.kicad_sch"));
+    CHECK(chosen == test::rooted("/chosen/b.kicad_sch"));
 }

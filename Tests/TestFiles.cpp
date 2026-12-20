@@ -119,6 +119,7 @@ TEST_CASE("files: newer file on disk is not overwritten") {
     CHECK(refused.error().code == qicad::ErrorCode::UnsupportedVersion);
     std::ifstream in(file, std::ios::binary);
     const std::string kept{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close();
     CHECK_EQ(kept, newer);
 
     REQUIRE_OK(qicad::Project().write(file, qicad::WriteOptions{.allowVersionDowngrade = true}));

@@ -253,6 +253,42 @@ namespace qicad {
             /// Of `shape`, for one of many edges, and the box of each of its loops.
             std::optional<geo::BRep2d::Measure> measure;
             std::vector<geo::Box2d> loopBoxes;
+
+            LayerItem() = default;
+            // A copy's `measure` is of its own `shape`, not of the original's.
+            // Visual C++'s std::vector copies the maps of these in its elements
+            // as it grows, since its std::map may throw when moved.
+            LayerItem(const LayerItem& other)
+                : kind(other.kind), shape(other.shape), box(other.box), edges(other.edges), measure(other.measure), loopBoxes(other.loopBoxes) {
+                measureOwnShape();
+            }
+            LayerItem(LayerItem&& other) noexcept
+                : kind(other.kind),
+                  shape(std::move(other.shape)),
+                  box(other.box),
+                  edges(other.edges),
+                  measure(std::move(other.measure)),
+                  loopBoxes(std::move(other.loopBoxes)) {
+                measureOwnShape();
+            }
+            LayerItem& operator=(LayerItem other) noexcept {
+                kind = other.kind;
+                shape = std::move(other.shape);
+                box = other.box;
+                edges = other.edges;
+                measure = std::move(other.measure);
+                loopBoxes = std::move(other.loopBoxes);
+                measureOwnShape();
+                return *this;
+            }
+            ~LayerItem() = default;
+
+        private:
+            void measureOwnShape() noexcept {
+                if (measure) {
+                    measure->setShape(shape);
+                }
+            }
         };
 
         /// By item.  A map, since `measure` points into its element.

@@ -58,6 +58,53 @@ loop that calls the functions given to `startJob()`: `COCOA` (the default on App
 under the LGPL) or `NONE` (the default elsewhere). The library installs a CMake package:
 `find_package(qicad)` → `qicad::qicad`.
 
+## Building on Windows
+
+With Visual Studio 2022 or its Build Tools, with the C++ tools for the processor (x64 or ARM64)
+and a Windows SDK. Only ARM64 has been tested. Git, CMake and Ninja can come from winget:
+
+```bat
+winget install Git.Git Kitware.CMake Ninja-build.Ninja
+```
+
+[vcpkg](https://vcpkg.io) builds the libraries, which takes about half an hour the first time. Put
+it somewhere with no spaces in its path, which some of them cannot be built under:
+
+```bat
+git clone https://github.com/microsoft/vcpkg.git C:\vcpkg
+```
+
+```bat
+C:\vcpkg\bootstrap-vcpkg.bat
+```
+
+```bat
+C:\vcpkg\vcpkg install nlohmann-json pkgconf libpng zlib libjpeg-turbo freetype harfbuzz fontconfig icu libgit2 curl libarchive
+```
+
+Then, in qicad's directory, in the *Native Tools Command Prompt* for the processor:
+
+```bat
+cmake --preset release -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
+```
+
+```bat
+cmake --build --preset release && ctest --preset release
+```
+
+```bat
+cmake --install build/release --prefix C:/qicad
+```
+
+Installing puts the DLLs the tools need beside them. Another computer also needs Microsoft's Visual
+C++ Redistributable. The tests that read PDFs back are left out, as PDFium needs Clang or GCC.
+
+qicad takes the text it is given as UTF-8, paths included, and so gives them. Windows reads a path
+given as text in the process's code page instead, which is UTF-8 only where the program's manifest
+says so: a program using the library should have one that does, as
+[`Tools/Windows.manifest`](../Tools/Windows.manifest) does for the tools (with CMake, add it to
+the program's sources).
+
 ## Reference documentation
 
 With [Doxygen](https://www.doxygen.nl) installed (1.18 is what it is made with), the `docs`

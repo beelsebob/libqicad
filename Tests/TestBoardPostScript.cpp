@@ -69,6 +69,7 @@ TEST_CASE("board postscript: exportPostScript writes postScriptData") {
     REQUIRE(board.exportPostScript(path, {}, nullptr).has_value());
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close();
     CHECK((written == *data));
     std::filesystem::remove(path);
 }
