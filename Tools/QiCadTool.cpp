@@ -1,657 +1,669 @@
-// qicad: validate or round-trip KiCad files, draw a board to PDF,
-// PostScript, SVG or PNG, export its Gerber and drill files, or check
-// schematics, boards, libraries and projects.
-//
-//   qicad [--timing] COMMAND ...
-//
-// where COMMAND is one of:
-//
-//   validate [--lenient] FILE|DIRECTORY...
-//   roundtrip [--lenient] INPUT OUTPUT
-//   upgrade [--lenient] [--dry-run] [--project FILE.kicad_pro] FILE|DIRECTORY...
-//   downgrade --to VERSION [--lenient] [--force] [--dry-run] [--project FILE.kicad_pro] FILE|DIRECTORY...
-//   exportPdf [--lenient] [--refill-zones] [--net-colours]
-//             [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
-//   exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]
-//             SCHEMATIC.kicad_sch OUTPUT.pdf
-//   exportPs [--lenient] [--refill-zones] [--net-colours]
-//            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps
-//   exportSvg [--lenient] [--refill-zones] [--net-colours]
-//             [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]
-//             BOARD.kicad_pcb OUTPUT.svg
-//   exportPng [--lenient] [--refill-zones] [--net-colours]
-//             [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
-//             BOARD.kicad_pcb OUTPUT.png
-//   check [--lenient] [--json | --rpt | --rpt-json] [--colour auto|always|never] [OPTION]...
-//         SCHEMATIC.kicad_sch|BOARD.kicad_pcb|PROJECT.kicad_pro|
-//         LIBRARY.kicad_sym|LIBRARY.kicad_symdir|FOOTPRINT.kicad_mod|LIBRARY.pretty...
-//         for schematics, boards and projects: [--all] [--project FILE.kicad_pro]
-//         for schematics and projects: [--sym-lib-table FILE] [--fp-lib-table FILE]
-//                                      [--var NAME=VALUE]... [--no-libraries]
-//         for schematics: [--units mm|in|mils]
-//         for boards and projects: [--refill-zones] [--rules FILE.kicad_dru]
-//                                  [--kicad-quirk NAME]... [--kicad-quirks]
-//         for symbols, footprints and projects: [--kicad 10|11]
-//         for symbols: [--symbol NAME]...
-//         for symbols and projects: [--grid MM]
-//         for footprints and projects: [--mask-expansion MM]
-//   annotate [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]
-//            [--reset [--regroup]] [--sort x|y] [--numbering first-free|sheet-x100|sheet-x1000]
-//            [--after N] [--reuse | --no-reuse]
-//            PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
-//   annotate --clear [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]
-//            PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
-//   renumberPages [--lenient] [--dry-run]
-//                 PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
-//   modifyItems [--lenient] [--dry-run] [--recursive | --whole-project]
-//               [--sym-lib-table FILE] [--var NAME=VALUE]...
-//               PREDICATE TRANSFORM SCHEMATIC.kicad_sch...
-//   modifyItems [--lenient] [--dry-run] --whole-project [--sym-lib-table FILE] [--var NAME=VALUE]...
-//               PREDICATE TRANSFORM PROJECT.kicad_pro...
-//   modifyItems [--lenient] [--dry-run] [--project FILE.kicad_pro]
-//               [--fp-lib-table FILE] [--var NAME=VALUE]...
-//               PREDICATE TRANSFORM BOARD.kicad_pcb...
-//   updateBoard [--lenient] [--dry-run] [--verbose] [--relink] [--keep-footprints] [--delete-unused]
-//               [--override-locks] [--group] [--keep-fields] [--remove-extra-fields]
-//               [--variant NAME] [--fp-lib-table FILE] [--var NAME=VALUE]...
-//               [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]
-//   updateSchematic [--lenient] [--dry-run] [--verbose] [--relink] [--no-references] [--no-values]
-//                   [--no-footprints] [--no-attributes] [--no-other-fields] [--no-net-names]
-//                   [--no-unit-swaps] [--no-pin-swaps] [--allow-pin-swaps]
-//                   [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]
-//   exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]
-//                 [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
-//                 [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
-//                 [--use-drill-file-origin] [--exclude-refdes] [--exclude-value]
-//                 [--sketch-pads-on-fab-layers] [--hide-dnp-on-fab] [--no-crossout-dnp-on-fab]
-//                 [--variant NAME] BOARD.kicad_pcb DIRECTORY
-//   exportDrill [--lenient] [--project FILE.kicad_pro] [--format excellon|gerber]
-//               [--drill-origin absolute|plot] [--units mm|in]
-//               [--zeros decimal|suppressleading|suppresstrailing|keep] [--mirror-y]
-//               [--minimal-header] [--separate-th] [--oval-format alternate|route]
-//               [--gerber-precision 5|6] [--report] [--report-path FILE]
-//               BOARD.kicad_pcb DIRECTORY
-//   exportBom [--lenient] [--project FILE.kicad_pro] [--variant NAME]
-//             --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY
-//   exportPlacement [--lenient] [--project FILE.kicad_pro] [--variant NAME]
-//                   --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY
-//   exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]
-//              [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]
-//              [--no-inner-copper] [--no-silkscreen] [--no-soldermask]
-//              [--no-finish] [--no-solder] [--solder-through-hole] [--net-filter LIST] [--no-cut-vias-in-body]
-//              [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]
-//              [--drill-origin | --grid-origin]
-//              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
-//              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
-//              [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
-//   exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]
-//              [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]
-//              BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
-//   boardSetting [--lenient] [--project FILE.kicad_pro] ls [--long] [--set] [--recursive] BOARD.kicad_pcb [NAME]
-//   boardSetting [--lenient] [--project FILE.kicad_pro] get BOARD.kicad_pcb NAME
-//   boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] set BOARD.kicad_pcb NAME VALUE
-//   boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] unset BOARD.kicad_pcb NAME
-//   boardSetting [--lenient] [--project FILE.kicad_pro] interact BOARD.kicad_pcb
-//   schematicSetting [the same, with SCHEMATIC.kicad_sch for BOARD.kicad_pcb]
-//   assignFootprints [--lenient] [--fp-lib-table FILE] [--var NAME=VALUE]...
-//                    PROJECT.kicad_pro | SCHEMATIC.kicad_sch
-//   installLibrary [--to DIRECTORY] URL
-//
-// Most options have a one-letter form too (shortOptions() below).  Several can be
-// given together, `-nv` for `-n -v`, and the last of them can take a value, as the
-// next argument: `-p FILE` or `-zp FILE`, not `-pFILE`.  `-D` (`--var`) is the
-// exception, its value following it at once: `-DNAME=VALUE`, not `-D NAME=VALUE`.
-// `-l` (`--lenient`), `-n` (`--dry-run`), `-p` (`--project`), `-s`
-// (`--stylesheet`), `-v` (`--verbose`), `-z` (`--refill-zones`), `-u` (`--units`),
-// `-D` (`--var`), `-F` (`--fp-lib-table`), `-S` (`--sym-lib-table`) and `-V`
-// (`--variant`) are the same in every command that has them, as is `-T`
-// (`--timing`) before the command.  The usage of each command, written when it is
-// given no arguments, lists its others.
-//
-// Progress, warnings and errors are logged on standard error, a line each
-// giving the time, the level, the component (read, write, zones, export, drc, check,
-// annotate, pages, symbols, assign, upgrade or timing) and the message.
-//
-// `--timing`, an option of the tool that comes before the command, logs the
-// wall-clock time each stage took as it ends (reading each file, filling zones,
-// drawing and writing the drawing, checking design rules, writing each output),
-// then the whole run's.
-//
-// FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
-// .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a
-// directory: a design block if its name ends in .kicad_block, a design-block library if it ends in
-// .kicad_blocks, a symbol library if it ends in .kicad_symdir, a footprint library otherwise.  A
-// footprint file is round-tripped with its board-instance members; a footprint library's items are
-// written in library context into OUTPUT (created if missing), leaving other files there alone.  A
-// symbol library is written into OUTPUT (created if missing) member by member, leaving other files
-// there alone.  A design block is written as OUTPUT (named after it); a design-block library's blocks
-// are written into OUTPUT (created if missing), leaving other entries there alone.  A block with
-// problems (lenient mode) is reported and not written.
-//
-// `upgrade` writes each file that is in an older format in the newest one this
-// library writes (the versions README.md lists), in place, keeping its layout where
-// it can, and leaves alone those already in it, and any in a newer one, with a
-// warning.  DIRECTORY is a library or a design block, whose files are all read and
-// converted before any is written.  What an older root schematic records for its
-// whole project is moved to the symbols and sheets it is for, under the project's
-// name (FILE.kicad_pro's, else that of the one `exportPdf` finds), and the files
-// below it that this changes are written with it; a root that records anything
-// for other files is refused without a project.  Projects and local state
-// (.kicad_pro, .kicad_prl) have their settings converted, each versioned group
-// from its own version, by the documented migrations; those without a version, or
-// older than the first migration, are refused, as are projects whose mask and
-// paste settings have since moved to the board.  `--dry-run` converts everything
-// but writes nothing.  What `--lenient` skips on reading, each with a warning, is
-// not always written.  It writes to standard output a line for each file
-// upgraded, with its versions, and a summary.  Its exit status is 0, or 1 if any
-// FILE or DIRECTORY could not be upgraded; the others still are.
-//
-// `downgrade` writes each file that is in a newer format than KiCad VERSION (a
-// major version: 10 is the only one) reads in the newest one it does, in place,
-// as `upgrade` does, and leaves the others alone.  What that version has no place
-// for is refused, with the reason, and nothing of that FILE or DIRECTORY is
-// written.  Whether KiCad VERSION understands some things is not documented, such
-// as which item properties its design rules read beyond the documented baseline:
-// those are refused too, unless `--lenient`, which writes them as they are, with a
-// warning.  KiCad 10 reads no editing-lock member on schematic items, fields or
-// groups, so removing an effective lock is a known loss of editing behavior:
-// refused, or written with a warning under `--lenient`.  Projects and local state
-// are checked member by member even when their schemas already match the target,
-// as a file at them can still carry settings KiCad 10 ignores or interprets
-// differently, and one whose root version is missing or 0 has no usable schema at
-// all; those fail an exact run, and `--lenient` passes them through unchanged with
-// a warning.  Jobsets are checked the same way: a saved job option, such as an
-// IPC-2581 export's data set or variant selection, can be later than the baseline
-// whatever the jobset's schema, and a job whose type has no documented 10.0.0
-// execution schema is unverified even when KiCad registers it.  Members this
-// library does not interpret are kept as opaque data, and their effect in either
-// release is not established; those fail an exact run too, and `--lenient` passes
-// them through unchanged with a warning.  What is left out without changing the
-// design, such as later visibility categories in local state, is said in a warning.
-// Design rules are checked whatever their version, as it does not say what they
-// need, and are written with the version KiCad 10 uses; their area tests are judged
-// against its dedicated DRC checks, and other callers of a rule, such as rule
-// inspection, previews, router queries and zone refill, are outside that claim.
-// A standalone rule file cannot settle what an area selector matches, so those
-// calls are reported with the receiver verified and the rest conditional on the
-// board.  `--project FILE.kicad_pro` names the project whose board, the one of
-// the same name beside it, the selectors are matched against: one that matches
-// none of its zones and rule areas is false in both releases, and one that
-// matches only rule areas, the board's own or those of footprints turned by a
-// whole number of right angles, keeps its result; a copper zone, or a rule area
-// whose outline the frame conversion rounds, is reported.  The run fails without
-// the project or its board.  `--force` writes each file whatever the checks find,
-// each finding said in a warning: what KiCad VERSION cannot read, such as net
-// chains, ellipses, rules it cannot compile and forms unknown here from a newer
-// file, is left out so that it can open the file, and the rest is written as it
-// is.  The exit status then follows the files it could not read or write, not
-// the findings.  Its output and exit status are as `upgrade`'s.
-//
-// `exportPdf` draws the zone fills cached in the file.  With `--refill-zones` it
-// first refills every zone (Board::refillZones()), so the plot shows the
-// fills this library makes rather than those cached in the file (hatched
-// and thieving zones, which it does not fill yet, keep theirs), under
-// the project (FILE.kicad_pro, else the board's namesake beside it, if there
-// is one) and the custom rules beside the board (its namesake .kicad_dru, if
-// there is one).  Drawing a board with and without it compares KiCad's
-// fills with this library's.  It then writes the board's copper with
-// Board::exportPdf: a white page for each copper layer, in stack order, at
-// one scale across the pages, each layer filled in the plain copper colour,
-// vias in it too, and non-plated holes in dark grey (plated holes show the
-// page).
-// `exportPdf` of a schematic draws its project's top-level sheets and those below
-// them with Schematic::exportPdf: a page for each use of a sheet, in the
-// stylesheet's schematic styles (the library's defaults without `--stylesheet`).
-// The project is FILE.kicad_pro, else the schematic's namesake beside it, else the
-// one there that has it as a top-level sheet, if there is one; without any, the
-// schematic and the sheets below it are drawn.  `--refill-zones` and
-// `--net-colours` do not apply.
-// `exportPs` draws the same as PostScript with Board::exportPostScript.
-// `exportSvg` draws page `--page` (from 0, default 0) of the same as an SVG
-// with Board::exportSvg.
-// `exportPng` draws the same, then renders one page of it with
-// Board::exportPng: page `--page` (from 0, default 0) at `--dpi` dots per
-// inch (default 300).
-// `exportGerbers` writes a Gerber file for each layer, and the Gerber job
-// file, into DIRECTORY with Board::exportGerbers, named after the board file.
-// The settings are a fresh plot job's (see board::GerberOptions); the
-// switches change them, `--layers` and `--common-layers` taking comma-separated
-// layer names or groups (`*.Cu`, `*.Mask`, ...).  It plots the zone fills
-// stored in the file, or with `--refill-zones` refills them first as
-// `exportPdf` does, under the project and custom rules.  The custom rules beside
-// the board (its namesake .kicad_dru, if there is one) also set the solder mask's
-// and paste's openings, where they have rules for those.
-// `exportDrill` writes the drill files into DIRECTORY with Board::exportDrill,
-// named after the board file, its settings a fresh drill job's (see
-// board::DrillOptions) but in millimetres unless `--units in`; `--report`
-// adds the drill report, at `--report-path` when given.  Vias without a drill
-// take their net class's from the project.
-// `exportBom` and `exportPlacement` write the bill of materials and the
-// placement (pick-and-place) file into DIRECTORY with Board::exportBom and
-// Board::exportPlacement, laid out as the vendor's assembly profile says
-// (docs/Assembly Profile Format.md): `--profile` takes a profile's name, looked
-// up as board::AssemblyProfile::named() does, or a path to one (any name
-// ending `.json` or holding a directory).  The files are named after the board
-// file, its footprints' text under `--variant`.
-// `exportStep` writes the board as a STEP model with Board::exportStep, its
-// settings a fresh 3D export job's (see board::StepOptions) as `kicad-cli pcb
-// export step` names them, gzipped when OUTPUT ends in .stpz.  Its parts take
-// their materials from the stylesheet's `3d` section (`--stylesheet`, else the
-// library's defaults), where the mask, silkscreen, finish and solder
-// thicknesses can also be set.  Unlike `kicad-cli`, it exports by default the
-// tracks, pads, zones, inner copper, silkscreen, solder mask, exposed copper's surface
-// finish and solder on the paste openings (the last two this library's
-// additions), each via cut through the board and filled, as is each via in a
-// pad (thermal vias in an exposed pad, plated over: this library's addition);
-// `--no-tracks`, `--no-pads`, `--no-zones`, `--no-inner-copper`, `--no-silkscreen`,
-// `--no-soldermask`, `--no-finish`, `--no-solder`, `--no-cut-vias-in-body`
-// and `--no-fill-all-vias` leave each out.  `--solder-through-hole` adds solder on plated
-// through-hole pads, on the side of the board opposite their component, where
-// a wave or hand-soldered joint forms (StepOptions::solderThroughHole): on each
-// such pad of a footprint with the `through_hole` attribute, and on those of a
-// footprint with the `smd` attribute that share no number with its
-// surface-mount pads (not thermal vias), a washer as thick as the stencil,
-// marking the joint.  Each part's touching bodies are united, the copper
-// one `Copper` part with a solid for each connected piece, unless
-// `--no-fuse-shapes`; `--fuse-shapes`, KiCad's switch, asks for what is
-// already the default here.  `--net-filter` takes comma-separated wildcard
-// patterns; `--user-origin` a point such as `25x40mm` (millimetres without a
-// unit).  It exports the zone fills stored in the file, or with
-// `--refill-zones` refills them first as `exportPdf` does.  The custom rules
-// beside the board set the mask's and paste's openings as for `exportGerbers`.
-// Footprints'
-// STEP models are copied in unless `--no-components` or `--board-only`;
-// `--component-filter` takes wildcard patterns of references separated by
-// commas or spaces.  As with `kicad-cli`, a VRML model is replaced by the
-// STEP file beside it only with `--subst-models`.  Model paths are expanded
-// with KiCad's configured path variables (as `check` finds them), the
-// project's directory as `KIPRJMOD`, and each `--var`, which wins; a
-// relative one is also looked for in its footprint's library, found through
-// `--fp-lib-table`, else the settings directory's table, and the project's.
-// Models that cannot be used are left out with a warning on standard error,
-// one for each footprint, as `check` lists what it finds: the board's
-// file name, `warning`, the footprint's position to 0.01 mm, its reference,
-// the model and why (`board.kicad_pcb: warning: (21.00, 8.00) R1: the 3D
-// model X.wrl was not found`), the label yellow on a terminal unless NO_COLOR
-// is set or TERM is "dumb".  A footprint naming no model at all is listed the
-// same way (`R1: the footprint L:R has no 3D model`).
-// `exportGltf` writes the same model as glTF 2.0 with Board::exportGltf,
-// binary for `.glb` and JSON for `.gltf`: each part a mesh, its curves
-// divided to within `--max-error` millimetres (0.001 unless given), with the
-// stylesheet's materials, and each footprint's STEP models meshed alike, with
-// their files' colours.  It takes exportStep's options and defaults, footprint
-// models' included, and warns of the models it leaves out as exportStep does,
-// and of what in a model's file cannot be meshed.  `--estimate-materials`
-// gives the models' surfaces the materials their colours suggest (tinned
-// leads, gold contacts, moulded bodies: metals metallic, each as rough as it
-// is likely to be, plastics stippled and metals grained), and takes a light
-// grey or white body folded from a sheet 0.4 mm thick or less for sheet metal
-// (a shield, a jack's shell), as their files name none (Board::gltfData()).
-// The board's materials have the stylesheet's surfaces, by default each
-// subtle.  The solder paste is shown melted (GltfOptions::meltSolder): each
-// deposit the shape its molten solder takes on its pad, climbing the leads
-// standing in it (the models' metal-coloured faces and sheet metal), to
-// within `--solder-max-error` millimetres (0.005 unless given), as the
-// stylesheet's `3d.reflow` says it melts; paste that would bridge two pieces
-// of metal, or that it cannot melt, is left as printed with a warning.  With
-// `--solder-through-hole` each through-hole pad's washer is melted too: the
-// solder fills the barrel round the pin standing in the hole and makes a
-// fillet from the pad's edge up the part of the pin that pokes through, or
-// with no pin fills the barrel and domes over the pad; it holds the barrel's
-// gap round the pin and a fillet as wide as the pad's ring
-// (docs/SolderReflow.md, §11), and any paste on that side of the pad.  A pin
-// that ends inside its hole, crosses its edge or runs off its pad, or metal
-// joining another pad's, keeps its washer, with a warning.
-// `--no-melt-solder` leaves all of it as printed.  The images it makes from
-// the materials' numbers (surfaces' roughness and bumps) are kept for later
-// runs in `--image-cache`'s directory, else in `Textures` in this library's
-// user storage directory
-// (LibraryManager::storageDirectory(): `~/Library/Application Support/libqicad`
-// on macOS, `%LOCALAPPDATA%\libqicad` on Windows, `$XDG_DATA_HOME/libqicad`
-// (else `~/.local/share/libqicad`) on Linux).
-// `--stylesheet` draws in the styles of a stylesheet file (see
-// Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
-// settings.  Zones it asks to be refilled are refilled as `--refill-zones`
-// refills them, and it is read leniently under `--lenient`.
-// `--net-colours` fills each part on a net, vias included, in that net's
-// colour from the project's `net_colors`, else in its net class's
-// `pcb_color`; a fully transparent colour counts as none (this tool's
-// convention).  The project is FILE.kicad_pro, or the board's namesake
-// beside it.  A net colour wins over a layer colour.
-//
-// `check` checks each file as what it is, and writes what it finds to standard
-// output.  It changes nothing.
-//  * A schematic has its electrical rules checked, and a board its design rules.
-//  * A symbol library (a file, a directory or one file of such a directory) has
-//    each of its symbols checked as KiCad's Symbol Checker does, or with
-//    `--symbol` only those named.
-//  * A footprint, or each one of a footprint library, is checked as KiCad's
-//    Footprint Checker does.
-//  * A project has all four: its schematics, its board (its namesake), the
-//    symbols its sheets use, and the footprints on its board and those its
-//    symbols name that are not on it yet.  One without a schematic or a board
-//    has the other checked.  It gets one report of every issue: errors first,
-//    wherever they are, then warnings, then one summary.
-// The kind is told by the file's suffix, or for a directory with another by what
-// is in it.  An option that none of the files use is refused.
-//
-// Its exit status is 0 if there are no errors, 1 if there are any, and 2 if any
-// file could not be read or checked; the others still are.  Warnings, ignored
-// and excluded violations do not make it fail.
-//
-// `--json` writes whole reports instead: for one file its own, and for several
-// `{"files": [...]}`, libraries last, without those that could not be checked.
-// A board's is drc::encode()'s with its path as `board`; a schematic's is
-// erc::encode()'s with the path of the first top-level sheet as `schematic`; a
-// library's or footprint's is `{"file": PATH, "symbols": [...]}` or
-// `"footprints"`, each as symbolChecker::encode() or footprintChecker::encode()
-// gives it, with its `name`.  A project's has its path as `project`; `complete`,
-// false if anything could not be checked; `totals`; what was `checked` (the
-// `schematic` and `board`, and how many `symbols` and `footprints`); and all its
-// `issues` in one list, errors first, each with the `file` and the kind of thing
-// it was `found_in` (`schematic`, `board`, `symbol` or `footprint`), its `check`,
-// `severity` and `description`, and what else the report it is from gives; the
-// name of a `symbol` or `footprint`, with the `references` of those on the board;
-// then the checks `skipped`, and `warnings` met in checking.  `--rpt` writes one
-// schematic's or board's as a report file in the text form KiCad writes one (see
-// erc::reportFile() and drc::reportFile()), and `--rpt-json` one schematic's in
-// its JSON form (erc::reportJson()), each created at the local time, listing the
-// checks the rules ignore; with `--all`, excluded violations too, and for a board
-// ignored ones.  A schematic's is positioned in `--units`, millimetres unless
-// asked.
-//
-// On a terminal, errors are labelled in red and warnings in yellow.  Net names are bold,
-// on their colour from the project if they have one, and layer names bold, on the colour
-// the default stylesheet draws them in, each as near as the terminal can show it (by
-// COLORTERM and TERM), in black or white as reads better.  `--colour`
-// says when: `auto`, the default, if standard output is a terminal, NO_COLOR is unset
-// or empty and TERM is not "dumb"; `always`, whatever those say; or `never`.
-//
-// Of a board, it lists errors first, then a summary saying how many of each there are and how
-// many checks ran, as not all are implemented yet.  Violations of one check between
-// the same nets are grouped, even just the one: a line with the file's name, the check
-// and the nets, less the path they share, and then an indented line for each, by layer
-// in the board's order and then by x and y, and a blank line after them.  Each gives its
-// position to 0.01 mm, padded for
-// any position on the board to line up, and its items by the last component of their
-// nets, in the order of the nets above, then its layer, by the name the board's layer
-// table gives it to show, F.Silkscreen for F.SilkS, say.  Text is quoted as it is
-// drawn, its variables expanded, up to the end of its first line and twenty characters,
-// with `...` if that leaves some out.  A clearance adds two lines
-// under that, its figures, to two places or as many more as tell them apart, and what
-// required it.  It
-// checks under the project (FILE.kicad_pro, else the board's namesake beside it, if
-// there is one) and the custom rules (FILE.kicad_dru, else the board's namesake).
-// It measures the zone fills stored in the file, as KiCad's own check does, so the
-// results compare with KiCad's; with `--refill-zones` it fills every zone first,
-// and says so, as those results do not.  Violations at ignore severity, excluded
-// ones and checks that did not run are only counted, unless `--all` lists them too.
-//
-// `--kicad-quirk NAME` reproduces one of KiCad's defects that the check otherwise
-// does not, so that its results compare with KiCad's (see drc::KiCadQuirk);
-// `--kicad-quirks` reproduces all of them.  Their names: `courtyard-inset`.
-//
-// Of a schematic, it checks the project's top-level sheets and those
-// below them, the annotation checks included, under the project: the one
-// `--project` names, else SCHEMATIC's
-// namesake beside it, else the one there that has it as a top-level sheet, if there
-// is one; without any, it checks SCHEMATIC and the sheets below it.  It lists by sheet
-// in page order, errors then warnings, a line each with the file's name, its label,
-// its position to 0.01 mm, the sheet's path and the violation (erc::describe());
-// then a summary as a board's.  `--all` lists ignored and excluded violations, and
-// the checks that could not run, too.
-//
-// Of symbols and footprints, it lists what KiCad 10's checkers find, unless
-// `--kicad 11`: a line each with the file's name, its label, the symbol or
-// footprint and what is wrong, a footprint's with its position to 0.01 mm; then a
-// summary of all the symbols, and one of all the footprints.  Nothing the Symbol
-// Checker finds is an error.  `--grid` is the Symbol Editor's horizontal grid in
-// millimetres, which no file holds: 1.27 unless given.  `--mask-expansion` is the
-// board setting for pads with none of their own, which only KiCad 11's checker
-// looks at: the project's board's, or 0 for a library's footprints, unless given.
-// A project's symbols are checked as its sheets hold them, each different
-// definition once.  The footprints on its board are checked as they are there,
-// those on the back as seen from the front, and those of one library footprint in
-// which the same is found are listed together with their references
-// (`Lib:R_0603 (R1, R2, R3 and 5 more)`); a missing courtyard is a warning there.
-// Those not on it yet are checked as their libraries have them, and not at all
-// with `--no-libraries`.
-//
-// For a schematic it compares each placed symbol's embedded definition with its library's
-// (lib_symbol_issues, lib_symbol_mismatch) and checks its variants' symbol
-// overrides (variant_symbol_invalid, variant_symbol_incompatible), finding
-// the libraries through the global symbol library table (`--sym-lib-table`,
-// else `sym-lib-table` in KiCad's settings directory: KICAD_CONFIG_HOME/10.0,
-// else the platform's) and the project's (`sym-lib-table` beside the
-// project).  It looks footprints up likewise (footprint_link_issues,
-// pin_map_bad_pad, pin_map_unmapped_pin) through `--fp-lib-table`, else the
-// settings directory's `fp-lib-table`, and the project's.  Their paths expand
-// KiCad's path variables (the process environment, `kicad_common.json` and the
-// stock defaults, libraryPaths::pathVariables(), historical names falling back
-// on current ones), then the project's text variables, then each `--var`;
-// KIPRJMOD is the project's directory.
-// `--no-libraries` reads no table, and so does not run those checks.
-//
-// `annotate` gives a reference to each symbol without a number in the hierarchy
-// with SCHEMATIC as its root, and in those of the project's other top-level
-// sheets, with Schematic::annotate(), and writes the schematic files that change
-// in place, as KiCad saves them: the top-level sheets', their sheets', and the
-// project's, which keeps the references given.  The project is as for `check` of a schematic.
-// Each schematic is written in the newest format of the KiCad major version its
-// own is in, so that an edit does not take it to a newer one: one in KiCad 10's
-// format is written in it, with a warning that it is out of date and `upgrade`
-// is recommended, and one in a newer format than KiCad 10's in the current one
-// (with a warning if that converts it).  One in an older format than KiCad 10's
-// is not written, and the run fails: `upgrade` it first.  The project file keeps
-// its schemas' versions.  `--dry-run` writes nothing.  `--sheet` looks at one sheet and those below it,
-// or with `--no-recurse` it alone, by its path as `check` writes it (`/Power/`;
-// `/Logic/Power/` when the project has several top-level sheets, Logic one) or its
-// instance path.  `--reset` numbers again the symbols that have a number,
-// keeping together the units that share a reference unless `--regroup`.
-// Symbols are numbered by page, then left to right (`--sort x`) or top to bottom
-// (`--sort y`), from the first free number after N (`--after`), or after the
-// page number times 100 or 1000 (N can be negative, but a symbol whose turn comes
-// below 0 is left without a number); `--no-reuse` gives no number given before that
-// no symbol has now.  Without these options the project's settings count.
-// `--clear` takes the number from every reference instead, leaving `R?`.
-// It writes to standard output a line for each reference changed, one for each
-// problem the annotation check then finds, and a summary.  Its exit status is
-// as `check`'s, 1 when that check finds errors (the files are still written).
-//
-// `renumberPages` gives each sheet of the project its own page number, with
-// Schematic::renumberPages(), and writes the schematic files that change in
-// place.  The project, its files, the formats they are written in and
-// `--dry-run` are as for `annotate`.  KiCad
-// finds these numbers whenever it loads a schematic with missing or repeated
-// ones, as plots, `check` and netlists here do, and only its editor saves them.
-// Other page numbers are left alone, so a second run changes nothing.
-// It writes to standard output a line for each number changed and a summary,
-// and its exit status is 0, or 2 when it could not be done.
-//
-// `modifyItems` changes the fields and attributes of the items PREDICATE
-// chooses, or replaces placed symbols and footprints, as TRANSFORM says, with
-// Schematic::modifyItems() or Board::modifyItems(), and writes the files that
-// change in place, each in the format `annotate` would write it in (a board in
-// that of the KiCad version it is in).  Every top-level item is looked at:
-// `@type` tells them apart, and an item whose type lacks an attribute the
-// predicate reads is not chosen.  PREDICATE and TRANSFORM are in the text forms
-// `QiCad/Schematic/ItemModification.hpp` and `QiCad/Board/ItemModification.hpp`
-// describe:
-//
-//   qicad modifyItems '$(Value) == "100nF" && $(Reference) ~~ "C.*" && $(Reference) != "C12"'
-//       '[Value = "1µF", Modification Count = 1 if $(Modification Count) == "" else number($(Modification Count)) + 1]' power.kicad_sch
-//   qicad modifyItems '@symbol == "Device:C"' '[@symbol = "Device:C_Small", Footprint = null]' power.kicad_sch
-//   qicad modifyItems '@type == "Wire" && @net == "GND"' '@lineWidth = 0.3' power.kicad_sch
-//   qicad modifyItems '@footprint ~~ "Resistor_SMD:R_0603.*" && $(Reference) ~~ "R.*"'
-//       '[@footprint = "Resistor_SMD:R_0402_1005Metric", @locked = true]' board.kicad_pcb
-//   qicad modifyItems '@type == "Segment" && @netClass == "Power"' '@lineWidth = 0.5' board.kicad_pcb
-//
-// (each one command line).  A shell expands `$(...)` and `$$` between double quotes,
-// so PREDICATE and TRANSFORM are best put between single ones, and their
-// strings between double.  The files are all schematics (or projects) or all
-// boards.
-//
-// The items of a schematic looked at are those on each SCHEMATIC; with
-// `--recursive`, and those on the sheets below it; with `--whole-project`, all
-// those of its project, which can then be named by its PROJECT.kicad_pro
-// instead.  An item is looked at on every use of its sheet, with the text
-// variables that use shows, so each SCHEMATIC is read as a sheet of its
-// project: that whose file, or a top-level sheet's, it is (as for `annotate`);
-// else, for a sheet below those, the project in the nearest directory, from
-// its own up, that has any whose hierarchy has it; else by itself, with a
-// warning.  A replacing symbol is found in the symbol libraries, as for `check`:
-// those of the project's table and the global one (`--sym-lib-table FILE` for
-// another), their URIs expanded with `--var` as there.
-//
-// Each board is read with its project (`--project FILE`, else its namesake
-// beside it, if there is one), whose text variables and net classes its items
-// read.  A replacing footprint is found in the footprint libraries, as for
-// `exportStep`: those of the project's table and the global one
-// (`--fp-lib-table FILE` for another), their URIs expanded with `--var`.
-//
-// Every file is read and changed before any is written, and none is if any
-// cannot be; `--dry-run` writes nothing.  It writes to standard output a line
-// for each field and attribute changed and a summary, and its exit status is
-// 0, or 2 when it could not be done.
-//
-// Each takes a project or schematic (every top-level sheet of its project, and
-// every sheet below them), a board, or both, in either order: the project or
-// schematic named, else the board's namesake project, else its namesake
-// schematic, read as for `modifyItems`; the board named, else the project's
-// namesake board (the schematic's, with no project).
-//
-// `updateBoard` updates the board from its schematic (Update PCB from
-// Schematic, with Board::updateFromSchematic()).  Footprints added or replaced come from the footprint
-// libraries, as for `modifyItems`.  The options are those of KiCad's dialog,
-// each starting as it does: `--relink` matches footprints to symbols by
-// reference, `--keep-footprints` keeps footprints whose assignment changed,
-// `--delete-unused` deletes footprints with no symbol, `--override-locks`
-// lets locked footprints be replaced and deleted, `--group` puts footprints in
-// their symbols' groups, `--keep-fields` leaves fields but Reference and Value
-// alone, and `--remove-extra-fields` removes the fields symbols lack.
-// `--variant NAME` takes the schematic's fields in that variant.
-//
-// `updateSchematic` updates the schematic from the board (Update Schematic from
-// PCB, with Schematic::updateFromBoard()).  Everything is updated unless an option
-// says not: `--no-references`, `--no-values`, `--no-footprints`,
-// `--no-attributes`, `--no-other-fields` and `--no-net-names`, and net changes
-// are explained by swapping units and pins where they can be unless
-// `--no-unit-swaps` or `--no-pin-swaps`; pins are swapped only with
-// `--allow-pin-swaps`, as KiCad's own setting defaults to forbidding it.
-// `--relink` matches by reference, leaving references alone, then relinks the
-// board, writing it too.
-//
-// Both write the files that change in place, as `modifyItems` does, and nothing
-// with `--dry-run`.  They write to standard output a line for each warning, as
-// `check` does (`board.kicad_pcb: warning: (21.00, 8.00) R1: ...`, at the
-// position of the footprint with the reference it is about, if one has it),
-// before it a line for each change with `--verbose`, and a summary, and their exit status is 0, or 2 when it could
-// not be done.
-//
-// `boardSetting` and `schematicSetting` list, read and change the settings of
-// a board or schematic, with Board::settings() and Schematic::settings(): those
-// its own file holds (`setup.pad_to_mask_clearance`, `paper`,
-// `title_block.rev`) and those of its project it reads
-// (`board.design_settings.rules.min_clearance`, `schematic.connection_grid_size`,
-// `erc.rule_severities.pin_not_connected`, `text_variables.VERSION`), each
-// named by its path in the file holding it, as `QiCad/Settings.hpp` describes.
-// A layer, stackup layer, property, net class or other entry of a list is
-// named by its own name, dots and spaces and all (`layers.F.Cu.type`,
-// `setup.stackup.layers.dielectric 1.epsilon_r`, `property.REV`,
-// `net_settings.classes.Power.clearance`); a further section of a dielectric by
-// its number from 1 (`setup.stackup.layers.dielectric 1.sections.1.thickness`);
-// and a member of `pcbplotparams`, which is kept rather than interpreted, by its
-// keyword (`setup.pcbplotparams.outputdirectory`).
-//
-//   qicad boardSetting ls board.kicad_pcb
-//   qicad boardSetting ls board.kicad_pcb board.design_settings.rules
-//   qicad boardSetting get board.kicad_pcb setup.pad_to_mask_clearance
-//   qicad boardSetting set board.kicad_pcb board.design_settings.rules.min_clearance 0.15
-//   qicad boardSetting set board.kicad_pcb layers.In1.Cu.type power
-//   qicad boardSetting set board.kicad_pcb "setup.stackup.layers.dielectric 1.material" FR408
-//   qicad schematicSetting set power.kicad_sch title_block.rev B
-//   qicad schematicSetting unset power.kicad_sch schematic.connection_grid_size
-//
-// A board's project is `--project FILE`, else its namesake beside it; a
-// schematic's is found as for `modifyItems`, so a sheet below the top-level
-// ones has its project's settings.  Without one, the project's settings
-// have their defaults and cannot be changed.
-// `ls` lists the settings at one level, every one known and every one stored:
-// the top, or with NAME (`/` for the top) the group so named, or the setting.
-// It gives one a line, by its name at that level: a setting's value and its
-// unit, or its default followed by `(default)`, or `(unset)`; and for a group
-// below, how many settings it holds.  `--recursive` lists, by their whole
-// names, every setting at or below the level instead; `--set` only those
-// stored; `--long` adds for each setting a line saying which file holds it,
-// its type and what it does.  `get` writes the value, else the default, alone
-// (a string as it is, anything else as JSON), and its exit status is 1 when
-// there is neither.  `set` gives a setting VALUE: `true` or `false` (or `yes`
-// or `no`), a number (in the setting's unit), text, `X,Y` for a point, or JSON
-// for a list or group; `unset` removes it, so its default is in effect.  Each
-// changes the file holding the setting, and writes it in place unless
-// `--dry-run`: the project keeping its schemas' versions, and the board or
-// schematic in the format of its KiCad version as `modifyItems` writes
-// it.  Only the forms holding settings are read from a board or schematic
-// (Board::readSettings()), and only the one changed is written into it, the
-// rest of the file left as it is (Board::writeSettings()); unless that would be
-// in another format version than the rest, when it is all read and written.  It says
-// what changed, as `FILE: NAME: BEFORE -> AFTER`.  What follows
-// NAME is VALUE, whatever it looks like (`-5`, `-n`, `--dry-run`); options go
-// before it or after.  A `--` before that ends the options.  The exit status is
-// 0, or 2 when it could not be done.
-//
-// `interact` takes over the terminal for a menu of the settings (see
-// SettingsMenu.hpp), level by level as `ls` lists them, in columns of name,
-// type and value, with what each is below.  Return opens a group, or changes a
-// setting in its place: a yes/no is turned over, one of a few values (a layer's
-// type, a rule's severity) chosen from a list below it, a colour picked on a
-// screen of RGB or HSL and opacity sliders, and any other typed where its value is, `e`
-// typing one for any.  Esc goes back up a level; Right and Left unfold and
-// fold a group in place.  A list or map has an Add row at its top, and each
-// entry a Delete row in its own menu (or `d`).  `/` finds settings by words of
-// their names, `u` unsets one, `z` and `y` undo and redo, `s` saves as `set`
-// writes, and `q` quits, asking whether to save any changes.  `*` marks what
-// changed since saved.  Its exit status is 0, or 2 when there is no terminal.
-//
-// `assignFootprints` takes over the terminal for a list of the components of
-// the project (see FootprintAssigner.hpp), those that go on the board, in
-// rows of those alike: of one symbol, with the same fields, each row saying
-// what tells it from the others of its symbol.  The rows are in sections by
-// their references' letters (IEEE 315-1975's class letters, and
-// others in common use: Capacitors, Capacitor networks, Resistors), folded at first:
-// Right unfolds one and Left folds it, and Return shows it alone.  `g` groups rows, Space
-// marking them and Return joining them (`g` on a grouped row takes it apart
-// again), and `s` splits a row's components off, `c` into a new row and `m`
-// into another.  `w` saves the footprints given since last saved, setting each
-// component's Footprint field on every unit as `modifyItems` would (so a
-// sheet used more than once cannot have its uses given different ones), and
-// writing the files that changes as it writes them; `q` asks first whether to
-// save any not saved.  What is logged meanwhile is logged on quitting.
-// Return on a row opens the footprint picker: the footprint
-// libraries, as `check` finds them (`--fp-lib-table` and `--var` as for it), in
-// a column, `All` first then by name, beside the footprints of the one
-// chosen.  The arrows, PageUp, PageDown, Home and End choose, and Return
-// gives the footprint to the row's components.  `q` quits.  A schematic is taken with its project as
-// `modifyItems` finds it.  Its exit status is 0, or
-// 2 when the schematic cannot be read or there is no terminal.
-//
-// `installLibrary` fetches the library, or collection of libraries (symbol,
-// footprint and 3D model `.3dshapes` libraries), at URL and
-// installs it with LibraryManager::install: an archive over http, https or ftp
-// (zip, 7z, tar, gz, bz2, xz, lz, zst), or a `.git` repository over http, https
-// or ssh.  It goes in DIRECTORY, else in libqicad's directory for the user
-// (LibraryManager::storageDirectory()) under the name the URL gives it
-// (LibraryManager::installationName()).  When a clone must authenticate, SSH
-// tries the agent's keys, then asks on the terminal for a key file and its
-// passphrase; HTTP asks for a user name and password (or token).  A server
-// whose identity cannot be verified (an SSH host not in `~/.ssh/known_hosts`)
-// is gone on with only if the terminal says so.  Without a terminal, nothing
-// is asked.  When standard error is a terminal, a clone shows its progress as
-// git does (`Cloning into`, the server's `remote:` text, `Receiving objects`,
-// `Resolving deltas` and, when it takes a while, `Updating files`), and a
-// download a progress bar.  The libraries installed are printed, a line each.
-// `exportStep` and `exportGltf` look in installed 3D model libraries for a
-// footprint's model `.../NAME.3dshapes/FILE` found nowhere else.
+/// @file
+/// qicad: validate or round-trip KiCad files, draw a board to PDF,
+/// PostScript, SVG or PNG, export its Gerber and drill files, or check
+/// schematics, boards, libraries and projects.
+///
+///       qicad [-l|--lenient] [-n|--dry-run] [-T|--timing] [-v|--verbose] COMMAND ...
+///       qicad [COMMAND] -h|-?|--help
+///
+/// where COMMAND is one of:
+///
+///       validate FILE|DIRECTORY...
+///       roundtrip INPUT OUTPUT
+///       upgrade [--project FILE.kicad_pro] FILE|DIRECTORY...
+///       downgrade --to VERSION [--force] [--project FILE.kicad_pro] FILE|DIRECTORY...
+///       exportPdf [--refill-zones] [--net-colours]
+///                 [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
+///       exportPdf [--project FILE.kicad_pro] [--stylesheet FILE.json]
+///                 SCHEMATIC.kicad_sch OUTPUT.pdf
+///       exportPs [--refill-zones] [--net-colours]
+///                [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps
+///       exportSvg [--refill-zones] [--net-colours]
+///                 [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]
+///                 BOARD.kicad_pcb OUTPUT.svg
+///       exportPng [--refill-zones] [--net-colours]
+///                 [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
+///                 BOARD.kicad_pcb OUTPUT.png
+///       check [--json | --rpt | --rpt-json] [--colour auto|always|never] [OPTION]...
+///             SCHEMATIC.kicad_sch|BOARD.kicad_pcb|PROJECT.kicad_pro|
+///             LIBRARY.kicad_sym|LIBRARY.kicad_symdir|FOOTPRINT.kicad_mod|LIBRARY.pretty...
+///             for schematics, boards and projects: [--all] [--project FILE.kicad_pro]
+///             for schematics and projects: [--sym-lib-table FILE] [--fp-lib-table FILE]
+///                                          [--var NAME=VALUE]... [--no-libraries]
+///             for schematics: [--units mm|in|mils]
+///             for boards and projects: [--refill-zones] [--rules FILE.kicad_dru]
+///                                      [--kicad-quirk NAME]... [--kicad-quirks]
+///             for symbols, footprints and projects: [--kicad 10|11]
+///             for symbols: [--symbol NAME]...
+///             for symbols and projects: [--grid MM]
+///             for footprints and projects: [--mask-expansion MM]
+///       annotate [--sheet PATH [--no-recurse]]
+///                [--reset [--regroup]] [--sort x|y] [--numbering first-free|sheet-x100|sheet-x1000]
+///                [--after N] [--reuse | --no-reuse]
+///                PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
+///       annotate --clear [--sheet PATH [--no-recurse]]
+///                PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
+///       renumberPages [--dry-run]
+///                     PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
+///       modifyItems [--recursive | --whole-project]
+///                   [--sym-lib-table FILE] [--var NAME=VALUE]...
+///                   PREDICATE TRANSFORM SCHEMATIC.kicad_sch...
+///       modifyItems --whole-project [--sym-lib-table FILE] [--var NAME=VALUE]...
+///                   PREDICATE TRANSFORM PROJECT.kicad_pro...
+///       modifyItems [--project FILE.kicad_pro]
+///                   [--fp-lib-table FILE] [--var NAME=VALUE]...
+///                   PREDICATE TRANSFORM BOARD.kicad_pcb...
+///       updateBoard [--relink] [--keep-footprints] [--delete-unused]
+///                   [--override-locks] [--group] [--keep-fields] [--remove-extra-fields]
+///                   [--variant NAME] [--fp-lib-table FILE] [--var NAME=VALUE]...
+///                   [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]
+///       updateSchematic [--relink] [--no-references] [--no-values]
+///                       [--no-footprints] [--no-attributes] [--no-other-fields] [--no-net-names]
+///                       [--no-unit-swaps] [--no-pin-swaps] [--allow-pin-swaps]
+///                       [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]
+///       exportGerbers [--refill-zones] [--project FILE.kicad_pro]
+///                     [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
+///                     [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
+///                     [--use-drill-file-origin] [--exclude-refdes] [--exclude-value]
+///                     [--sketch-pads-on-fab-layers] [--hide-dnp-on-fab] [--no-crossout-dnp-on-fab]
+///                     [--variant NAME] BOARD.kicad_pcb DIRECTORY
+///       exportDrill [--project FILE.kicad_pro] [--format excellon|gerber]
+///                   [--drill-origin absolute|plot] [--units mm|in]
+///                   [--zeros decimal|suppressleading|suppresstrailing|keep] [--mirror-y]
+///                   [--minimal-header] [--separate-th] [--oval-format alternate|route]
+///                   [--gerber-precision 5|6] [--report] [--report-path FILE]
+///                   BOARD.kicad_pcb DIRECTORY
+///       exportBom [--project FILE.kicad_pro] [--variant NAME]
+///                 --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY
+///       exportPlacement [--project FILE.kicad_pro] [--variant NAME]
+///                       --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY
+///       exportStep [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]
+///                  [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]
+///                  [--no-inner-copper] [--no-silkscreen] [--no-soldermask]
+///                  [--no-finish] [--no-solder] [--solder-through-hole] [--net-filter LIST] [--no-cut-vias-in-body]
+///                  [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]
+///                  [--drill-origin | --grid-origin]
+///                  [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
+///                  [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
+///                  [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
+///       exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]
+///                  [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]
+///                  BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
+///       boardSetting [--project FILE.kicad_pro] ls [--long] [--set] [--recursive] BOARD.kicad_pcb [NAME]
+///       boardSetting [--project FILE.kicad_pro] get BOARD.kicad_pcb NAME
+///       boardSetting [--project FILE.kicad_pro] set BOARD.kicad_pcb NAME VALUE
+///       boardSetting [--project FILE.kicad_pro] unset BOARD.kicad_pcb NAME
+///       boardSetting [--project FILE.kicad_pro] interact BOARD.kicad_pcb
+///       schematicSetting [the same, with SCHEMATIC.kicad_sch for BOARD.kicad_pcb]
+///       assignFootprints [--fp-lib-table FILE] [--var NAME=VALUE]...
+///                        PROJECT.kicad_pro | SCHEMATIC.kicad_sch
+///       installLibrary [--to DIRECTORY] URL
+///
+/// Most options have a one-letter form too (shortOptions() below).  Several can be
+/// given together, `-nv` for `-n -v`, and the last of them can take a value, as the
+/// next argument: `-p FILE` or `-zp FILE`, not `-pFILE`.  `-D` (`--var`) is the
+/// exception, its value following it at once: `-DNAME=VALUE`, not `-D NAME=VALUE`.
+/// `-p` (`--project`), `-s` (`--stylesheet`), `-z` (`--refill-zones`), `-u`
+/// (`--units`), `-D` (`--var`), `-F` (`--fp-lib-table`), `-S` (`--sym-lib-table`)
+/// and `-V` (`--variant`) are the same in every command that has them.  The usage
+/// of each command, which `qicad COMMAND --help` writes to standard output, lists
+/// all of its own.
+///
+/// The options that come before the command are the tool's, for any command:
+/// `--lenient` skips what cannot be read, with a warning, rather than fail, and
+/// `--dry-run` says what would change but writes nothing.  A command that writes
+/// files but has no dry run refuses it.
+///
+/// Progress, warnings and errors are logged on standard error, a line each
+/// giving the time, the level, the component (read, write, zones, export, drc, check,
+/// annotate, pages, symbols, assign, upgrade or timing) and the message.
+///
+/// `--verbose`, an option of the tool that comes before the command, logs the
+/// library's debugging messages too, whatever the command, has `check` log the
+/// electrical and design rule checks that did not run, with why (unless `--all`,
+/// which lists them in the report), and has `updateBoard` and `updateSchematic`
+/// list each change they make.
+///
+/// `--timing`, another that comes before the command, logs the
+/// wall-clock time each stage took as it ends (reading each file, filling zones,
+/// drawing and writing the drawing, checking design rules, writing each output),
+/// then the whole run's.
+///
+/// FILE / INPUT / OUTPUT must end in .kicad_pro, .kicad_prl, .kicad_pcb, .kicad_mod, .kicad_sch,
+/// .kicad_sym, .kicad_dru, .kicad_wks, .kicad_jobset or .kicad_dbl, be named fp-lib-table or sym-lib-table, or be a
+/// directory: a design block if its name ends in .kicad_block, a design-block library if it ends in
+/// .kicad_blocks, a symbol library if it ends in .kicad_symdir, a footprint library otherwise.  A
+/// footprint file is round-tripped with its board-instance members; a footprint library's items are
+/// written in library context into OUTPUT (created if missing), leaving other files there alone.  A
+/// symbol library is written into OUTPUT (created if missing) member by member, leaving other files
+/// there alone.  A design block is written as OUTPUT (named after it); a design-block library's blocks
+/// are written into OUTPUT (created if missing), leaving other entries there alone.  A block with
+/// problems (lenient mode) is reported and not written.
+///
+/// `upgrade` writes each file that is in an older format in the newest one this
+/// library writes (the versions docs/Using the Library.md lists), in place, keeping its layout where
+/// it can, and leaves alone those already in it, and any in a newer one, with a
+/// warning.  DIRECTORY is a library or a design block, whose files are all read and
+/// converted before any is written.  What an older root schematic records for its
+/// whole project is moved to the symbols and sheets it is for, under the project's
+/// name (FILE.kicad_pro's, else that of the one `exportPdf` finds), and the files
+/// below it that this changes are written with it; a root that records anything
+/// for other files is refused without a project.  Projects and local state
+/// (.kicad_pro, .kicad_prl) have their settings converted, each versioned group
+/// from its own version, by the documented migrations; those without a version, or
+/// older than the first migration, are refused, as are projects whose mask and
+/// paste settings have since moved to the board.  `--dry-run` converts everything
+/// but writes nothing.  What `--lenient` skips on reading, each with a warning, is
+/// not always written.  It writes to standard output a line for each file
+/// upgraded, with its versions, and a summary.  Its exit status is 0, or 1 if any
+/// FILE or DIRECTORY could not be upgraded; the others still are.
+///
+/// `downgrade` writes each file that is in a newer format than KiCad VERSION (a
+/// major version: 10 is the only one) reads in the newest one it does, in place,
+/// as `upgrade` does, and leaves the others alone.  What that version has no place
+/// for is refused, with the reason, and nothing of that FILE or DIRECTORY is
+/// written.  Whether KiCad VERSION understands some things is not documented, such
+/// as which item properties its design rules read beyond the documented baseline:
+/// those are refused too, unless `--lenient`, which writes them as they are, with a
+/// warning.  KiCad 10 reads no editing-lock member on schematic items, fields or
+/// groups, so removing an effective lock is a known loss of editing behavior:
+/// refused, or written with a warning under `--lenient`.  Projects and local state
+/// are checked member by member even when their schemas already match the target,
+/// as a file at them can still carry settings KiCad 10 ignores or interprets
+/// differently, and one whose root version is missing or 0 has no usable schema at
+/// all; those fail an exact run, and `--lenient` passes them through unchanged with
+/// a warning.  Jobsets are checked the same way: a saved job option, such as an
+/// IPC-2581 export's data set or variant selection, can be later than the baseline
+/// whatever the jobset's schema, and a job whose type has no documented 10.0.0
+/// execution schema is unverified even when KiCad registers it.  Members this
+/// library does not interpret are kept as opaque data, and their effect in either
+/// release is not established; those fail an exact run too, and `--lenient` passes
+/// them through unchanged with a warning.  What is left out without changing the
+/// design, such as later visibility categories in local state, is said in a warning.
+/// Design rules are checked whatever their version, as it does not say what they
+/// need, and are written with the version KiCad 10 uses; their area tests are judged
+/// against its dedicated DRC checks, and other callers of a rule, such as rule
+/// inspection, previews, router queries and zone refill, are outside that claim.
+/// A standalone rule file cannot settle what an area selector matches, so those
+/// calls are reported with the receiver verified and the rest conditional on the
+/// board.  `--project FILE.kicad_pro` names the project whose board, the one of
+/// the same name beside it, the selectors are matched against: one that matches
+/// none of its zones and rule areas is false in both releases, and one that
+/// matches only rule areas, the board's own or those of footprints turned by a
+/// whole number of right angles, keeps its result; a copper zone, or a rule area
+/// whose outline the frame conversion rounds, is reported.  The run fails without
+/// the project or its board.  `--force` writes each file whatever the checks find,
+/// each finding said in a warning: what KiCad VERSION cannot read, such as net
+/// chains, ellipses, rules it cannot compile and forms unknown here from a newer
+/// file, is left out so that it can open the file, and the rest is written as it
+/// is.  The exit status then follows the files it could not read or write, not
+/// the findings.  Its output and exit status are as `upgrade`'s.
+///
+/// `exportPdf` draws the zone fills cached in the file.  With `--refill-zones` it
+/// first refills every zone (Board::refillZones()), so the plot shows the
+/// fills this library makes rather than those cached in the file (hatched
+/// and thieving zones, which it does not fill yet, keep theirs), under
+/// the project (FILE.kicad_pro, else the board's namesake beside it, if there
+/// is one) and the custom rules beside the board (its namesake .kicad_dru, if
+/// there is one).  Drawing a board with and without it compares KiCad's
+/// fills with this library's.  It then writes the board's copper with
+/// Board::exportPdf: a white page for each copper layer, in stack order, at
+/// one scale across the pages, each layer filled in the plain copper colour,
+/// vias in it too, and non-plated holes in dark grey (plated holes show the
+/// page).
+/// `exportPdf` of a schematic draws its project's top-level sheets and those below
+/// them with Schematic::exportPdf: a page for each use of a sheet, in the
+/// stylesheet's schematic styles (the library's defaults without `--stylesheet`).
+/// The project is FILE.kicad_pro, else the schematic's namesake beside it, else the
+/// one there that has it as a top-level sheet, if there is one; without any, the
+/// schematic and the sheets below it are drawn.  `--refill-zones` and
+/// `--net-colours` do not apply.
+/// `exportPs` draws the same as PostScript with Board::exportPostScript.
+/// `exportSvg` draws page `--page` (from 0, default 0) of the same as an SVG
+/// with Board::exportSvg.
+/// `exportPng` draws the same, then renders one page of it with
+/// Board::exportPng: page `--page` (from 0, default 0) at `--dpi` dots per
+/// inch (default 300).
+/// `exportGerbers` writes a Gerber file for each layer, and the Gerber job
+/// file, into DIRECTORY with Board::exportGerbers, named after the board file.
+/// The settings are a fresh plot job's (see board::GerberOptions); the
+/// switches change them, `--layers` and `--common-layers` taking comma-separated
+/// layer names or groups (`*.Cu`, `*.Mask`, ...).  It plots the zone fills
+/// stored in the file, or with `--refill-zones` refills them first as
+/// `exportPdf` does, under the project and custom rules.  The custom rules beside
+/// the board (its namesake .kicad_dru, if there is one) also set the solder mask's
+/// and paste's openings, where they have rules for those.
+/// `exportDrill` writes the drill files into DIRECTORY with Board::exportDrill,
+/// named after the board file, its settings a fresh drill job's (see
+/// board::DrillOptions) but in millimetres unless `--units in`; `--report`
+/// adds the drill report, at `--report-path` when given.  Vias without a drill
+/// take their net class's from the project.
+/// `exportBom` and `exportPlacement` write the bill of materials and the
+/// placement (pick-and-place) file into DIRECTORY with Board::exportBom and
+/// Board::exportPlacement, laid out as the vendor's assembly profile says
+/// (docs/Assembly Profile Format.md): `--profile` takes a profile's name, looked
+/// up as board::AssemblyProfile::named() does, or a path to one (any name
+/// ending `.json` or holding a directory).  The files are named after the board
+/// file, its footprints' text under `--variant`.
+/// `exportStep` writes the board as a STEP model with Board::exportStep, its
+/// settings a fresh 3D export job's (see board::StepOptions) as `kicad-cli pcb
+/// export step` names them, gzipped when OUTPUT ends in .stpz.  Its parts take
+/// their materials from the stylesheet's `3d` section (`--stylesheet`, else the
+/// library's defaults), where the mask, silkscreen, finish and solder
+/// thicknesses can also be set.  Unlike `kicad-cli`, it exports by default the
+/// tracks, pads, zones, inner copper, silkscreen, solder mask, exposed copper's surface
+/// finish and solder on the paste openings (the last two this library's
+/// additions), each via cut through the board and filled, as is each via in a
+/// pad (thermal vias in an exposed pad, plated over: this library's addition);
+/// `--no-tracks`, `--no-pads`, `--no-zones`, `--no-inner-copper`, `--no-silkscreen`,
+/// `--no-soldermask`, `--no-finish`, `--no-solder`, `--no-cut-vias-in-body`
+/// and `--no-fill-all-vias` leave each out.  `--solder-through-hole` adds solder on plated
+/// through-hole pads, on the side of the board opposite their component, where
+/// a wave or hand-soldered joint forms (StepOptions::solderThroughHole): on each
+/// such pad of a footprint with the `through_hole` attribute, and on those of a
+/// footprint with the `smd` attribute that share no number with its
+/// surface-mount pads (not thermal vias), a washer as thick as the stencil,
+/// marking the joint.  Each part's touching bodies are united, the copper
+/// one `Copper` part with a solid for each connected piece, unless
+/// `--no-fuse-shapes`; `--fuse-shapes`, KiCad's switch, asks for what is
+/// already the default here.  `--net-filter` takes comma-separated wildcard
+/// patterns; `--user-origin` a point such as `25x40mm` (millimetres without a
+/// unit).  It exports the zone fills stored in the file, or with
+/// `--refill-zones` refills them first as `exportPdf` does.  The custom rules
+/// beside the board set the mask's and paste's openings as for `exportGerbers`.
+/// Footprints'
+/// STEP models are copied in unless `--no-components` or `--board-only`;
+/// `--component-filter` takes wildcard patterns of references separated by
+/// commas or spaces.  As with `kicad-cli`, a VRML model is replaced by the
+/// STEP file beside it only with `--subst-models`.  Model paths are expanded
+/// with KiCad's configured path variables (as `check` finds them), the
+/// project's directory as `KIPRJMOD`, and each `--var`, which wins; a
+/// relative one is also looked for in its footprint's library, found through
+/// `--fp-lib-table`, else the settings directory's table, and the project's.
+/// Models that cannot be used are left out with a warning on standard error,
+/// one for each footprint, as `check` lists what it finds: the board's
+/// file name, `warning`, the footprint's position to 0.01 mm, its reference,
+/// the model and why (`board.kicad_pcb: warning: (21.00, 8.00) R1: the 3D
+/// model X.wrl was not found`), the label yellow on a terminal unless NO_COLOR
+/// is set or TERM is "dumb".  A footprint naming no model at all is listed the
+/// same way (`R1: the footprint L:R has no 3D model`).
+/// `exportGltf` writes the same model as glTF 2.0 with Board::exportGltf,
+/// binary for `.glb` and JSON for `.gltf`: each part a mesh, its curves
+/// divided to within `--max-error` millimetres (0.001 unless given), with the
+/// stylesheet's materials, and each footprint's STEP models meshed alike, with
+/// their files' colours.  It takes exportStep's options and defaults, footprint
+/// models' included, and warns of the models it leaves out as exportStep does,
+/// and of what in a model's file cannot be meshed.  `--estimate-materials`
+/// gives the models' surfaces the materials their colours suggest (tinned
+/// leads, gold contacts, moulded bodies: metals metallic, each as rough as it
+/// is likely to be, plastics stippled and metals grained), and takes a light
+/// grey or white body folded from a sheet 0.4 mm thick or less for sheet metal
+/// (a shield, a jack's shell), as their files name none (Board::gltfData()).
+/// The board's materials have the stylesheet's surfaces, by default each
+/// subtle.  The solder paste is shown melted (GltfOptions::meltSolder): each
+/// deposit the shape its molten solder takes on its pad, climbing the leads
+/// standing in it (the models' metal-coloured faces and sheet metal), to
+/// within `--solder-max-error` millimetres (0.005 unless given), as the
+/// stylesheet's `3d.reflow` says it melts; paste that would bridge two pieces
+/// of metal, or that it cannot melt, is left as printed with a warning.  With
+/// `--solder-through-hole` each through-hole pad's washer is melted too: the
+/// solder fills the barrel round the pin standing in the hole and makes a
+/// fillet from the pad's edge up the part of the pin that pokes through, or
+/// with no pin fills the barrel and domes over the pad; it holds the barrel's
+/// gap round the pin and a fillet as wide as the pad's ring
+/// (docs/SolderReflow.md, §11), and any paste on that side of the pad.  A pin
+/// that ends inside its hole, crosses its edge or runs off its pad, or metal
+/// joining another pad's, keeps its washer, with a warning.
+/// `--no-melt-solder` leaves all of it as printed.  The images it makes from
+/// the materials' numbers (surfaces' roughness and bumps) are kept for later
+/// runs in `--image-cache`'s directory, else in `Textures` in this library's
+/// user storage directory
+/// (LibraryManager::storageDirectory(): `~/Library/Application Support/libqicad`
+/// on macOS, `%LOCALAPPDATA%\libqicad` on Windows, `$XDG_DATA_HOME/libqicad`
+/// (else `~/.local/share/libqicad`) on Linux).
+/// `--stylesheet` draws in the styles of a stylesheet file (see
+/// Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
+/// settings.  Zones it asks to be refilled are refilled as `--refill-zones`
+/// refills them, and it is read leniently under `--lenient`.
+/// `--net-colours` fills each part on a net, vias included, in that net's
+/// colour from the project's `net_colors`, else in its net class's
+/// `pcb_color`; a fully transparent colour counts as none (this tool's
+/// convention).  The project is FILE.kicad_pro, or the board's namesake
+/// beside it.  A net colour wins over a layer colour.
+///
+/// `check` checks each file as what it is, and writes what it finds to standard
+/// output.  It changes nothing.
+///  * A schematic has its electrical rules checked, and a board its design rules.
+///  * A symbol library (a file, a directory or one file of such a directory) has
+///    each of its symbols checked as KiCad's Symbol Checker does, or with
+///    `--symbol` only those named.
+///  * A footprint, or each one of a footprint library, is checked as KiCad's
+///    Footprint Checker does.
+///  * A project has all four: its schematics, its board (its namesake), the
+///    symbols its sheets use, and the footprints on its board and those its
+///    symbols name that are not on it yet.  One without a schematic or a board
+///    has the other checked.  It gets one report of every issue: errors first,
+///    wherever they are, then warnings, then one summary.
+/// The kind is told by the file's suffix, or for a directory with another by what
+/// is in it.  An option that none of the files use is refused.
+///
+/// Its exit status is 0 if there are no errors, 1 if there are any, and 2 if any
+/// file could not be read or checked; the others still are.  Warnings, ignored
+/// and excluded violations do not make it fail.
+///
+/// `--json` writes whole reports instead: for one file its own, and for several
+/// `{"files": [...]}`, libraries last, without those that could not be checked.
+/// A board's is drc::encode()'s with its path as `board`; a schematic's is
+/// erc::encode()'s with the path of the first top-level sheet as `schematic`; a
+/// library's or footprint's is `{"file": PATH, "symbols": [...]}` or
+/// `"footprints"`, each as symbolChecker::encode() or footprintChecker::encode()
+/// gives it, with its `name`.  A project's has its path as `project`; `complete`,
+/// false if anything could not be checked; `totals`; what was `checked` (the
+/// `schematic` and `board`, and how many `symbols` and `footprints`); and all its
+/// `issues` in one list, errors first, each with the `file` and the kind of thing
+/// it was `found_in` (`schematic`, `board`, `symbol` or `footprint`), its `check`,
+/// `severity` and `description`, and what else the report it is from gives; the
+/// name of a `symbol` or `footprint`, with the `references` of those on the board;
+/// then the checks `skipped`, and `warnings` met in checking.  `--rpt` writes one
+/// schematic's or board's as a report file in the text form KiCad writes one (see
+/// erc::reportFile() and drc::reportFile()), and `--rpt-json` one schematic's in
+/// its JSON form (erc::reportJson()), each created at the local time, listing the
+/// checks the rules ignore; with `--all`, excluded violations too, and for a board
+/// ignored ones.  A schematic's is positioned in `--units`, millimetres unless
+/// asked.
+///
+/// On a terminal, errors are labelled in red and warnings in yellow.  Net names are bold,
+/// on their colour from the project if they have one, and layer names bold, on the colour
+/// the default stylesheet draws them in, each as near as the terminal can show it (by
+/// COLORTERM and TERM), in black or white as reads better.  `--colour`
+/// says when: `auto`, the default, if standard output is a terminal, NO_COLOR is unset
+/// or empty and TERM is not "dumb"; `always`, whatever those say; or `never`.
+///
+/// Of a board, it lists errors first, then a summary saying how many of each there are and how
+/// many checks ran, as not all are implemented yet.  Violations of one check between
+/// the same nets are grouped, even just the one: a line with the file's name, the check
+/// and the nets, less the path they share, and then an indented line for each, by layer
+/// in the board's order and then by x and y, and a blank line after them.  Each gives its
+/// position to 0.01 mm, padded for
+/// any position on the board to line up, and its items by the last component of their
+/// nets, in the order of the nets above, then its layer, by the name the board's layer
+/// table gives it to show, F.Silkscreen for F.SilkS, say.  Text is quoted as it is
+/// drawn, its variables expanded, up to the end of its first line and twenty characters,
+/// with `...` if that leaves some out.  A clearance adds two lines
+/// under that, its figures, to two places or as many more as tell them apart, and what
+/// required it.  It
+/// checks under the project (FILE.kicad_pro, else the board's namesake beside it, if
+/// there is one) and the custom rules (FILE.kicad_dru, else the board's namesake).
+/// It measures the zone fills stored in the file, as KiCad's own check does, so the
+/// results compare with KiCad's; with `--refill-zones` it fills every zone first,
+/// and says so, as those results do not.  Violations at ignore severity, excluded
+/// ones and checks that did not run are only counted, unless `--all` lists them too.
+///
+/// `--kicad-quirk NAME` reproduces one of KiCad's defects that the check otherwise
+/// does not, so that its results compare with KiCad's (see drc::KiCadQuirk);
+/// `--kicad-quirks` reproduces all of them.  Their names: `courtyard-inset`.
+///
+/// Of a schematic, it checks the project's top-level sheets and those
+/// below them, the annotation checks included, under the project: the one
+/// `--project` names, else SCHEMATIC's
+/// namesake beside it, else the one there that has it as a top-level sheet, if there
+/// is one; without any, it checks SCHEMATIC and the sheets below it.  It lists by sheet
+/// in page order, errors then warnings, a line each with the file's name, its label,
+/// its position to 0.01 mm, the sheet's path and the violation (erc::describe());
+/// then a summary as a board's.  `--all` lists ignored and excluded violations, and
+/// the checks that could not run, too.
+///
+/// Of symbols and footprints, it lists what KiCad 10's checkers find, unless
+/// `--kicad 11`: a line each with the file's name, its label, the symbol or
+/// footprint and what is wrong, a footprint's with its position to 0.01 mm; then a
+/// summary of all the symbols, and one of all the footprints.  Nothing the Symbol
+/// Checker finds is an error.  `--grid` is the Symbol Editor's horizontal grid in
+/// millimetres, which no file holds: 1.27 unless given.  `--mask-expansion` is the
+/// board setting for pads with none of their own, which only KiCad 11's checker
+/// looks at: the project's board's, or 0 for a library's footprints, unless given.
+/// A project's symbols are checked as its sheets hold them, each different
+/// definition once.  The footprints on its board are checked as they are there,
+/// those on the back as seen from the front, and those of one library footprint in
+/// which the same is found are listed together with their references
+/// (`Lib:R_0603 (R1, R2, R3 and 5 more)`); a missing courtyard is a warning there.
+/// Those not on it yet are checked as their libraries have them, and not at all
+/// with `--no-libraries`.
+///
+/// For a schematic it compares each placed symbol's embedded definition with its library's
+/// (lib_symbol_issues, lib_symbol_mismatch) and checks its variants' symbol
+/// overrides (variant_symbol_invalid, variant_symbol_incompatible), finding
+/// the libraries through the global symbol library table (`--sym-lib-table`,
+/// else `sym-lib-table` in KiCad's settings directory: KICAD_CONFIG_HOME/10.0,
+/// else the platform's) and the project's (`sym-lib-table` beside the
+/// project).  It looks footprints up likewise (footprint_link_issues,
+/// pin_map_bad_pad, pin_map_unmapped_pin) through `--fp-lib-table`, else the
+/// settings directory's `fp-lib-table`, and the project's.  Their paths expand
+/// KiCad's path variables (the process environment, `kicad_common.json` and the
+/// stock defaults, libraryPaths::pathVariables(), historical names falling back
+/// on current ones), then the project's text variables, then each `--var`;
+/// KIPRJMOD is the project's directory.
+/// `--no-libraries` reads no table, and so does not run those checks.
+///
+/// `annotate` gives a reference to each symbol without a number in the hierarchy
+/// with SCHEMATIC as its root, and in those of the project's other top-level
+/// sheets, with Schematic::annotate(), and writes the schematic files that change
+/// in place, as KiCad saves them: the top-level sheets', their sheets', and the
+/// project's, which keeps the references given.  The project is as for `check` of a schematic.
+/// Each schematic is written in the newest format of the KiCad major version its
+/// own is in, so that an edit does not take it to a newer one: one in KiCad 10's
+/// format is written in it, with a warning that it is out of date and `upgrade`
+/// is recommended, and one in a newer format than KiCad 10's in the current one
+/// (with a warning if that converts it).  One in an older format than KiCad 10's
+/// is not written, and the run fails: `upgrade` it first.  The project file keeps
+/// its schemas' versions.  `--dry-run` writes nothing.  `--sheet` looks at one sheet and those below it,
+/// or with `--no-recurse` it alone, by its path as `check` writes it (`/Power/`;
+/// `/Logic/Power/` when the project has several top-level sheets, Logic one) or its
+/// instance path.  `--reset` numbers again the symbols that have a number,
+/// keeping together the units that share a reference unless `--regroup`.
+/// Symbols are numbered by page, then left to right (`--sort x`) or top to bottom
+/// (`--sort y`), from the first free number after N (`--after`), or after the
+/// page number times 100 or 1000 (N can be negative, but a symbol whose turn comes
+/// below 0 is left without a number); `--no-reuse` gives no number given before that
+/// no symbol has now.  Without these options the project's settings count.
+/// `--clear` takes the number from every reference instead, leaving `R?`.
+/// It writes to standard output a line for each reference changed, one for each
+/// problem the annotation check then finds, and a summary.  Its exit status is
+/// as `check`'s, 1 when that check finds errors (the files are still written).
+///
+/// `renumberPages` gives each sheet of the project its own page number, with
+/// Schematic::renumberPages(), and writes the schematic files that change in
+/// place.  The project, its files, the formats they are written in and
+/// `--dry-run` are as for `annotate`.  KiCad
+/// finds these numbers whenever it loads a schematic with missing or repeated
+/// ones, as plots, `check` and netlists here do, and only its editor saves them.
+/// Other page numbers are left alone, so a second run changes nothing.
+/// It writes to standard output a line for each number changed and a summary,
+/// and its exit status is 0, or 2 when it could not be done.
+///
+/// `modifyItems` changes the fields and attributes of the items PREDICATE
+/// chooses, or replaces placed symbols and footprints, as TRANSFORM says, with
+/// Schematic::modifyItems() or Board::modifyItems(), and writes the files that
+/// change in place, each in the format `annotate` would write it in (a board in
+/// that of the KiCad version it is in).  Every top-level item is looked at:
+/// `@type` tells them apart, and an item whose type lacks an attribute the
+/// predicate reads is not chosen.  PREDICATE and TRANSFORM are in the text forms
+/// `QiCad/Schematic/ItemModification.hpp` and `QiCad/Board/ItemModification.hpp`
+/// describe:
+///
+///       qicad modifyItems '$(Value) == "100nF" && $(Reference) ~~ "C.*" && $(Reference) != "C12"'
+///           '[Value = "1µF", Modification Count = 1 if $(Modification Count) == "" else number($(Modification Count)) + 1]' power.kicad_sch
+///       qicad modifyItems '@symbol == "Device:C"' '[@symbol = "Device:C_Small", Footprint = null]' power.kicad_sch
+///       qicad modifyItems '@type == "Wire" && @net == "GND"' '@lineWidth = 0.3' power.kicad_sch
+///       qicad modifyItems '@footprint ~~ "Resistor_SMD:R_0603.*" && $(Reference) ~~ "R.*"'
+///           '[@footprint = "Resistor_SMD:R_0402_1005Metric", @locked = true]' board.kicad_pcb
+///       qicad modifyItems '@type == "Segment" && @netClass == "Power"' '@lineWidth = 0.5' board.kicad_pcb
+///
+/// (each one command line).  A shell expands `$(...)` and `$$` between double quotes,
+/// so PREDICATE and TRANSFORM are best put between single ones, and their
+/// strings between double.  The files are all schematics (or projects) or all
+/// boards.
+///
+/// The items of a schematic looked at are those on each SCHEMATIC; with
+/// `--recursive`, and those on the sheets below it; with `--whole-project`, all
+/// those of its project, which can then be named by its PROJECT.kicad_pro
+/// instead.  An item is looked at on every use of its sheet, with the text
+/// variables that use shows, so each SCHEMATIC is read as a sheet of its
+/// project: that whose file, or a top-level sheet's, it is (as for `annotate`);
+/// else, for a sheet below those, the project in the nearest directory, from
+/// its own up, that has any whose hierarchy has it; else by itself, with a
+/// warning.  A replacing symbol is found in the symbol libraries, as for `check`:
+/// those of the project's table and the global one (`--sym-lib-table FILE` for
+/// another), their URIs expanded with `--var` as there.
+///
+/// Each board is read with its project (`--project FILE`, else its namesake
+/// beside it, if there is one), whose text variables and net classes its items
+/// read.  A replacing footprint is found in the footprint libraries, as for
+/// `exportStep`: those of the project's table and the global one
+/// (`--fp-lib-table FILE` for another), their URIs expanded with `--var`.
+///
+/// Every file is read and changed before any is written, and none is if any
+/// cannot be; `--dry-run` writes nothing.  It writes to standard output a line
+/// for each field and attribute changed and a summary, and its exit status is
+/// 0, or 2 when it could not be done.
+///
+/// Each takes a project or schematic (every top-level sheet of its project, and
+/// every sheet below them), a board, or both, in either order: the project or
+/// schematic named, else the board's namesake project, else its namesake
+/// schematic, read as for `modifyItems`; the board named, else the project's
+/// namesake board (the schematic's, with no project).
+///
+/// `updateBoard` updates the board from its schematic (Update PCB from
+/// Schematic, with Board::updateFromSchematic()).  Footprints added or replaced come from the footprint
+/// libraries, as for `modifyItems`.  The options are those of KiCad's dialog,
+/// each starting as it does: `--relink` matches footprints to symbols by
+/// reference, `--keep-footprints` keeps footprints whose assignment changed,
+/// `--delete-unused` deletes footprints with no symbol, `--override-locks`
+/// lets locked footprints be replaced and deleted, `--group` puts footprints in
+/// their symbols' groups, `--keep-fields` leaves fields but Reference and Value
+/// alone, and `--remove-extra-fields` removes the fields symbols lack.
+/// `--variant NAME` takes the schematic's fields in that variant.
+///
+/// `updateSchematic` updates the schematic from the board (Update Schematic from
+/// PCB, with Schematic::updateFromBoard()).  Everything is updated unless an option
+/// says not: `--no-references`, `--no-values`, `--no-footprints`,
+/// `--no-attributes`, `--no-other-fields` and `--no-net-names`, and net changes
+/// are explained by swapping units and pins where they can be unless
+/// `--no-unit-swaps` or `--no-pin-swaps`; pins are swapped only with
+/// `--allow-pin-swaps`, as KiCad's own setting defaults to forbidding it.
+/// `--relink` matches by reference, leaving references alone, then relinks the
+/// board, writing it too.
+///
+/// Both write the files that change in place, as `modifyItems` does, and nothing
+/// with `--dry-run`.  They write to standard output a line for each warning, as
+/// `check` does (`board.kicad_pcb: warning: (21.00, 8.00) R1: ...`, at the
+/// position of the footprint with the reference it is about, if one has it),
+/// before it a line for each change with `--verbose`, and a summary, and their exit status is 0, or 2 when it could
+/// not be done.
+///
+/// `boardSetting` and `schematicSetting` list, read and change the settings of
+/// a board or schematic, with Board::settings() and Schematic::settings(): those
+/// its own file holds (`setup.pad_to_mask_clearance`, `paper`,
+/// `title_block.rev`) and those of its project it reads
+/// (`board.design_settings.rules.min_clearance`, `schematic.connection_grid_size`,
+/// `erc.rule_severities.pin_not_connected`, `text_variables.VERSION`), each
+/// named by its path in the file holding it, as `QiCad/Settings.hpp` describes.
+/// A layer, stackup layer, property, net class or other entry of a list is
+/// named by its own name, dots and spaces and all (`layers.F.Cu.type`,
+/// `setup.stackup.layers.dielectric 1.epsilon_r`, `property.REV`,
+/// `net_settings.classes.Power.clearance`); a further section of a dielectric by
+/// its number from 1 (`setup.stackup.layers.dielectric 1.sections.1.thickness`);
+/// and a member of `pcbplotparams`, which is kept rather than interpreted, by its
+/// keyword (`setup.pcbplotparams.outputdirectory`).
+///
+///       qicad boardSetting ls board.kicad_pcb
+///       qicad boardSetting ls board.kicad_pcb board.design_settings.rules
+///       qicad boardSetting get board.kicad_pcb setup.pad_to_mask_clearance
+///       qicad boardSetting set board.kicad_pcb board.design_settings.rules.min_clearance 0.15
+///       qicad boardSetting set board.kicad_pcb layers.In1.Cu.type power
+///       qicad boardSetting set board.kicad_pcb "setup.stackup.layers.dielectric 1.material" FR408
+///       qicad schematicSetting set power.kicad_sch title_block.rev B
+///       qicad schematicSetting unset power.kicad_sch schematic.connection_grid_size
+///
+/// A board's project is `--project FILE`, else its namesake beside it; a
+/// schematic's is found as for `modifyItems`, so a sheet below the top-level
+/// ones has its project's settings.  Without one, the project's settings
+/// have their defaults and cannot be changed.
+/// `ls` lists the settings at one level, every one known and every one stored:
+/// the top, or with NAME (`/` for the top) the group so named, or the setting.
+/// It gives one a line, by its name at that level: a setting's value and its
+/// unit, or its default followed by `(default)`, or `(unset)`; and for a group
+/// below, how many settings it holds.  `--recursive` lists, by their whole
+/// names, every setting at or below the level instead; `--set` only those
+/// stored; `--long` adds for each setting a line saying which file holds it,
+/// its type and what it does.  `get` writes the value, else the default, alone
+/// (a string as it is, anything else as JSON), and its exit status is 1 when
+/// there is neither.  `set` gives a setting VALUE: `true` or `false` (or `yes`
+/// or `no`), a number (in the setting's unit), text, `X,Y` for a point, or JSON
+/// for a list or group; `unset` removes it, so its default is in effect.  Each
+/// changes the file holding the setting, and writes it in place unless
+/// `--dry-run`: the project keeping its schemas' versions, and the board or
+/// schematic in the format of its KiCad version as `modifyItems` writes
+/// it.  Only the forms holding settings are read from a board or schematic
+/// (Board::readSettings()), and only the one changed is written into it, the
+/// rest of the file left as it is (Board::writeSettings()); unless that would be
+/// in another format version than the rest, when it is all read and written.  It says
+/// what changed, as `FILE: NAME: BEFORE -> AFTER`.  What follows
+/// NAME is VALUE, whatever it looks like (`-5`, `-r`, `--long`); options go
+/// before it or after.  A `--` before that ends the options.  The exit status is
+/// 0, or 2 when it could not be done.
+///
+/// `interact` takes over the terminal for a menu of the settings (see
+/// SettingsMenu.hpp), level by level as `ls` lists them, in columns of name,
+/// type and value, with what each is below.  Return opens a group, or changes a
+/// setting in its place: a yes/no is turned over, one of a few values (a layer's
+/// type, a rule's severity) chosen from a list below it, a colour picked on a
+/// screen of RGB or HSL and opacity sliders, and any other typed where its value is, `e`
+/// typing one for any.  Esc goes back up a level; Right and Left unfold and
+/// fold a group in place.  A list or map has an Add row at its top, and each
+/// entry a Delete row in its own menu (or `d`).  `/` finds settings by words of
+/// their names, `u` unsets one, `z` and `y` undo and redo, `s` saves as `set`
+/// writes, and `q` quits, asking whether to save any changes.  `*` marks what
+/// changed since saved.  Its exit status is 0, or 2 when there is no terminal.
+///
+/// `assignFootprints` takes over the terminal for a list of the components of
+/// the project (see FootprintAssigner.hpp), those that go on the board, in
+/// rows of those alike: of one symbol, with the same fields, each row saying
+/// what tells it from the others of its symbol.  The rows are in sections by
+/// their references' letters (IEEE 315-1975's class letters, and
+/// others in common use: Capacitors, Capacitor networks, Resistors), folded at first:
+/// Right unfolds one and Left folds it, and Return shows it alone.  `g` groups rows, Space
+/// marking them and Return joining them (`g` on a grouped row takes it apart
+/// again), and `s` splits a row's components off, `c` into a new row and `m`
+/// into another.  `w` saves the footprints given since last saved, setting each
+/// component's Footprint field on every unit as `modifyItems` would (so a
+/// sheet used more than once cannot have its uses given different ones), and
+/// writing the files that changes as it writes them; `q` asks first whether to
+/// save any not saved.  What is logged meanwhile is logged on quitting.
+/// Return on a row opens the footprint picker: the footprint
+/// libraries, as `check` finds them (`--fp-lib-table` and `--var` as for it), in
+/// a column, `All` first then by name, beside the footprints of the one
+/// chosen.  The arrows, PageUp, PageDown, Home and End choose, and Return
+/// gives the footprint to the row's components.  `q` quits.  A schematic is taken with its project as
+/// `modifyItems` finds it.  Its exit status is 0, or
+/// 2 when the schematic cannot be read or there is no terminal.
+///
+/// `installLibrary` fetches the library, or collection of libraries (symbol,
+/// footprint and 3D model `.3dshapes` libraries), at URL and
+/// installs it with LibraryManager::install: an archive over http, https or ftp
+/// (zip, 7z, tar, gz, bz2, xz, lz, zst), or a `.git` repository over http, https
+/// or ssh.  It goes in DIRECTORY, else in libqicad's directory for the user
+/// (LibraryManager::storageDirectory()) under the name the URL gives it
+/// (LibraryManager::installationName()).  When a clone must authenticate, SSH
+/// tries the agent's keys, then asks on the terminal for a key file and its
+/// passphrase; HTTP asks for a user name and password (or token).  A server
+/// whose identity cannot be verified (an SSH host not in `~/.ssh/known_hosts`)
+/// is gone on with only if the terminal says so.  Without a terminal, nothing
+/// is asked.  When standard error is a terminal, a clone shows its progress as
+/// git does (`Cloning into`, the server's `remote:` text, `Receiving objects`,
+/// `Resolving deltas` and, when it takes a while, `Updating files`), and a
+/// download a progress bar.  The libraries installed are printed, a line each.
+/// `exportStep` and `exportGltf` look in installed 3D model libraries for a
+/// footprint's model `.../NAME.3dshapes/FILE` found nowhere else.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -745,6 +757,11 @@ namespace {
     const Logger checkLogger("check");
     const Logger timingLogger("timing");
 
+    /// Whether to say more (`--verbose`): what the library logs for debugging, the
+    /// checks that did not run, and each change `updateBoard` and
+    /// `updateSchematic` make.
+    bool verbose = false;
+
     /// Whether to report how long each stage takes (`--timing`).
     bool reportTimings = false;
 
@@ -798,112 +815,259 @@ namespace {
         return problems == 0 ? std::string() : std::format(" ({} problem(s) skipped)", problems);
     }
 
-    /// What each command takes: its first line indented by two spaces, and those
-    /// after it by more.
-    constexpr std::string_view commandUsage =
-        "  validate [--lenient] FILE|DIRECTORY...\n"
-        "  upgrade [--lenient] [--dry-run] [--project FILE.kicad_pro] FILE|DIRECTORY...\n"
-        "  downgrade --to VERSION [--lenient] [--force] [--dry-run] [--project FILE.kicad_pro]\n"
-        "            FILE|DIRECTORY...\n"
-        "  exportPdf [--lenient] [--refill-zones] [--net-colours]\n"
-        "            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
-        "  exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
-        "            SCHEMATIC.kicad_sch OUTPUT.pdf\n"
-        "  exportPs [--lenient] [--refill-zones] [--net-colours]\n"
-        "           [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps\n"
-        "  exportSvg [--lenient] [--refill-zones] [--net-colours]\n"
-        "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]\n"
-        "            BOARD.kicad_pcb OUTPUT.svg\n"
-        "  exportPng [--lenient] [--refill-zones] [--net-colours]\n"
-        "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
-        "            BOARD.kicad_pcb OUTPUT.png\n"
-        "  check [--lenient] [--json | --rpt | --rpt-json] [--colour auto|always|never] [OPTION]...\n"
-        "        SCHEMATIC.kicad_sch|BOARD.kicad_pcb|PROJECT.kicad_pro|\n"
-        "        LIBRARY.kicad_sym|LIBRARY.kicad_symdir|FOOTPRINT.kicad_mod|LIBRARY.pretty...\n"
-        "        for schematics, boards and projects: [--all] [--project FILE.kicad_pro]\n"
-        "        for schematics and projects: [--sym-lib-table FILE] [--fp-lib-table FILE]\n"
-        "                                     [--var NAME=VALUE]... [--no-libraries]\n"
-        "        for schematics: [--units mm|in|mils]\n"
-        "        for boards and projects: [--refill-zones] [--rules FILE.kicad_dru]\n"
-        "                                 [--kicad-quirk NAME]... [--kicad-quirks]\n"
-        "        for symbols, footprints and projects: [--kicad 10|11]\n"
-        "        for symbols: [--symbol NAME]...\n"
-        "        for symbols and projects: [--grid MM]\n"
-        "        for footprints and projects: [--mask-expansion MM]\n"
-        "  annotate [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]\n"
-        "           [--reset [--regroup]] [--sort x|y] [--numbering first-free|sheet-x100|sheet-x1000]\n"
-        "           [--after N] [--reuse | --no-reuse]\n"
-        "           PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
-        "  annotate --clear [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]\n"
-        "           PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
-        "  renumberPages [--lenient] [--dry-run]\n"
-        "                PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
-        "  modifyItems [--lenient] [--dry-run] [--recursive | --whole-project]\n"
-        "              [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
-        "              PREDICATE TRANSFORM SCHEMATIC.kicad_sch...\n"
-        "  modifyItems [--lenient] [--dry-run] --whole-project [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
-        "              PREDICATE TRANSFORM PROJECT.kicad_pro...\n"
-        "  modifyItems [--lenient] [--dry-run] [--project FILE.kicad_pro]\n"
-        "              [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
-        "              PREDICATE TRANSFORM BOARD.kicad_pcb...\n"
-        "  updateBoard [--lenient] [--dry-run] [--verbose] [--relink] [--keep-footprints]\n"
-        "              [--delete-unused] [--override-locks] [--group] [--keep-fields] [--remove-extra-fields]\n"
-        "              [--variant NAME] [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
-        "              [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]\n"
-        "  updateSchematic [--lenient] [--dry-run] [--verbose] [--relink] [--no-references]\n"
-        "                  [--no-values] [--no-footprints] [--no-attributes] [--no-other-fields] [--no-net-names]\n"
-        "                  [--no-unit-swaps] [--no-pin-swaps] [--allow-pin-swaps]\n"
-        "                  [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]\n"
-        "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
-        "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
-        "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
-        "                [--use-drill-file-origin] [--exclude-refdes] [--exclude-value]\n"
-        "                [--sketch-pads-on-fab-layers] [--hide-dnp-on-fab] [--no-crossout-dnp-on-fab]\n"
-        "                [--variant NAME] BOARD.kicad_pcb DIRECTORY\n"
-        "  exportDrill [--lenient] [--project FILE.kicad_pro] [--format excellon|gerber]\n"
-        "              [--drill-origin absolute|plot] [--units mm|in]\n"
-        "              [--zeros decimal|suppressleading|suppresstrailing|keep] [--mirror-y]\n"
-        "              [--minimal-header] [--separate-th] [--oval-format alternate|route]\n"
-        "              [--gerber-precision 5|6] [--report] [--report-path FILE]\n"
-        "              BOARD.kicad_pcb DIRECTORY\n"
-        "  exportBom [--lenient] [--project FILE.kicad_pro] [--variant NAME]\n"
-        "            --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY\n"
-        "  exportPlacement [--lenient] [--project FILE.kicad_pro] [--variant NAME]\n"
-        "                  --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY\n"
-        "  exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
-        "             [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]\n"
-        "             [--no-inner-copper] [--no-silkscreen] [--no-soldermask]\n"
-        "             [--no-finish] [--no-solder] [--solder-through-hole] [--net-filter LIST] [--no-cut-vias-in-body]\n"
-        "             [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]\n"
-        "             [--drill-origin | --grid-origin]\n"
-        "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
-        "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
-        "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
-        "  exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]\n"
-        "             [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]\n"
-        "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
-        "  boardSetting [--lenient] [--project FILE.kicad_pro] ls [--long] [--set] [--recursive] BOARD.kicad_pcb [NAME]\n"
-        "  boardSetting [--lenient] [--project FILE.kicad_pro] get BOARD.kicad_pcb NAME\n"
-        "  boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] set BOARD.kicad_pcb NAME VALUE\n"
-        "  boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] unset BOARD.kicad_pcb NAME\n"
-        "  boardSetting [--lenient] [--project FILE.kicad_pro] interact BOARD.kicad_pcb\n"
-        "  schematicSetting [--lenient] [--project FILE.kicad_pro] ls [--long] [--set] [--recursive] SCHEMATIC.kicad_sch [NAME]\n"
-        "  schematicSetting [--lenient] [--project FILE.kicad_pro] get SCHEMATIC.kicad_sch NAME\n"
-        "  schematicSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] set SCHEMATIC.kicad_sch NAME VALUE\n"
-        "  schematicSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] unset SCHEMATIC.kicad_sch NAME\n"
-        "  schematicSetting [--lenient] [--project FILE.kicad_pro] interact SCHEMATIC.kicad_sch\n"
-        "  assignFootprints [--lenient] [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
-        "                   PROJECT.kicad_pro | SCHEMATIC.kicad_sch\n"
-        "  installLibrary [--to DIRECTORY] URL\n";
+    /// An option of a command.
+    struct CommandOption {
+        std::string_view option;
+        std::string_view value;  ///< What its value is, or empty if it takes none.
+        std::string_view help;   ///< What it does, in lines.
+    };
 
-    /// What `roundtrip` takes, which is said only when it is misused: it is for
-    /// testing this library, so is not listed with the other commands.
-    constexpr std::string_view roundtripUsage = "  roundtrip [--lenient] INPUT OUTPUT\n";
+    /// How a command is used.
+    struct CommandHelp {
+        std::string_view command;
+        std::string_view summary;                ///< What it does, for the list of commands; empty to leave it out.
+        std::vector<std::string_view> operands;  ///< What it takes after its options, for each way to use it.
+        std::vector<CommandOption> options;
+    };
+
+    /// Every command, in alphabetical order, each with its options in theirs.
+    const std::vector<CommandHelp>& commandHelps() {
+        static const std::vector<CommandHelp> helps = [] {
+            // Options that mean the same in several commands.
+            constexpr CommandOption project{"--project", "FILE", "Use this project, not the one found for the file"};
+            constexpr CommandOption stylesheet{"--stylesheet", "FILE", "Draw in the styles of this stylesheet (JSON)"};
+            constexpr CommandOption refill{"--refill-zones", "", "Fill the zones again first, not use the fills in the file"};
+            constexpr CommandOption footprintTable{"--fp-lib-table", "FILE", "Find footprints through this table, not KiCad's global one"};
+            constexpr CommandOption variable{"--var", "NAME=VALUE", "Set a path variable, as used in library and model paths"};
+            constexpr CommandOption variant{"--variant", "NAME", "Use this variant of the design"};
+            constexpr CommandOption netColours{"--net-colours", "", "Draw each net in its colour from the project"};
+            constexpr CommandOption page{"--page", "N", "Draw this page, counting from 0 (default 0)"};
+            constexpr CommandOption profile{"--profile", "NAME|FILE.json", "Lay the file out for this assembly service (required)"};
+
+            const std::vector<CommandOption> modelOptions = {
+                project,
+                refill,
+                {"--stylesheet", "FILE", "Take materials and thicknesses from this stylesheet (JSON)"},
+                footprintTable,
+                variable,
+                variant,
+                {"--board-only", "", "Leave out every footprint's 3D model"},
+                {"--component-filter", "LIST", "Include the models of only these references (wildcards)"},
+                {"--drill-origin", "", "Put the origin at the board's drill/place origin"},
+                {"--fuse-shapes", "", "Unite each part's touching bodies (the default)"},
+                {"--grid-origin", "", "Put the origin at the board's grid origin"},
+                {"--net-filter", "LIST", "Include the copper of only these nets (wildcards)"},
+                {"--no-board-body", "", "Leave out the board's dielectrics"},
+                {"--no-components", "", "Leave out footprints' 3D models"},
+                {"--no-cut-vias-in-body", "", "Do not drill vias through the board's body"},
+                {"--no-dnp", "", "Leave out the models of footprints not populated"},
+                {"--no-extra-pad-thickness", "", "Do not raise outer pads slightly above the copper"},
+                {"--no-fill-all-vias", "", "Leave vias open unless the board fills them"},
+                {"--no-finish", "", "Leave out the surface finish on exposed copper"},
+                {"--no-fuse-shapes", "", "Keep each part's touching bodies separate"},
+                {"--no-inner-copper", "", "Leave out the inner copper layers"},
+                {"--no-pads", "", "Leave out pads"},
+                {"--no-silkscreen", "", "Leave out the silkscreen"},
+                {"--no-solder", "", "Leave out the solder paste"},
+                {"--no-soldermask", "", "Leave out the solder mask"},
+                {"--no-tracks", "", "Leave out tracks and vias"},
+                {"--no-unspecified", "", "Leave out the models of footprints neither SMD nor through-hole"},
+                {"--no-zones", "", "Leave out zones"},
+                {"--solder-through-hole", "", "Add solder to plated through-hole pads"},
+                {"--subst-models", "", "Use the STEP file beside a VRML model in its place"},
+                {"--user-origin", "XxY[mm|in]", "Put the origin at this point (default 0x0mm)"},
+            };
+            std::vector<CommandOption> gltfOptions = modelOptions;
+            gltfOptions.insert(gltfOptions.end(), {
+                {"--estimate-materials", "", "Guess the models' materials from their colours"},
+                {"--image-cache", "DIRECTORY", "Keep the surface textures it makes here, for later runs"},
+                {"--max-error", "MM", "How far triangles may stray from curves (default 0.001)"},
+                {"--no-melt-solder", "", "Show solder as printed, not melted"},
+                {"--solder-max-error", "MM", "As --max-error, for melted solder (default 0.005)"},
+            });
+            const std::vector<CommandOption> settingOptions = {
+                project,
+                {"--long", "", "Say which file holds each setting, its type and meaning (ls)"},
+                {"--recursive", "", "List the settings at every level below (ls)"},
+                {"--set", "", "List only the settings that are stored (ls)"},
+            };
+
+            std::vector<CommandHelp> out = {
+                {"annotate",
+                 "Number a schematic's symbols, or clear their numbers",
+                 {"PROJECT.kicad_pro|SCHEMATIC.kicad_sch"},
+                 {project,
+                  {"--after", "N", "Number from the first free number after N"},
+                  {"--clear", "", "Take the numbers away instead, leaving R?"},
+                  {"--no-recurse", "", "With --sheet, leave out the sheets below it"},
+                  {"--no-reuse", "", "Do not give a number used before, even if it is free now"},
+                  {"--numbering", "METHOD", "Start from first-free, or the page number times 100 or 1000:\nfirst-free, sheet-x100 or sheet-x1000"},
+                  {"--regroup", "", "With --reset, choose afresh which units share a package"},
+                  {"--reset", "", "Number again the symbols that already have a number"},
+                  {"--reuse", "", "Give numbers used before that are free now"},
+                  {"--sheet", "PATH", "Number only this sheet and those below it, such as /Power/"},
+                  {"--sort", "x|y", "Number left to right (x) or top to bottom (y)"}}},
+                {"assignFootprints",
+                 "Choose components' footprints, in the terminal",
+                 {"PROJECT.kicad_pro|SCHEMATIC.kicad_sch"},
+                 {footprintTable, variable}},
+                {"boardSetting",
+                 "List, read or change a board's settings",
+                 {"ls BOARD.kicad_pcb [NAME]", "get BOARD.kicad_pcb NAME", "set BOARD.kicad_pcb NAME VALUE", "unset BOARD.kicad_pcb NAME",
+                  "interact BOARD.kicad_pcb"},
+                 settingOptions},
+                {"check",
+                 "Check schematics, boards, libraries and projects against their rules",
+                 {"PROJECT.kicad_pro|SCHEMATIC.kicad_sch|BOARD.kicad_pcb...", "LIBRARY.kicad_sym|LIBRARY.kicad_symdir|LIBRARY.pretty|FOOTPRINT.kicad_mod..."},
+                 {{"--all", "", "List ignored and excluded violations, and checks that did not run"},
+                  {"--colour", "WHEN", "Colour the output: auto, always or never (default auto)"},
+                  {"--fp-lib-table", "FILE", "Find footprints through this table, not KiCad's global one\n(schematics, projects)"},
+                  {"--grid", "MM", "The symbol editor's grid (default 1.27; symbols, projects)"},
+                  {"--json", "", "Write the whole report as JSON"},
+                  {"--kicad", "10|11", "Check as this KiCad does (default 10; symbols, footprints,\nprojects)"},
+                  {"--kicad-quirk", "NAME", "Reproduce this defect of KiCad's check (boards, projects)"},
+                  {"--kicad-quirks", "", "Reproduce all of them (boards, projects)"},
+                  {"--mask-expansion", "MM", "The board's solder mask expansion (footprints, projects)"},
+                  {"--no-libraries", "", "Do not compare with the libraries (schematics, projects)"},
+                  {"--project", "FILE", "Use this project, not the one found for the file\n(schematics, boards)"},
+                  {"--refill-zones", "", "Fill the zones again first, not use the fills in the file\n(boards, projects)"},
+                  {"--rpt", "", "Write a report file in KiCad's text form (one schematic or board)"},
+                  {"--rpt-json", "", "Write a report file in KiCad's JSON form (one schematic)"},
+                  {"--rules", "FILE", "Use these custom rules, not those beside the board\n(boards, projects)"},
+                  {"--sym-lib-table", "FILE", "Find symbols through this table, not KiCad's global one\n(schematics, projects)"},
+                  {"--symbol", "NAME", "Check only this symbol; can be repeated (symbols)"},
+                  {"--units", "UNITS", "The units of --rpt and --rpt-json: mm, in or mils (schematics)"},
+                  {"--var", "NAME=VALUE", "Set a path variable, as used in library paths\n(schematics, projects)"}}},
+                {"downgrade",
+                 "Convert files to the formats an older KiCad reads, in place",
+                 {"--to VERSION FILE|DIRECTORY..."},
+                 {{"--project", "FILE", "The project whose board its design rules' areas are on"},
+                  {"--force", "", "Write files whatever is lost, with a warning for each loss"},
+                  {"--to", "VERSION", "The KiCad major version to write for: 10 (required)"}}},
+                {"exportBom", "Write a board's bill of materials", {"--profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY"}, {project, profile, variant}},
+                {"exportDrill",
+                 "Write a board's drill files",
+                 {"BOARD.kicad_pcb DIRECTORY"},
+                 {project,
+                  {"--drill-origin", "ORIGIN", "Measure from absolute or plot (default absolute)"},
+                  {"--format", "FORMAT", "Write excellon or gerber (default excellon)"},
+                  {"--gerber-precision", "5|6", "Decimals of a millimetre, for gerber (default 6)"},
+                  {"--minimal-header", "", "Write a minimal header (excellon)"},
+                  {"--mirror-y", "", "Mirror the Y axis (excellon)"},
+                  {"--oval-format", "FORMAT", "Drill slots by alternate or route (default alternate; excellon)"},
+                  {"--report", "", "Also write a drill report"},
+                  {"--report-path", "FILE", "Write the drill report here (with --report)"},
+                  {"--separate-th", "", "Put plated and non-plated holes in separate files (excellon)"},
+                  {"--units", "mm|in", "The files' units (default mm; excellon)"},
+                  {"--zeros", "FORMAT", "How to write numbers: decimal, suppressleading,\nsuppresstrailing or keep (default decimal; excellon)"}}},
+                {"exportGerbers",
+                 "Write a board's Gerber files",
+                 {"BOARD.kicad_pcb DIRECTORY"},
+                 {project,
+                  refill,
+                  variant,
+                  {"--common-layers", "LIST", "Draw these layers in every file too"},
+                  {"--exclude-refdes", "", "Leave out footprints' references"},
+                  {"--exclude-value", "", "Leave out footprints' values"},
+                  {"--hide-dnp-on-fab", "", "Leave footprints not populated off the fabrication layers"},
+                  {"--layers", "LIST", "Write only these layers, such as *.Cu,Edge.Cuts"},
+                  {"--no-crossout-dnp-on-fab", "", "Do not cross out footprints not populated on the fabrication layers"},
+                  {"--no-job-file", "", "Do not write the Gerber job file"},
+                  {"--no-netlist", "", "Leave out the net, pin and component of each object"},
+                  {"--no-protel-ext", "", "Name every file .gbr, not .gtl, .gbl and so on"},
+                  {"--no-x2", "", "Write attributes as comments, not X2 commands"},
+                  {"--precision", "5|6", "Decimals of a millimetre (default 5)"},
+                  {"--sketch-pads-on-fab-layers", "", "Draw pads' outlines on the fabrication layers"},
+                  {"--subtract-soldermask", "", "Cut the solder mask's openings out of the silkscreen"},
+                  {"--use-drill-file-origin", "", "Measure from the board's drill/place origin"}}},
+                {"exportGltf", "Write a 3D model of a board as glTF", {"BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf"}, gltfOptions},
+                {"exportPdf",
+                 "Draw a board or schematic as PDF",
+                 {"BOARD.kicad_pcb|SCHEMATIC.kicad_sch OUTPUT.pdf"},
+                 {project,
+                  stylesheet,
+                  {"--net-colours", "", "Draw each net in its colour from the project (boards only)"},
+                  {"--refill-zones", "", "Fill the zones again first, not use the fills in the file\n(boards only)"}}},
+                {"exportPlacement",
+                 "Write a board's pick-and-place file",
+                 {"--profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY"},
+                 {project, profile, variant}},
+                {"exportPng",
+                 "Draw a page of a board as PNG",
+                 {"BOARD.kicad_pcb OUTPUT.png"},
+                 {project, stylesheet, refill, netColours, page, {"--dpi", "DPI", "Draw at this many dots per inch (default 300)"}}},
+                {"exportPs", "Draw a board as PostScript", {"BOARD.kicad_pcb OUTPUT.ps"}, {project, stylesheet, refill, netColours}},
+                {"exportStep", "Write a 3D model of a board as STEP", {"BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz"}, modelOptions},
+                {"exportSvg", "Draw a page of a board as SVG", {"BOARD.kicad_pcb OUTPUT.svg"}, {project, stylesheet, refill, netColours, page}},
+                {"installLibrary",
+                 "Download and install a library",
+                 {"URL"},
+                 {{"--to", "DIRECTORY", "Install it here, not in qicad's own directory"}}},
+                {"modifyItems",
+                 "Change the items of schematics or boards that match a condition",
+                 {"PREDICATE TRANSFORM SCHEMATIC.kicad_sch...", "PREDICATE TRANSFORM BOARD.kicad_pcb...",
+                  "--whole-project PREDICATE TRANSFORM PROJECT.kicad_pro|SCHEMATIC.kicad_sch..."},
+                 {{"--fp-lib-table", "FILE", "Find footprints through this table, not KiCad's global one\n(boards)"},
+                  {"--project", "FILE", "Use this project, not the one beside the board (boards)"},
+                  {"--recursive", "", "Change the sheets below each schematic too"},
+                  {"--sym-lib-table", "FILE", "Find symbols through this table, not KiCad's global one\n(schematics)"},
+                  variable,
+                  {"--whole-project", "", "Change every sheet of the schematics' projects"}}},
+                {"renumberPages",
+                 "Number a schematic's pages in order",
+                 {"PROJECT.kicad_pro|SCHEMATIC.kicad_sch"},
+                 {project}},
+                {"roundtrip", "", {"INPUT OUTPUT"}, {}},  // For testing this library, so not listed.
+                {"schematicSetting",
+                 "List, read or change a schematic's settings",
+                 {"ls SCHEMATIC.kicad_sch [NAME]", "get SCHEMATIC.kicad_sch NAME", "set SCHEMATIC.kicad_sch NAME VALUE", "unset SCHEMATIC.kicad_sch NAME",
+                  "interact SCHEMATIC.kicad_sch"},
+                 settingOptions},
+                {"updateBoard",
+                 "Update a board from its schematic",
+                 {"[PROJECT.kicad_pro|SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]"},
+                 {footprintTable,
+                  variable,
+                  {"--variant", "NAME", "Take the schematic's fields in this variant"},
+                  {"--delete-unused", "", "Delete footprints that have no symbol"},
+                  {"--group", "", "Put footprints in their symbols' groups"},
+                  {"--keep-fields", "", "Change no fields but Reference and Value"},
+                  {"--keep-footprints", "", "Keep footprints whose assignment has changed"},
+                  {"--override-locks", "", "Replace and delete locked footprints too"},
+                  {"--relink", "", "Match footprints to symbols by reference"},
+                  {"--remove-extra-fields", "", "Remove fields that the symbols do not have"}}},
+                {"updateSchematic",
+                 "Update a schematic from its board",
+                 {"[PROJECT.kicad_pro|SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]"},
+                 {{"--allow-pin-swaps", "", "Allow swapping pins to explain net changes"},
+                  {"--no-attributes", "", "Do not update DNP and the exclusions from BOM and placement"},
+                  {"--no-footprints", "", "Do not update footprint assignments"},
+                  {"--no-net-names", "", "Do not update net names"},
+                  {"--no-other-fields", "", "Update no fields but Value and Footprint"},
+                  {"--no-pin-swaps", "", "Do not explain net changes by swapping pins"},
+                  {"--no-references", "", "Do not update references"},
+                  {"--no-unit-swaps", "", "Do not explain net changes by swapping units"},
+                  {"--no-values", "", "Do not update values"},
+                  {"--relink", "", "Match symbols to footprints by reference, and relink the board"}}},
+                {"upgrade",
+                 "Convert files in older formats to the newest, in place",
+                 {"FILE|DIRECTORY..."},
+                 {{"--project", "FILE", "The project an old root schematic's references are for"}}},
+                {"validate", "Check that files can be read", {"FILE|DIRECTORY..."}, {}},
+            };
+            for (CommandHelp& help : out) {
+                std::ranges::sort(help.options, {}, &CommandOption::option);
+            }
+            return out;
+        }();
+        return helps;
+    }
 
     /// The one-letter form of an option.
     struct ShortOption {
         char letter;
         std::string_view option;
+        /// Where its value is, if it takes one.
         enum class Value {
             None,
             Next,      ///< The next argument: `-p FILE`.
@@ -916,15 +1080,18 @@ namespace {
     /// The one-letter options.  Those for every command come first, and their
     /// letters are used for nothing else; other letters may be for different
     /// options in different commands, but an option's letter is always the same.
-    /// Kept free: -b, for a board, and -h, for help.
+    /// Kept free: -b, for a board.
     const std::vector<ShortOption>& shortOptions() {
         using enum ShortOption::Value;
         static const std::vector<ShortOption> options = {
-            {'l', "--lenient"},
+            {'h', "--help"},
+            {'?', "--help"},
+            {'l', "--lenient"},  // These only before the command.
             {'n', "--dry-run"},
+            {'T', "--timing"},
+            {'v', "--verbose"},
             {'p', "--project", Next},
             {'s', "--stylesheet", Next},
-            {'v', "--verbose"},
             {'z', "--refill-zones"},
             {'u', "--units", Next},
             {'D', "--var", Attached},
@@ -1007,17 +1174,27 @@ namespace {
         return options;
     }
 
+    /// Whether `option` is the tool's, given before the command.
+    bool isToolOption(std::string_view option) {
+        return option == "--lenient" || option == "--dry-run" || option == "--timing" || option == "--verbose";
+    }
+
     /// Puts in place of `args[at]`, if it is one-letter options of `command`
     /// (`-n`, or several together as `-nv`), the options in full, each an argument
     /// of its own.  Only the last of several can take a value: the next argument,
     /// or for `-DNAME=VALUE` the rest of this one.  Not for an argument that is an
     /// option's value, which is to be taken as it is.  Returns what is wrong with
-    /// it, if anything is.
+    /// it, if anything is, such as being the tool's own option (unless `command`
+    /// is empty).
     std::optional<std::string> spellOut(std::string_view command, std::vector<std::string_view>& args, std::size_t at) {
         using enum ShortOption::Value;
         const std::string_view argument = args[at];
+        const auto misplaced = [&](std::string_view option) { return !command.empty() && isToolOption(option); };
+        if (misplaced(argument)) {
+            return std::format("{} goes before the command", argument);
+        }
         // Not a negative number.
-        if (argument.size() < 2 || argument[0] != '-' || std::isalpha(static_cast<unsigned char>(argument[1])) == 0) {
+        if (argument.size() < 2 || argument[0] != '-' || (std::isalpha(static_cast<unsigned char>(argument[1])) == 0 && argument[1] != '?')) {
             return std::nullopt;
         }
         std::vector<std::string_view> full;
@@ -1028,6 +1205,9 @@ namespace {
             if (known == shortOptions().end()) {
                 return argument.size() == 2 ? std::format("{} is not an option of this command", argument)
                                             : std::format("-{} (in {}) is not an option of this command", argument[i], argument);
+            }
+            if (misplaced(known->option)) {
+                return std::format("{} goes before the command", known->option);
             }
             full.push_back(known->option);
             const std::string_view rest = argument.substr(i + 1);
@@ -1047,78 +1227,73 @@ namespace {
         return std::nullopt;
     }
 
-    /// The lines of `commandUsage` that are for `command`, or `roundtripUsage`.
-    std::string usageOf(std::string_view command) {
-        if (command == "roundtrip") {
-            return std::string(roundtripUsage);
-        }
-        std::string own;
-        bool taken = false;
-        for (std::size_t start = 0; start < commandUsage.size();) {
-            const std::size_t end = commandUsage.find('\n', start) + 1;
-            const std::string_view line = commandUsage.substr(start, end - start);
-            if (line[2] != ' ') {
-                taken = line.substr(2, line.find(' ', 2) - 2) == command;
-            }
-            if (taken) {
-                own += line;
-            }
-            start = end;
-        }
-        return own;
+    /// How `command` is used, or null if there is none of that name.
+    const CommandHelp* helpOf(std::string_view command) {
+        const auto found = std::ranges::find(commandHelps(), command, &CommandHelp::command);
+        return found == commandHelps().end() ? nullptr : &*found;
     }
 
-    /// What says which one-letter options there are: those `command`, whose usage
-    /// is `own`, takes, or without one those for every command.
-    std::string shortOptionUsage(std::string_view command, std::string own) {
-        if (command == "exportGltf") {
-            own += usageOf("exportStep");  // Whose options it takes.
-        }
-        const auto takes = [&](std::string_view option) {
-            for (std::size_t at = own.find(option); at != std::string::npos; at = own.find(option, at + 1)) {
-                const char after = own[at + option.size()];
-                if (after == ' ' || after == ']') {
-                    return true;
-                }
+    /// Writes how to use `command` to `out`, or without one, or one there is not,
+    /// what commands there are.
+    void writeUsage(std::ostream& out, std::string_view command = {}) {
+        // An option or command and what it does, in lines, from the column after `width`.
+        const auto entry = [&](std::string_view name, std::string_view help, std::size_t width) {
+            for (const auto line : std::views::split(help, '\n')) {
+                out << std::format("  {:<{}}  {}\n", name, width, std::string_view(line));
+                name = {};
             }
-            return false;
         };
-        std::string text;
-        std::size_t width = 0;
-        for (const ShortOption& known : shortOptions()) {
-            const bool listed = own.empty() ? known.commands.empty()
-                                            : (known.commands.empty() || std::ranges::contains(known.commands, command)) && takes(known.option);
-            if (!listed) {
-                continue;
+        if (const CommandHelp* help = helpOf(command)) {
+            std::string_view lead = "usage: ";
+            for (const std::string_view operands : help->operands) {
+                out << std::format("{:<7}qicad ... {} {}{}\n", lead, command, help->options.empty() ? "" : "[OPTIONS] ", operands);
+                lead = {};
             }
-            const std::string entry = std::format("-{}{} {}", known.letter, known.value == ShortOption::Value::Attached ? "NAME=VALUE" : "", known.option);
-            if (text.empty() || width + 2 + entry.size() > 100) {
-                text += text.empty() ? "  " : ",\n  ";
-                width = 2;
-            } else {
-                text += ", ";
-                width += 2;
+            if (help->options.empty()) {
+                return;
             }
-            text += entry;
-            width += entry.size();
+            std::vector<std::string> names;
+            for (const CommandOption& option : help->options) {
+                const auto letter = std::ranges::find_if(shortOptions(), [&](const ShortOption& known) {
+                    return known.option == option.option && (known.commands.empty() || std::ranges::contains(known.commands, command));
+                });
+                std::string name = letter == shortOptions().end()                        ? "    "
+                                   : letter->value == ShortOption::Value::Attached ? std::format("-{}{}, ", letter->letter, option.value)
+                                                                                   : std::format("-{}, ", letter->letter);
+                name += option.option;
+                if (!option.value.empty()) {
+                    name += std::format(" {}", option.value);
+                }
+                names.push_back(std::move(name));
+            }
+            const std::size_t width = std::ranges::max(names | std::views::transform(&std::string::size));
+            out << "\noptions:\n";
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                entry(names[i], help->options[i].help, width);
+            }
+            return;
         }
-        return text.empty() ? text : text + "\n";
+        out << "usage: qicad [OPTIONS] COMMAND ...\n"
+               "\noptions:\n";
+        constexpr std::size_t width = 16;
+        entry("-h, -?, --help", "Show this, or after COMMAND, what it takes", width);
+        entry("-l, --lenient", "Skip what cannot be read, with a warning, rather than fail; downgrade also\nwrites what the older KiCad may not understand", width);
+        entry("-n, --dry-run", "Say what would change, but write nothing (commands that change files in place)", width);
+        entry("-T, --timing", "Log how long each stage of the command takes", width);
+        entry("-v, --verbose", "Log debugging messages, checks that did not run, and each change by updates", width);
+        out << "\ncommands:\n";
+        for (const CommandHelp& help : commandHelps()) {
+            if (!help.summary.empty()) {
+                entry(help.command, help.summary, width);
+            }
+        }
+        out << "\nRun `qicad COMMAND --help` for details.\n";
     }
 
-    /// Says how to use `command`, or without one, or one there is not, them all.
-    /// Returns the exit status of a command that is not understood.
+    /// Says how to use `command`, as writeUsage() does, on standard error.  Returns
+    /// the exit status of a command that is not understood.
     int usage(std::string_view command = {}) {
-        const std::string own = usageOf(command);
-        std::cerr << "usage: qicad [--timing] COMMAND ...\n"
-                  << (own.empty() ? "commands:\n" : "where COMMAND ... is\n") << (own.empty() ? commandUsage : std::string_view(own));
-        if (const std::string letters = shortOptionUsage(command, own); !letters.empty()) {
-            std::cerr << (own.empty() ? "short options of every command that has them (each command's usage lists its others):\n"
-                                      : "short options:\n")
-                      << letters;
-        }
-        if (own.empty()) {
-            std::cerr << "short option of qicad itself, before COMMAND:\n  -T --timing\n";
-        }
+        writeUsage(std::cerr, command);
         return 2;
     }
 
@@ -1447,6 +1622,7 @@ namespace {
 
     /// How the export commands draw the board.
     struct DrawingOptions {
+        /// The format drawn in.
         enum class Format { Pdf, PostScript, Svg, Png };
         Format format = Format::Pdf;
         bool nets = false;
@@ -2177,6 +2353,7 @@ namespace {
         return term && std::string_view(term).find("256color") != std::string_view::npos ? ColourDepth::Palette : ColourDepth::Basic;
     }
 
+    /// A colour, each part from 0 to 255.
     struct Rgb {
         int red = 0;
         int green = 0;
@@ -2463,6 +2640,17 @@ namespace {
         return out;
     }
 
+    /// Logs, under `--verbose`, each check that `report`, of `input`, says did not
+    /// run, unless `all`, when the report lists them itself.
+    void logNotRun(const Logger& logger, const fs::path& input, const auto& report, bool all) {
+        if (all) {
+            return;
+        }
+        for (const auto& skipped : report.skipped) {
+            logger.debug("{}: not run: {} ({})", input.string(), to_string(skipped.check), to_string(skipped.reason));
+        }
+    }
+
     /// Writes `report` for people.
     void printReport(const qicad::drc::Report& report, const qicad::Board& board, const fs::path& input, bool all, const Painter& paint) {
         namespace drc = qicad::drc;
@@ -2637,6 +2825,7 @@ namespace {
         }
 
     private:
+        /// An issue as the report lists it.
         struct Listed {
             int rank = 0;
             bool block = false;
@@ -2679,13 +2868,12 @@ namespace {
         if (asked.refill) {
             const StageTimer checking("fill zones and check design rules");
             board.setStandardInputs(context, asked.kicadQuirks);
-            board.startJob<qicad::board::JobKind::DesignRules>();
-            board.waitForJobs();
-            if (const auto failure = board.jobError(qicad::board::JobKind::DesignRules)) {
-                logError(drcLogger, input, *failure);
+            auto checked = board.runJob<qicad::board::JobKind::DesignRules>();
+            if (!checked) {
+                logError(drcLogger, input, checked.error());
                 return {.status = couldNotCheck};
             }
-            report = board.designRuleReport();
+            report = std::move(*checked);
         } else {
             drc::RuleSet ruleSet = board.designRules(context);
             ruleSet.kicadQuirks = asked.kicadQuirks;
@@ -2699,6 +2887,7 @@ namespace {
         for (const auto& warning : report->warnings) {
             drcLogger.warning("{}: {}", input.string(), warning.message);
         }
+        logNotRun(drcLogger, input, *report, asked.all);
         const Painter paint(coloured(asked.colour) ? terminalDepth() : ColourDepth::None, context.project.get(), *context.environment.stylesheet);
         if (project != nullptr) {
             project->addRules("board", input, *report, drc::totals(*report), drc::allChecks().size(),
@@ -2753,6 +2942,7 @@ namespace {
         for (const auto& warning : report.warnings) {
             ercLogger.warning("{}: {}", input.string(), warning.message);
         }
+        logNotRun(ercLogger, input, report, asked.all);
         if (project != nullptr) {
             project->addRules("schematic", root.path, report, erc::totals(report), erc::allChecks().size(),
                               asked.json ? erc::encode(report) : qicad::Json::object());
@@ -3340,9 +3530,7 @@ namespace {
             const auto only = [&](std::set<Checkable> kinds) {
                 particular.emplace_back(option, std::move(kinds));
             };
-            if (option == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
-            } else if (option == "--json") {
+            if (option == "--json") {
                 asked.json = true;
             } else if (option == "--rpt") {
                 asked.rpt = true;
@@ -4174,8 +4362,6 @@ namespace {
         std::optional<std::string> variant;
         /// The libraries added footprints come from, as for `exportStep`.
         CheckOptions libraries;
-        /// Whether to list each change, not only the summary.
-        bool verbose = false;
     };
 
     /// The board of the project of `root`: its namesake, else the root
@@ -4217,7 +4403,7 @@ namespace {
 
     /// Updates the board at `given`, else the project's, from the schematic of
     /// the project at `schematicPath`, writes it unless it is a dry run, and
-    /// says what changed, each change only when `request.verbose`.  Returns
+    /// says what changed, each change only under `--verbose`.  Returns
     /// `updateBoard`'s exit status.
     int updateBoard(const std::optional<fs::path>& given, const fs::path& schematicPath, const qicad::ReadOptions& options, const UpdateBoardRequest& request) {
         auto root = projectHolding(schematicPath, options, syncLogger);
@@ -4245,7 +4431,7 @@ namespace {
         }
         const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, *environment.stylesheet);
         std::string lines;
-        if (request.verbose) {
+        if (verbose) {
             for (const auto& change : report->changes) {
                 lines += syncLine(boardPath, change);
             }
@@ -4275,10 +4461,10 @@ namespace {
     /// Updates the schematic of the project at `schematicPath` from the board
     /// at `given`, else the project's, writes the sheets that change (and the
     /// board, when it is relinked) unless it is a dry run, and says what
-    /// changed, each change only when `verbose`.  Returns `updateSchematic`'s
+    /// changed, each change only under `--verbose`.  Returns `updateSchematic`'s
     /// exit status.
     int updateSchematic(const fs::path& schematicPath, const std::optional<fs::path>& given, const qicad::ReadOptions& options,
-                        const qicad::schematic::BoardUpdateOptions& request, bool verbose) {
+                        const qicad::schematic::BoardUpdateOptions& request) {
         auto root = projectHolding(schematicPath, options, syncLogger);
         if (!root) {
             return couldNotCheck;
@@ -4536,6 +4722,7 @@ namespace {
 
     /// What `boardSetting` or `schematicSetting` is to do.
     struct SettingRequest {
+        /// What is asked of the settings.
         enum class Verb { List, Get, Set, Unset, Interact };
         Verb verb = Verb::List;
         fs::path file;
@@ -5572,21 +5759,23 @@ namespace {
                                                     out);
     }
 
-    /// As prepareDowngrade(), for jobsets: a saved job option can be later than
-    /// the baseline whatever the jobset's schema version, so they are checked
-    /// even when the schema already matches.  A file about to be converted is
-    /// checked by prepareDowngrade.
-    bool prepareJobsetDowngrade(const fs::path& path, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions, bool force, Upgrades& out) {
-        auto read = qicad::Jobset::read(path, options);
+    /// As prepareDowngrade(), for a jobset or database library, which can hold
+    /// what the release does not know whatever its schema version, so it is
+    /// checked even when the schema already matches.  A file about to be
+    /// converted is checked by prepareDowngrade.
+    template <class Doc>
+    bool prepareCheckedDowngrade(const fs::path& path, const qicad::ReadOptions& options, std::int64_t target, const qicad::WriteOptions& writeOptions,
+                                 bool force, Upgrades& out) {
+        auto read = Doc::read(path, options);
         if (read) {
             const std::optional<std::int64_t> version = read->value.version();
-            if (!version || *version <= qicad::formatVersions(*writeOptions.release).jobset) {
+            if (!version || *version <= target) {
                 if (!checkCompatibility(path, read->value.compatibility(*writeOptions.release), writeOptions, force)) {
                     return false;
                 }
             }
         }
-        return prepareDowngrade<qicad::Jobset>(path, std::move(read), qicad::formatVersions(*writeOptions.release).jobset, writeOptions, force, nullptr, out);
+        return prepareDowngrade<Doc>(path, std::move(read), target, writeOptions, force, nullptr, out);
     }
 
     /// As prepareDowngrade(), for the settings document `Doc` (a project or
@@ -5719,11 +5908,10 @@ namespace {
             return prepareDowngrade<qicad::Worksheet>(path, qicad::Worksheet::read(path, options), target.worksheet, writeOptions, force, board, out);
         }
         if (extension == ".kicad_jobset") {
-            return prepareJobsetDowngrade(path, options, writeOptions, force, out);
+            return prepareCheckedDowngrade<qicad::Jobset>(path, options, target.jobset, writeOptions, force, out);
         }
         if (extension == ".kicad_dbl") {
-            return prepareDowngrade<qicad::DatabaseLibrary>(path, qicad::DatabaseLibrary::read(path, options), target.databaseLibrary, writeOptions, force,
-                                                            board, out);
+            return prepareCheckedDowngrade<qicad::DatabaseLibrary>(path, options, target.databaseLibrary, writeOptions, force, out);
         }
         downgradeLogger.error("{}: not a file that can be downgraded", path.string());
         return false;
@@ -6012,8 +6200,8 @@ namespace {
     private:
         static std::uint64_t percent(std::uint64_t done, std::uint64_t total) { return total == 0 ? 0 : std::min<std::uint64_t>(100, done * 100 / total); }
 
-        /// Redraws the current line, at most every tenth of a second unless the
-        /// percentage changed, or it is done (then with `, done.`).
+        /// Redraws the current line.  That is at most every tenth of a second unless
+        /// the percentage changed, or it is done (then with `, done.`).
         void update(const std::string& line, bool done, std::uint64_t shown) {
             const auto now = std::chrono::steady_clock::now();
             if (!done && shown == _lastPercent && now - _lastDrawn < std::chrono::milliseconds(100)) {
@@ -6253,8 +6441,28 @@ int main(int argc, char* argv[]) {
     // argv is the one place a C pointer array is unavoidable; view it safely.
     const std::span<char*> rawArgs(argv, static_cast<std::size_t>(argc));
     std::vector<std::string_view> args(rawArgs.begin() + 1, rawArgs.end());
-    while (!args.empty() && (args.front() == "--timing" || args.front() == "-T")) {
-        reportTimings = true;
+    qicad::ReadOptions options;
+    bool dryRun = false;
+    while (!args.empty() && args.front().starts_with('-')) {
+        const std::string_view given = args.front();
+        const bool known = !spellOut({}, args, 0);
+        if (known && args.front() == "--help") {
+            writeUsage(std::cout);
+            return EXIT_SUCCESS;
+        }
+        if (known && args.front() == "--lenient") {
+            options.validation = qicad::Validation::Lenient;
+        } else if (known && args.front() == "--dry-run") {
+            dryRun = true;
+        } else if (known && args.front() == "--timing") {
+            reportTimings = true;
+        } else if (known && args.front() == "--verbose") {
+            verbose = true;
+            qicad::detail::logging::setLevel(qicad::detail::logging::Level::Debug);
+        } else {
+            std::cerr << "qicad: " << given << " is not an option that goes before the command\n";
+            return usage();
+        }
         args.erase(args.begin());
     }
     if (args.empty()) {
@@ -6263,41 +6471,46 @@ int main(int argc, char* argv[]) {
     const std::string_view command = args.front();
     args.erase(args.begin());
 
-    qicad::ReadOptions options;
-    while (!args.empty()) {
+    if (!args.empty()) {
         if (const auto wrong = spellOut(command, args, 0)) {
             return wrongArguments(command, *wrong);
         }
-        if (args.front() != "--lenient") {
-            break;
-        }
-        options.validation = qicad::Validation::Lenient;
-        args.erase(args.begin());
+    }
+    if (!args.empty() && args.front() == "--help" && helpOf(command) != nullptr) {
+        writeUsage(std::cout, command);
+        return EXIT_SUCCESS;
+    }
+    // Refused rather than ignored, as the command would write files all the same.
+    constexpr auto withoutDryRun = std::to_array<std::string_view>({"assignFootprints", "exportBom", "exportDrill", "exportGerbers", "exportGltf", "exportPdf",
+                                                                    "exportPlacement", "exportPng", "exportPs", "exportStep", "exportSvg", "installLibrary",
+                                                                    "roundtrip"});
+    if (dryRun && std::ranges::contains(withoutDryRun, command)) {
+        return wrongArguments(command, "this command has no dry run, so does not take --dry-run");
     }
 
     if (command == "validate" && !args.empty()) {
         bool ok = true;
-        for (const auto arg : args) {
-            ok = handle(fs::path(arg), std::nullopt, options) && ok;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
+            ok = handle(fs::path(args[i]), std::nullopt, options) && ok;
         }
         return ok ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (command == "upgrade") {
         UpgradeRequest request;
+        request.dryRun = dryRun;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (const auto wrong = spellOut(command, args, i)) {
                 return wrongArguments(command, *wrong);
             }
-            if (args[i] == "--dry-run") {
-                request.dryRun = true;
-            } else if (args[i] == "--project" && i + 1 < args.size()) {
+            if (args[i] == "--project" && i + 1 < args.size()) {
                 request.project = fs::path(args[++i]);
                 if (request.project->extension() != ".kicad_pro") {
                     return wrongArguments(command, std::format("--project takes a .kicad_pro file, not {}", args[i]));
                 }
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
             } else if (args[i].starts_with("--")) {
                 return wrongArguments(command, unknownOption(args[i], i + 1 == args.size()));
             } else {
@@ -6312,16 +6525,13 @@ int main(int argc, char* argv[]) {
     if (command == "downgrade") {
         std::optional<DowngradeRequest> request;
         std::optional<fs::path> project;
-        bool dryRun = false;
         bool force = false;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (const auto wrong = spellOut(command, args, i)) {
                 return wrongArguments(command, *wrong);
             }
-            if (args[i] == "--dry-run") {
-                dryRun = true;
-            } else if (args[i] == "--to" && i + 1 < args.size()) {
+            if (args[i] == "--to" && i + 1 < args.size()) {
                 const auto release = releaseNamed(args[++i]);
                 if (!release) {
                     return wrongArguments(command, std::format("--to takes a KiCad major version this library writes for, 10, not {}", args[i]));
@@ -6329,8 +6539,6 @@ int main(int argc, char* argv[]) {
                 request = DowngradeRequest{.release = *release};
             } else if (args[i] == "--project" && i + 1 < args.size()) {
                 project = args[++i];
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
             } else if (args[i] == "--force") {
                 force = true;
             } else if (args[i].starts_with("--")) {
@@ -6699,6 +6907,7 @@ int main(int argc, char* argv[]) {
         using Numbering = qicad::schematic::AnnotationNumbering;
         using Order = qicad::schematic::AnnotationOrder;
         AnnotateRequest request;
+        request.dryRun = dryRun;
         bool numbers = false;  // Whether an option that clearing does not take was given.
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
@@ -6712,8 +6921,6 @@ int main(int argc, char* argv[]) {
             };
             if (args[i] == "--clear") {
                 request.clear = true;
-            } else if (args[i] == "--dry-run") {
-                request.dryRun = true;
             } else if (args[i] == "--project" && more) {
                 request.project = fs::path(args[++i]);
             } else if (args[i] == "--sheet" && more) {
@@ -6750,8 +6957,6 @@ int main(int argc, char* argv[]) {
                     return wrongArguments(command, std::format("--after takes a whole number, not {}", value));
                 }
                 request.options.firstFreeAfter = after;
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
             } else if (args[i].starts_with("--")) {
                 return wrongArguments(command, unknownOption(args[i], !more));
             } else {
@@ -6775,18 +6980,13 @@ int main(int argc, char* argv[]) {
     }
     if (command == "renumberPages") {
         std::optional<fs::path> project;
-        bool dryRun = false;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (const auto wrong = spellOut(command, args, i)) {
                 return wrongArguments(command, *wrong);
             }
-            if (args[i] == "--dry-run") {
-                dryRun = true;
-            } else if (args[i] == "--project" && i + 1 < args.size()) {
+            if (args[i] == "--project" && i + 1 < args.size()) {
                 project = fs::path(args[++i]);
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
             } else if (args[i].starts_with("--")) {
                 return wrongArguments(command, unknownOption(args[i], i + 1 == args.size()));
             } else {
@@ -6806,9 +7006,7 @@ int main(int argc, char* argv[]) {
             if (const auto wrong = spellOut(command, args, i)) {
                 return wrongArguments(command, *wrong);
             }
-            if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
-            } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
+            if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
                 libraries.footprintLibraryTable = fs::path(args[++i]);
             } else if (args[i] == "--var" && i + 1 < args.size()) {
                 const std::string_view assignment = args[++i];
@@ -6834,18 +7032,13 @@ int main(int argc, char* argv[]) {
     }
     if (command == "updateBoard") {
         UpdateBoardRequest request;
+        request.options.dryRun = dryRun;
         std::vector<std::string_view> operands;
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (const auto wrong = spellOut(command, args, i)) {
                 return wrongArguments(command, *wrong);
             }
-            if (args[i] == "--dry-run") {
-                request.options.dryRun = true;
-            } else if (args[i] == "--verbose") {
-                request.verbose = true;
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
-            } else if (args[i] == "--relink") {
+            if (args[i] == "--relink") {
                 request.options.relinkByReference = true;
             } else if (args[i] == "--keep-footprints") {
                 request.options.replaceFootprints = false;
@@ -6885,19 +7078,13 @@ int main(int argc, char* argv[]) {
     }
     if (command == "updateSchematic") {
         qicad::schematic::BoardUpdateOptions request;
-        bool verbose = false;
+        request.dryRun = dryRun;
         std::vector<std::string_view> operands;
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (const auto wrong = spellOut(command, args, i)) {
                 return wrongArguments(command, *wrong);
             }
-            if (args[i] == "--dry-run") {
-                request.dryRun = true;
-            } else if (args[i] == "--verbose") {
-                verbose = true;
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
-            } else if (args[i] == "--relink") {
+            if (args[i] == "--relink") {
                 request.relinkByReference = true;
             } else if (args[i] == "--no-references") {
                 request.references = false;
@@ -6928,12 +7115,13 @@ int main(int argc, char* argv[]) {
             return wrongArguments(command, *wrong);
         }
         const auto& given = std::get<SyncFiles>(files);
-        return updateSchematic(*given.design, given.board, options, request, verbose);
+        return updateSchematic(*given.design, given.board, options, request);
     }
     if (command == "modifyItems") {
         using Extent = qicad::schematic::ItemScope::Extent;
         SymbolsRequest schematics;
         FootprintsRequest boards;
+        schematics.dryRun = boards.dryRun = dryRun;
         bool recursive = false;
         bool wholeProject = false;
         std::vector<std::string_view> operands;
@@ -6941,17 +7129,12 @@ int main(int argc, char* argv[]) {
             if (const auto wrong = spellOut(command, args, i)) {
                 return wrongArguments(command, *wrong);
             }
-            if (args[i] == "--dry-run") {
-                schematics.dryRun = true;
-                boards.dryRun = true;
-            } else if (args[i] == "--recursive") {
+            if (args[i] == "--recursive") {
                 recursive = true;
             } else if (args[i] == "--whole-project") {
                 wholeProject = true;
             } else if (args[i] == "--project" && i + 1 < args.size()) {
                 boards.project = fs::path(args[++i]);
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
             } else if (args[i] == "--sym-lib-table" && i + 1 < args.size()) {
                 schematics.libraries.symbolLibraryTable = fs::path(args[++i]);
             } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
@@ -7022,6 +7205,7 @@ int main(int argc, char* argv[]) {
     if (command == "boardSetting" || command == "schematicSetting") {
         const bool onBoard = command == "boardSetting";
         SettingRequest request;
+        request.dryRun = dryRun;
         std::vector<std::string_view> operands;
         bool optionsOver = false;
         for (std::size_t i = 0; i < args.size(); ++i) {
@@ -7039,10 +7223,6 @@ int main(int argc, char* argv[]) {
                 operands.push_back(args[i]);
             } else if (args[i] == "--") {
                 optionsOver = true;
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
-            } else if (args[i] == "--dry-run") {
-                request.dryRun = true;
             } else if (args[i] == "--long") {
                 request.described = true;
             } else if (args[i] == "--set") {
@@ -7078,8 +7258,8 @@ int main(int argc, char* argv[]) {
         if ((request.described || request.storedOnly || request.recursive) && request.verb != SettingRequest::Verb::List) {
             return wrongArguments(command, "--long, --set and --recursive are options of ls");
         }
-        if (request.dryRun && request.verb != SettingRequest::Verb::Set && request.verb != SettingRequest::Verb::Unset) {
-            return wrongArguments(command, "--dry-run is an option of set and unset");
+        if (request.dryRun && request.verb == SettingRequest::Verb::Interact) {
+            return wrongArguments(command, "interact has no dry run, so does not take --dry-run");
         }
         request.file = fs::path(operands[1]);
         const std::string_view extension = onBoard ? ".kicad_pcb" : ".kicad_sch";
