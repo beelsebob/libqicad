@@ -258,3 +258,38 @@ TEST_CASE("performance: copper under an environment showing the board") {
               << std::defaultfloat;
     CHECK(extra <= 0.000001 * slowdown);
 }
+
+TEST_CASE("performance: a scene of only the components reads none of the board's copper") {
+    // Tracks crossing on both faces, and no footprints: a scene of only the
+    // components has nothing to do, and takes far less time than reading even
+    // one face's copper (as a scene with the board's copper must).
+    std::string body;
+    for (int i = 0; i < 60; ++i) {
+        const std::string a = std::to_string(i);
+        for (const char* layer : {"F.Cu", "B.Cu"}) {
+            body += std::string("(segment (start ") + a + " 0) (end " + a + " 60) (width 0.3) (layer \"" + layer + "\"))\n";
+            body += std::string("(segment (start 0 ") + a + ") (end 60 " + a + ") (width 0.3) (layer \"" + layer + "\"))\n";
+        }
+    }
+    auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n" + body + ")");
+    REQUIRE_OK(parsed);
+    const qicad::Board& b = *parsed;
+    qicad::board::MeshOptions only;
+    only.model.boardBody = false;
+    only.meltSolder = false;
+    std::size_t components = 1;
+    const double scene = seconds([&] {
+        auto made = b.scene3d(environment, nullptr, only);
+        components = made ? made->components.size() + made->boardParts.size() : 1;
+    });
+    CHECK_EQ(components, std::size_t{0});
+    const double copper = seconds([&] {
+        for (const auto& item : b.items()) {
+            (void)b.copperShapes(item, "F.Cu", environment);
+        }
+    });
+    std::cout << "    a scene of no components over " << b.items().size() << " tracks: " << std::fixed << std::setprecision(3) << scene * 1000
+              << " ms, against " << copper * 1000 << " ms reading one face's copper\n"
+              << std::defaultfloat;
+    CHECK(scene < copper / 4);
+}

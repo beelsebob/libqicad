@@ -811,6 +811,17 @@ namespace qicad {
                 if (_stack.empty()) {
                     return std::unexpected(Error{ErrorCode::InvalidArgument, "the board has no copper layers"});
                 }
+                const BoardMaterials& materials = _environment.stylesheet->materials;
+                if (!boardAsked()) {
+                    // Only the components: none of the board's copper, holes or
+                    // outline is needed, so none is read.
+                    if (auto checked = checkThicknesses(materials); !checked) {
+                        return std::unexpected(checked.error());
+                    }
+                    detail::step::Model model;
+                    model.components = detail::stepComponents(_board, _environment, _options, stepFrame(), _warnings);
+                    return model;
+                }
                 if (auto read = readCopper(); !read) {
                     return std::unexpected(read.error());
                 }
@@ -829,11 +840,8 @@ namespace qicad {
                         cutPads(k);
                     }
                 });
-                const BoardMaterials& materials = _environment.stylesheet->materials;
-                for (const auto* material : {&materials.maskFront, &materials.maskBack, &materials.copperSurface, &materials.solder, &materials.silkscreen}) {
-                    if (material->thickness && !(*material->thickness > 0.0)) {
-                        return std::unexpected(Error{ErrorCode::InvalidArgument, "a material's thickness is not positive"});
-                    }
+                if (auto checked = checkThicknesses(materials); !checked) {
+                    return std::unexpected(checked.error());
                 }
 
                 detail::step::Model model;
@@ -851,8 +859,7 @@ namespace qicad {
                     }
                 }
                 model.countersinks = countersinks();
-                const detail::StepFrame frame{_transform, _heights.foils.front().second, _heights.foils.back().first};
-                model.components = detail::stepComponents(_board, _environment, _options, frame, _warnings);
+                model.components = detail::stepComponents(_board, _environment, _options, stepFrame(), _warnings);
                 return model;
             }
 
@@ -890,6 +897,28 @@ namespace qicad {
             }
 
         private:
+            /// Whether anything of the board itself is asked for: its body,
+            /// copper, silkscreen, mask, finish or solder.  Without them the
+            /// model is only the components, and their countersinks (which cut
+            /// only the board's own parts) are not needed.
+            bool boardAsked() const {
+                return _options.boardBody || _options.tracks || _options.pads || _options.zones || _options.silkscreen || _options.solderMask ||
+                       _options.copperFinish || _options.solder || _options.solderThroughHole;
+            }
+
+            /// Where the components stand.
+            detail::StepFrame stepFrame() const { return {_transform, _heights.foils.front().second, _heights.foils.back().first}; }
+
+            /// That every thickness `materials` give is positive.
+            static Result<void> checkThicknesses(const BoardMaterials& materials) {
+                for (const auto* material : {&materials.maskFront, &materials.maskBack, &materials.copperSurface, &materials.solder, &materials.silkscreen}) {
+                    if (material->thickness && !(*material->thickness > 0.0)) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, "a material's thickness is not positive"});
+                    }
+                }
+                return {};
+            }
+
             // --- reading the board ---------------------------------------------------
 
             /// Each copper layer's copper, all of it and what is exported.

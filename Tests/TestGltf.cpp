@@ -4009,6 +4009,76 @@ TEST_CASE("board scene3d: the board's parts, their folders, nets and materials, 
     CHECK_EQ(failed.error().code, qicad::ErrorCode::InvalidArgument);
 }
 
+TEST_CASE("board scene3d: only the components, placed and meshed as alongside the board, in the same frame") {
+    // Copper on both sides, crossing, and a through-hole pad, so that the
+    // board's own parts have work to do.
+    const std::string copper = "  (segment (start 5 5) (end 55 35) (width 0.5) (layer \"F.Cu\"))\n"
+                               "  (segment (start 5 35) (end 55 5) (width 0.5) (layer \"F.Cu\"))\n"
+                               "  (segment (start 5 20) (end 55 20) (width 0.5) (layer \"B.Cu\"))\n";
+    const auto board = stepModelBoard(
+        copper + stepModelFootprint("R1", "20 10", "(attr smd) (model \"${FIXTURES}/box.step\")") +
+        stepModelFootprint("U1", "10 30 90", "(attr through_hole) (pad \"1\" thru_hole circle (at 0 0) (size 1.5 1.5) (drill 0.8) (layers \"*.Cu\"))"
+                                             " (model \"${FIXTURES}/assembly.step\")") +
+        stepModelFootprint("R3", "50 30", "(attr smd) (model \"${FIXTURES}/inch_box.step\")", "B.Cu"));
+    // As QiCadRenderKit asks: the components and nothing of the board.
+    qicad::board::GltfOptions only;
+    only.model.boardBody = false;
+    only.model.componentFilter = {"R1", "U1", "R3"};
+    only.model.origin = qicad::board::StepOptions::Origin::User;
+    only.model.userOrigin = qicad::Point2d(5.0, 7.0);
+    only.maxError = 0.01;
+    only.meltSolder = false;
+    // The same, with all of the board too.
+    qicad::board::GltfOptions all = gltfOptions();
+    all.model.componentFilter = only.model.componentFilter;
+    all.model.origin = only.model.origin;
+    all.model.userOrigin = only.model.userOrigin;
+    all.maxError = only.maxError;
+    all.meltSolder = false;
+
+    std::vector<qicad::board::StepWarning> onlyWarnings;
+    std::vector<qicad::board::StepWarning> allWarnings;
+    const auto alone = board.scene3d(stepModelEnvironment(), nullptr, only, &onlyWarnings);
+    REQUIRE_OK(alone);
+    const auto whole = board.scene3d(stepModelEnvironment(), nullptr, all, &allWarnings);
+    REQUIRE_OK(whole);
+    CHECK(onlyWarnings.empty());
+    CHECK(alone->boardParts.empty());
+    CHECK(!whole->boardParts.empty());
+
+    // The same frame.
+    CHECK(alone->frame.origin == whole->frame.origin);
+    CHECK_EQ(alone->frame.frontCopperOuterZ, whole->frame.frontCopperOuterZ);
+    CHECK_EQ(alone->frame.backCopperOuterZ, whole->frame.backCopperOuterZ);
+    CHECK_EQ(alone->frame.frontMountZ, whole->frame.frontMountZ);
+    CHECK_EQ(alone->frame.backMountZ, whole->frame.backMountZ);
+    CHECK_EQ(alone->frame.boardThickness, whole->frame.boardThickness);
+    CHECK(std::abs(alone->frame.boardThickness - 1.6) < 1e-9);
+
+    // The same components, placed alike, their parts meshed alike.
+    REQUIRE(alone->components.size() == 3);
+    REQUIRE(alone->components.size() == whole->components.size());
+    for (std::size_t c = 0; c < alone->components.size(); ++c) {
+        const auto& mine = alone->components[c];
+        const auto& theirs = whole->components[c];
+        CHECK_EQ(mine.reference, theirs.reference);
+        CHECK_EQ(mine.modelPath, theirs.modelPath);
+        CHECK(mine.side == theirs.side);
+        CHECK(mine.placement == theirs.placement);
+        REQUIRE(!mine.parts.empty());
+        REQUIRE(mine.parts.size() == theirs.parts.size());
+        for (std::size_t p = 0; p < mine.parts.size(); ++p) {
+            CHECK(mine.parts[p].transform == theirs.parts[p].transform);
+            const auto& a = alone->meshes[mine.parts[p].mesh];
+            const auto& b = whole->meshes[theirs.parts[p].mesh];
+            CHECK(!a.indices.empty());
+            CHECK_EQ(a.indices.size(), b.indices.size());
+            CHECK_EQ(a.positions.size(), b.positions.size());
+            CHECK(a.positions == b.positions);
+        }
+    }
+}
+
 TEST_CASE("board scene3d: molten solder is closed, and materials estimated from a model's colours are named") {
     const auto read = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "solder.kicad_pcb");
     REQUIRE_OK(read);
