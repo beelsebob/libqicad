@@ -451,3 +451,67 @@ TEST_CASE("performance: whether lands in their clearances meet a zone fill") {
     CHECK(timed.seconds <= 0.04 * slowdown);
     CHECK(timed.exponent <= 1.25);
 }
+
+TEST_CASE("performance: simplifying a zone fill whose holes are bridged into one loop") {
+    // A fill as a file may hold it: one loop round a square, which runs up a
+    // bridge from its bottom edge to each column of holes, round each hole
+    // and on up to the next, then back down the same bridges, so every bridge
+    // is two lines lying along each other.  Each hole is a 32-sided polygon,
+    // as round drills' clearances are filled.  Simplifying it takes the
+    // bridges out, leaving the square and a loop for each hole.
+    const auto fill = [](int across) {
+        const int sides = 32;
+        const double pitch = 100.0 / across;
+        const double radius = pitch * 0.3;
+        // The corner `i` of the hole at `cx, cy`, from its bottom, turning
+        // clockwise, as a hole in a fill turning anticlockwise does.
+        const auto corner = [&](double cx, double cy, int i) {
+            const double a = -pi / 2 - 2 * pi * i / sides;
+            return Vector2d{cx + radius * std::cos(a), cy + radius * std::sin(a)};
+        };
+        Polygon2d polygon;
+        polygon.points.push_back({0, 0});
+        for (int c = 0; c < across; ++c) {
+            const double cx = pitch * (c + 0.5);
+            polygon.points.push_back({cx, 0});
+            // Up each hole's left side, the last all the way round.
+            for (int r = 0; r < across; ++r) {
+                for (int i = 0; i <= (r + 1 == across ? sides : sides / 2); ++i) {
+                    polygon.points.push_back(corner(cx, pitch * (r + 0.5), i));
+                }
+            }
+            // Back down the others' right sides.
+            for (int r = across - 1; r-- > 0;) {
+                for (int i = sides / 2; i <= sides; ++i) {
+                    polygon.points.push_back(corner(cx, pitch * (r + 0.5), i));
+                }
+            }
+            polygon.points.push_back({cx, 0});
+        }
+        for (const Vector2d& point : {Vector2d{100, 0}, Vector2d{100, 100}, Vector2d{0, 100}}) {
+            polygon.points.push_back(point);
+        }
+        // Without the corners repeated where a bridge meets what it joins.
+        std::erase_if(polygon.points, [&, last = Vector2d{-1, -1}](const Vector2d& point) mutable {
+            const bool repeated = point == last;
+            last = point;
+            return repeated;
+        });
+        return polygon.brep();
+    };
+    const int size = 25;
+    const int factor = 2;
+    const BRep2d small = fill(size);
+    const BRep2d large = fill(size * factor);
+    const BRep2d simplified = large.simplified(5e-7);
+    REQUIRE(simplified.loops.size() == static_cast<std::size_t>(size * factor * size * factor + 1));
+    const double radius = 100.0 / (size * factor) * 0.3;
+    const double hole = 16 * radius * radius * std::sin(2 * pi / 32);
+    CHECK(near(simplified.signedArea(), 10000 - size * factor * size * factor * hole, 1e-9));
+
+    const Timing timed = timing(
+        "simplifying a bridged fill", "holes across", [&](int across) { (void)(across == size ? small : large).simplified(5e-7); }, size, factor);
+    // n holes across are n * n holes, so time in proportion to the edges grows as n^2.
+    CHECK(timed.seconds <= 0.035 * slowdown);
+    CHECK(timed.exponent <= 2.3);
+}

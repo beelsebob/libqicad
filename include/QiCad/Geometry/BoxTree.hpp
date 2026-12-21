@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Parallel.hpp"
 #include "QiCad/Geometry/Vector.hpp"
 
 namespace qicad::geo {
@@ -53,8 +54,8 @@ namespace qicad::geo {
                 entries.push_back(entry);
             }
             if (!entries.empty()) {
-                _nodes.reserve(2 * (entries.size() / leafSize + 1));
-                build(entries, 0, entries.size());
+                _nodes.resize(nodeCounts(entries.size()).first);
+                build(entries, 0, entries.size(), 0);
             }
             _boxes.reserve(entries.size());
             _indices.reserve(entries.size());
@@ -168,12 +169,34 @@ namespace qicad::geo {
             std::size_t index;
         };
 
-        /// Adds the node holding `entries[begin]` to `entries[end]`,
+        /// How many nodes hold `count` boxes and `count` + 1, as build() splits them: a leaf
+        /// for up to leafSize, else a node and those for each half, the smaller first.
+        [[nodiscard]] static std::pair<std::size_t, std::size_t> nodeCounts(std::size_t count) noexcept {
+            if (count < leafSize) {
+                return {1, 1};
+            }
+            if (count == leafSize) {
+                // One more is split into two leaves.
+                return {1, 3};
+            }
+            // Halves of m and m + 1 boxes, as count and count + 1 are made of.
+            const std::size_t m = count / 2;
+            const auto [whole, more] = nodeCounts(m);
+            if (count % 2 == 0) {
+                return {1 + 2 * whole, 1 + whole + more};
+            }
+            return {1 + whole + more, 1 + 2 * more};
+        }
+
+        /// How many boxes are worth building a node's two halves at once.
+        static constexpr std::size_t parallelSize = 4096;
+
+        /// Makes the node at `at` hold `entries[begin]` to `entries[end]`,
         /// splitting them in half across the axis along which their middles
-        /// spread widest until few enough are left for a leaf.
-        void build(std::vector<Entry>& entries, std::size_t begin, std::size_t end) {
-            const std::size_t at = _nodes.size();
-            _nodes.emplace_back();
+        /// spread widest until few enough are left for a leaf: its left
+        /// child follows it, and its right follows all the nodes of the left.
+        /// The halves of many boxes are built at once.
+        void build(std::vector<Entry>& entries, std::size_t begin, std::size_t end, std::size_t at) {
             Box<N, T> box = entries[begin].box;
             Vector<N, T> low = entries[begin].middle;
             Vector<N, T> high = low;
@@ -200,10 +223,14 @@ namespace qicad::geo {
             const auto first = entries.begin();
             std::nth_element(first + static_cast<std::ptrdiff_t>(begin), first + static_cast<std::ptrdiff_t>(half), first + static_cast<std::ptrdiff_t>(end),
                              [axis](const Entry& a, const Entry& b) { return a.middle[axis] < b.middle[axis]; });
-            build(entries, begin, half);
-            const std::size_t right = _nodes.size();
-            build(entries, half, end);
+            const std::size_t right = at + 1 + nodeCounts(half - begin).first;
             _nodes[at] = {box, begin, end, right};
+            if (end - begin >= parallelSize) {
+                forEachIndex(2, [&](std::size_t side) { side == 0 ? build(entries, begin, half, at + 1) : build(entries, half, end, right); });
+            } else {
+                build(entries, begin, half, at + 1);
+                build(entries, half, end, right);
+            }
         }
 
         std::vector<Node> _nodes;

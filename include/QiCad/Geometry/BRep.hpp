@@ -3302,7 +3302,10 @@ namespace qicad::geo {
             if (!simple(a) || !simple(b)) {
                 return std::nullopt;
             }
-            std::vector<Vector<2, T>> points;
+            // At most two: kept here rather than on the heap, as this is asked of every pair of
+            // edges near each other.
+            std::array<Vector<2, T>, 2> points;
+            std::size_t found = 0;
             // Where the line through `start` along `d` meets the circle of
             // `radius` about `center`.
             const auto lineCircle = [&](const Vector<2, T>& start, const Vector<2, T>& d, const Vector<2, T>& center, T radius) {
@@ -3313,9 +3316,9 @@ namespace qicad::geo {
                     return;
                 }
                 const T half = off < radius ? std::sqrt(radius * radius - off * off) : T{};
-                points.push_back(foot - along * half);
+                points[found++] = foot - along * half;
                 if (half > T{}) {
-                    points.push_back(foot + along * half);
+                    points[found++] = foot + along * half;
                 }
             };
             const auto* lineA = std::get_if<Line<2, T>>(&a);
@@ -3324,7 +3327,7 @@ namespace qicad::geo {
                 const Vector<2, T> r = lineA->direction();
                 const Vector<2, T> d = lineB->direction();
                 if (const T denominator = cross(r, d); denominator != T{}) {
-                    points.push_back(lineA->start + r * (cross(lineB->start - lineA->start, d) / denominator));
+                    points[found++] = lineA->start + r * (cross(lineB->start - lineA->start, d) / denominator);
                 }
             } else if (lineA || lineB) {
                 const Line<2, T>& line = lineA ? *lineA : *lineB;
@@ -3342,14 +3345,14 @@ namespace qicad::geo {
                     const T along = (d * d + first.radius * first.radius - second.radius * second.radius) / (2 * d);
                     const T across = std::sqrt(std::max(T{}, first.radius * first.radius - along * along));
                     const Vector<2, T> foot = first.center + e * along;
-                    points.push_back(foot + leftOf(e) * across);
+                    points[found++] = foot + leftOf(e) * across;
                     if (across > T{}) {
-                        points.push_back(foot - leftOf(e) * across);
+                        points[found++] = foot - leftOf(e) * across;
                     }
                 }
             }
             std::vector<std::pair<T, T>> out;
-            for (const auto& point : points) {
+            for (const auto& point : std::span(points).first(found)) {
                 const T s = std::clamp(parameterOf(a, point), T{}, T{1});
                 const T t = std::clamp(parameterOf(b, point), T{}, T{1});
                 if ((pointAt(a, s) - pointAt(b, t)).magnitude() <= tolerance) {
@@ -4588,7 +4591,8 @@ namespace qicad::geo {
         /// What `find(i, out)` adds to `out` for each `i` below `count`, a run of them at a
         /// time: each run's in order, and the runs in order, so that taking them in turn is
         /// taking each `i`'s in turn.  The runs are found at once where there are enough of
-        /// them to be worth it (see forEachIndex()), so `find` must only read what is shared.
+        /// them to be worth it (see forEachIndex()), so `find` must only read what is shared,
+        /// or write what is `i`'s alone.
         template <class Found, class Find>
         [[nodiscard]] static std::vector<std::vector<Found>> inRuns(std::size_t count, const Find& find) {
             constexpr std::size_t run = 256;
@@ -4607,9 +4611,28 @@ namespace qicad::geo {
             return out;
         }
 
+        /// Calls `work(i)` for each `i` below `count`, a run of them at a time, the runs at once
+        /// where there are enough of them to be worth it, so `work` must only read what is
+        /// shared, or write what is `i`'s alone.
+        template <class Work>
+        static void forEachInRuns(std::size_t count, const Work& work) {
+            constexpr std::size_t run = 256;
+            const std::size_t runs = (count + run - 1) / run;
+            const auto workRun = [&](std::size_t r) {
+                for (std::size_t i = r * run; i < std::min(count, (r + 1) * run); ++i) {
+                    work(i);
+                }
+            };
+            if (runs > 1) {
+                forEachIndex(runs, workRun);
+            } else if (runs == 1) {
+                workRun(0);
+            }
+        }
+
         [[nodiscard]] static BRep arranged(std::span<const BRep* const> operands, Rule rule, T tolerance, T grid) {
-            // Every edge, its operand, and the vertices at its ends: each loop's corners shared.
-            std::vector<Prepared> collected;
+            // Every edge, numbered through the operands in turn, each operand's prepared in its
+            // own list, and the vertices at its ends: each loop's corners shared.
             std::vector<int> operandOf;
             // Each vertex's points, weighted by the length of the edge each lies on, so that one
             // made of several sits where its longest edges put it.
@@ -4624,77 +4647,100 @@ namespace qicad::geo {
                 return vertices.add();
             };
             std::vector<std::array<std::size_t, 2>> endsOf;
-            {
-                std::size_t count = 0;
-                for (const BRep* operand : operands) {
-                    count += edgeCount(*operand);
-                }
-                collected.reserve(count);
-                operandOf.reserve(count);
-                endsOf.reserve(count);
-                points.reserve(2 * count);
-                sums.reserve(2 * count);
-                weights.reserve(2 * count);
-                vertices.parent.reserve(2 * count);
+            // Where each operand's edges start in that numbering, and the number of them after the last.
+            std::vector<std::size_t> begins(operands.size() + 1);
+            for (std::size_t o = 0; o < operands.size(); ++o) {
+                begins[o + 1] = begins[o] + edgeCount(*operands[o]);
             }
+            const std::size_t count = begins.back();
+            if (count == 0) {
+                return BRep{};
+            }
+            operandOf.reserve(count);
+            endsOf.reserve(count);
+            points.reserve(2 * count);
+            sums.reserve(2 * count);
+            weights.reserve(2 * count);
+            vertices.parent.reserve(2 * count);
+            // Each edge, and the one before it in its loop.
+            std::vector<std::pair<const Edge*, const Edge*>> edgesOf(count);
+            {
+                std::size_t k = 0;
+                for (const BRep* operand : operands) {
+                    for (const auto& loop : operand->loops) {
+                        for (std::size_t e = 0; e < loop.edges.size(); ++e) {
+                            edgesOf[k++] = {&loop.edges[e], &loop.edges[e == 0 ? loop.edges.size() - 1 : e - 1]};
+                        }
+                    }
+                }
+            }
+            // Each edge prepared, and its ends and length, a run of them at a time on whichever
+            // threads are free.  The ends and lengths are kept apart, so that taking them in turn
+            // below reads no more than it needs of what those threads wrote.
+            std::vector<std::vector<Prepared>> own(operands.size());
+            for (std::size_t o = 0; o < operands.size(); ++o) {
+                own[o].resize(begins[o + 1] - begins[o]);
+            }
+            std::vector<std::array<Vector<2, T>, 2>> endPointsOf(count);
+            std::vector<T> lengthsOf(count);
+            forEachInRuns(count, [&](std::size_t k) {
+                const std::size_t o = static_cast<std::size_t>(std::ranges::upper_bound(begins, k) - begins.begin()) - 1;
+                const auto [edge, previous] = edgesOf[k];
+                Prepared& prepared = own[o][k - begins[o]];
+                prepared = prepare(*edge);
+                // Counted from the height the edge before it ends, as prepare() counts it.
+                if (const Vector<2, T> before = endPoint(*previous); (prepared.first - before).magnitude() <= tolerance) {
+                    prepared.startHeight = before.y();
+                }
+                endPointsOf[k] = {prepared.first, prepared.last};
+                lengthsOf[k] = std::max(lengthBetween(*edge, T{}, T{1}), std::numeric_limits<T>::min());
+            });
             T extent{};
             for (std::size_t o = 0; o < operands.size(); ++o) {
+                std::size_t k = begins[o];
                 for (const auto& loop : operands[o]->loops) {
-                    const std::size_t begin = collected.size();
-                    for (const auto& edge : loop.edges) {
-                        collected.push_back(prepare(edge));
+                    const std::size_t begin = k;
+                    for (std::size_t e = 0; e < loop.edges.size(); ++e, ++k) {
                         operandOf.push_back(static_cast<int>(o));
-                        const Prepared& prepared = collected.back();
-                        const T length = std::max(lengthBetween(edge, T{}, T{1}), std::numeric_limits<T>::min());
-                        endsOf.push_back({addVertex(prepared.first, length), addVertex(prepared.last, length)});
-                        for (const auto& point : {prepared.first, prepared.last}) {
+                        const auto& [first, last] = endPointsOf[k];
+                        endsOf.push_back({addVertex(first, lengthsOf[k]), addVertex(last, lengthsOf[k])});
+                        for (const auto& point : {first, last}) {
                             extent = std::max({extent, std::abs(point.x()), std::abs(point.y())});
                         }
                     }
-                    for (std::size_t k = begin; k < collected.size(); ++k) {
-                        vertices.join(endsOf[k][1], endsOf[k + 1 == collected.size() ? begin : k + 1][0]);
-                        // Counted from the height the edge before it ends, as prepare() counts it.
-                        const Prepared& before = collected[k == begin ? collected.size() - 1 : k - 1];
-                        if ((collected[k].first - before.last).magnitude() <= tolerance) {
-                            collected[k].startHeight = before.last.y();
-                        }
+                    for (std::size_t j = begin; j < k; ++j) {
+                        vertices.join(endsOf[j][1], endsOf[j + 1 == k ? begin : j + 1][0]);
                     }
                 }
             }
-            if (collected.empty()) {
-                return BRep{};
-            }
+            edgesOf = {};
+            endPointsOf = {};
+            lengthsOf = {};
             // Each operand's edges indexed apart, with a tree where the other has enough edges
-            // to be worth looking for near them; edges are numbered through the operands in turn.
-            const std::size_t count = collected.size();
-            std::vector<std::size_t> begins(operands.size() + 1, count);
-            for (std::size_t k = count; k-- > 0;) {
-                begins[static_cast<std::size_t>(operandOf[k])] = k;
-            }
-            for (std::size_t o = operands.size(); o-- > 0;) {
-                begins[o] = std::min(begins[o], begins[o + 1]);
-            }
+            // to be worth looking for near them.
             std::vector<Indexed> indexes;
             indexes.reserve(operands.size());
             for (std::size_t o = 0; o < operands.size(); ++o) {
-                std::vector<Prepared> own(std::make_move_iterator(collected.begin() + static_cast<std::ptrdiff_t>(begins[o])),
-                                          std::make_move_iterator(collected.begin() + static_cast<std::ptrdiff_t>(begins[o + 1])));
-                const std::size_t others = operands.size() == 1 ? own.size() : count - own.size();
-                indexes.push_back(indexed(std::move(own), others, tolerance));
+                const std::size_t size = own[o].size();
+                const std::size_t others = operands.size() == 1 ? size : count - size;
+                indexes.push_back(indexed(std::move(own[o]), others, tolerance));
             }
             const auto edgeAt = [&](std::size_t k) -> const Prepared& {
                 const auto o = static_cast<std::size_t>(operandOf[k]);
                 return indexes[o].edges[k - begins[o]];
             };
 
-            // Where each edge is split, and the vertex there: where it crosses another edge,
-            // which shares the vertex, and where another's end touches it, at that end's vertex.
-            std::vector<std::vector<std::pair<T, std::size_t>>> splits(count);
+            // Where each edge is split besides its ends, and the vertex there: where it crosses
+            // another edge, which shares the vertex, and where another's end touches it, at that
+            // end's vertex.  All in one list, in the order found, gathered by edge below.
+            struct Split {
+                std::size_t k;
+                T s;
+                std::size_t v;
+            };
+            std::vector<Split> splitsFound;
             // The two edges each crossing is between, in the order the crossings were found.
             std::vector<std::pair<std::size_t, std::size_t>> crossedBy;
-            for (std::size_t k = 0; k < count; ++k) {
-                splits[k] = {{T{}, endsOf[k][0]}, {T{1}, endsOf[k][1]}};
-            }
             // Each operand of two is whole and doesn't cross itself, so only edges of different
             // ones are looked at together, those of the first against the second; one alone,
             // against itself.
@@ -4753,16 +4799,16 @@ namespace qicad::geo {
                     switch (met.how) {
                         case Meeting::crossing: {
                             const std::size_t vertex = addVertex(met.at, met.weight);
-                            splits[met.i].emplace_back(met.s, vertex);
-                            splits[met.j].emplace_back(met.t, vertex);
+                            splitsFound.push_back({met.i, met.s, vertex});
+                            splitsFound.push_back({met.j, met.t, vertex});
                             crossedBy.emplace_back(met.i, met.j);
                             break;
                         }
                         case Meeting::endOfOther:
-                            splits[met.i].emplace_back(met.s, endsOf[met.j][met.end]);
+                            splitsFound.push_back({met.i, met.s, endsOf[met.j][met.end]});
                             break;
                         case Meeting::endOfEdge:
-                            splits[met.j].emplace_back(met.t, endsOf[met.i][met.end]);
+                            splitsFound.push_back({met.j, met.t, endsOf[met.i][met.end]});
                             break;
                     }
                 }
@@ -4795,42 +4841,72 @@ namespace qicad::geo {
                 };
                 for (const auto& found : inRuns<Through>(sums.size() - first, throughOf)) {
                     for (const Through& through : found) {
-                        splits[through.k].emplace_back(through.s, through.v);
+                        splitsFound.push_back({through.k, through.s, through.v});
                     }
                 }
             }
-            // Splits no further apart along an edge than the tolerance are one vertex.
+            // Each edge's splits, its start and end first and then those found in the order found,
+            // all in one array, from splitBegin[k] to splitEnd[k] for the edge k.
+            std::vector<std::size_t> splitBegin(count + 1);
+            for (const Split& split : splitsFound) {
+                ++splitBegin[split.k + 1];
+            }
             for (std::size_t k = 0; k < count; ++k) {
-                auto& at = splits[k];
+                splitBegin[k + 1] += splitBegin[k] + 2;
+            }
+            std::vector<std::pair<T, std::size_t>> splits(splitBegin[count]);
+            std::vector<std::size_t> splitEnd(count);
+            for (std::size_t k = 0; k < count; ++k) {
+                splits[splitBegin[k]] = {T{}, endsOf[k][0]};
+                splits[splitBegin[k] + 1] = {T{1}, endsOf[k][1]};
+                splitEnd[k] = splitBegin[k] + 2;
+            }
+            for (const Split& split : splitsFound) {
+                splits[splitEnd[split.k]++] = {split.s, split.v};
+            }
+            splitsFound = {};
+            const auto splitsOf = [&](std::size_t k) {
+                return std::span<std::pair<T, std::size_t>>(splits.data() + splitBegin[k], splitEnd[k] - splitBegin[k]);
+            };
+            // Splits no further apart along an edge than the tolerance are one vertex: each edge's
+            // kept at the start of its own, the rest dropped.  A piece shorter than the distance
+            // pieces are ordered at round a vertex (see below) has no way to leave it that means
+            // anything there, so its ends are one vertex too.  What is joined depends on each
+            // edge's splits alone, so the edges are looked at a run at a time on whichever
+            // threads are free, and the vertices joined after, which joined in any order end up
+            // in the same sets with the same roots.
+            const T shortest = 2 * tolerance;
+            const auto mergeSplits = [&](std::size_t k, std::vector<std::pair<std::size_t, std::size_t>>& joins) {
+                const auto at = splitsOf(k);
+                const Edge& edge = edgeAt(k).edge;
                 std::ranges::sort(at, {}, [](const auto& split) { return split.first; });
-                std::vector<std::pair<T, std::size_t>> kept{at.front()};
+                std::size_t kept = 1;
                 for (std::size_t i = 1; i < at.size(); ++i) {
-                    if (lengthBetween(edgeAt(k).edge, kept.back().first, at[i].first) <= tolerance) {
-                        vertices.join(kept.back().second, at[i].second);
+                    if (lengthBetween(edge, at[kept - 1].first, at[i].first) <= tolerance) {
+                        joins.emplace_back(at[kept - 1].second, at[i].second);
                         // The edge's end stays at its end.
                         if (i + 1 == at.size()) {
-                            kept.back().first = T{1};
+                            at[kept - 1].first = T{1};
                         }
                         continue;
                     }
-                    kept.push_back(at[i]);
+                    at[kept++] = at[i];
                 }
-                if (kept.size() == 1) {
-                    kept.push_back({T{1}, kept.front().second});
+                // There were at least two, its ends, so there is room for the second.
+                if (kept == 1) {
+                    at[kept++] = {T{1}, at.front().second};
                 }
-                kept.front().first = T{};
-                at = std::move(kept);
-            }
-
-            // A piece shorter than the distance pieces are ordered at round a vertex (see below)
-            // has no way to leave it that means anything there, so its ends are one vertex.
-            const T shortest = 2 * tolerance;
-            for (std::size_t k = 0; k < count; ++k) {
-                const auto& at = splits[k];
-                for (std::size_t i = 0; i + 1 < at.size(); ++i) {
-                    if (lengthBetween(edgeAt(k).edge, at[i].first, at[i + 1].first) < shortest) {
-                        vertices.join(at[i].second, at[i + 1].second);
+                at.front().first = T{};
+                for (std::size_t i = 0; i + 1 < kept; ++i) {
+                    if (lengthBetween(edge, at[i].first, at[i + 1].first) < shortest) {
+                        joins.emplace_back(at[i].second, at[i + 1].second);
                     }
+                }
+                splitEnd[k] = splitBegin[k] + kept;
+            };
+            for (const auto& joins : inRuns<std::pair<std::size_t, std::size_t>>(count, mergeSplits)) {
+                for (const auto& [a, b] : joins) {
+                    vertices.join(a, b);
                 }
             }
 
@@ -4864,7 +4940,17 @@ namespace qicad::geo {
                 std::array<int, 2> contribution{};
             };
             std::vector<Piece> pieces;
-            std::vector<std::optional<Prepared>> preparedPieces;
+            // Those of the pieces prepared, as they are needed: where each is among them, if it is.
+            constexpr std::size_t unprepared = std::numeric_limits<std::size_t>::max();
+            std::vector<std::size_t> preparedAt;
+            std::vector<Prepared> preparedPieces;
+            const auto preparedPiece = [&](std::size_t p) -> const Prepared& {
+                if (preparedAt[p] == unprepared) {
+                    preparedAt[p] = preparedPieces.size();
+                    preparedPieces.push_back(prepare(pieces[p].edge));
+                }
+                return preparedPieces[preparedAt[p]];
+            };
             // Every candidate piece, then those joining the same two vertices looked at together.
             struct Candidate {
                 std::size_t edge;
@@ -4875,7 +4961,7 @@ namespace qicad::geo {
             };
             std::vector<Candidate> candidates;
             for (std::size_t k = 0; k < count; ++k) {
-                const auto& at = splits[k];
+                const auto at = splitsOf(k);
                 for (std::size_t i = 0; i + 1 < at.size(); ++i) {
                     const std::size_t from = vertices.root(at[i].second);
                     const std::size_t to = vertices.root(at[i + 1].second);
@@ -4887,37 +4973,44 @@ namespace qicad::geo {
                     candidates.push_back({k, s0, s1, from, to});
                 }
             }
-            std::vector<std::size_t> byEnds(candidates.size());
+            // By the vertices each joins, the lower first, then in the order made.
+            std::vector<std::array<std::size_t, 3>> byEnds(candidates.size());
             for (std::size_t c = 0; c < byEnds.size(); ++c) {
-                byEnds[c] = c;
+                const auto [low, high] = std::minmax(candidates[c].from, candidates[c].to);
+                byEnds[c] = {low, high, c};
             }
-            const auto endsKey = [&](std::size_t c) { return std::minmax(candidates[c].from, candidates[c].to); };
-            std::ranges::stable_sort(byEnds, {}, endsKey);
+            std::ranges::sort(byEnds);
+            // Each candidate's piece of its edge, made on whichever threads are free, and whether
+            // it is dropped: a piece back to where it starts must enclose something, as a circle
+            // does, and not just go out and back, as a line between ends made one vertex does.
+            std::vector<Edge> parts(candidates.size());
+            std::vector<char> dropped(candidates.size());
+            forEachInRuns(candidates.size(), [&](std::size_t n) {
+                const Candidate& c = candidates[n];
+                const Edge& edge = edgeAt(c.edge).edge;
+                parts[n] = piece(edge, c.s0, c.s1);
+                dropped[n] = c.from == c.to && enclosedBy(parts[n]) <= tolerance * lengthBetween(edge, c.s0, c.s1);
+            });
             pieces.reserve(candidates.size());
-            preparedPieces.reserve(candidates.size());
+            preparedAt.reserve(candidates.size());
             for (std::size_t g = 0; g < byEnds.size();) {
                 std::size_t end = g + 1;
-                while (end < byEnds.size() && endsKey(byEnds[end]) == endsKey(byEnds[g])) {
+                while (end < byEnds.size() && byEnds[end][0] == byEnds[g][0] && byEnds[end][1] == byEnds[g][1]) {
                     ++end;
                 }
                 const std::size_t groupStart = pieces.size();
                 for (std::size_t n = g; n < end; ++n) {
-                    const Candidate& c = candidates[byEnds[n]];
+                    const Candidate& c = candidates[byEnds[n][2]];
                     const std::size_t k = c.edge;
-                    const Edge part = piece(edgeAt(k).edge, c.s0, c.s1);
-                    // A piece back to where it starts must enclose something, as a circle does,
-                    // and not just go out and back, as a line between ends made one vertex does.
-                    if (c.from == c.to && enclosedBy(part) <= tolerance * lengthBetween(edgeAt(k).edge, c.s0, c.s1)) {
+                    if (dropped[byEnds[n][2]] != 0) {
                         continue;
                     }
+                    Edge& part = parts[byEnds[n][2]];
                     std::optional<std::size_t> along;
                     if (pieces.size() > groupStart) {
                         const Vector<2, T> middle = pointAt(edgeAt(k).edge, (c.s0 + c.s1) / 2);
                         for (std::size_t p = groupStart; p < pieces.size(); ++p) {
-                            if (!preparedPieces[p]) {
-                                preparedPieces[p] = prepare(pieces[p].edge);
-                            }
-                            if (passing(*preparedPieces[p], middle, tolerance)) {
+                            if (passing(preparedPiece(p), middle, tolerance)) {
                                 along = p;
                                 break;
                             }
@@ -4925,8 +5018,8 @@ namespace qicad::geo {
                     }
                     const auto operand = static_cast<std::size_t>(operandOf[k]);
                     if (!along) {
-                        pieces.push_back({part, c.from, c.to, {}});
-                        preparedPieces.emplace_back();
+                        pieces.push_back({std::move(part), c.from, c.to, {}});
+                        preparedAt.push_back(unprepared);
                         pieces.back().contribution[operand] += 1;
                     } else if (c.from == c.to) {
                         // A loop of one piece runs the same way as another along it, or not.
@@ -4939,6 +5032,7 @@ namespace qicad::geo {
                 }
                 g = end;
             }
+            parts = {};
 
             // Half-pieces: 2p runs from `from` to `to`, 2p + 1 back.  At each vertex, those
             // leaving it in order round it from the x axis toward the y axis, by the way each
@@ -4951,7 +5045,7 @@ namespace qicad::geo {
             const auto originOf = [&](std::size_t h) { return h % 2 == 0 ? pieces[h / 2].from : pieces[h / 2].to; };
             const auto twin = [](std::size_t h) { return h ^ 1; };
             std::vector<T> angles(halves);
-            for (std::size_t h = 0; h < halves; ++h) {
+            forEachInRuns(halves, [&](std::size_t h) {
                 const Edge& edge = pieces[h / 2].edge;
                 const bool back = h % 2 == 1;
                 const Jet jet = jetOf(edge, back ? T{1} : T{});
@@ -4970,12 +5064,12 @@ namespace qicad::geo {
                     const Vector<2, T> chord = back ? startPoint(edge) - endPoint(edge) : endPoint(edge) - startPoint(edge);
                     if (chord != Vector<2, T>{}) {
                         angles[h] = std::atan2(chord.y(), chord.x());
-                        continue;
+                        return;
                     }
                 }
                 const T reach = std::min(8 * tolerance, length);
                 angles[h] = std::remainder(std::atan2(d.y(), d.x()) + curvature * reach / 2, 2 * std::numbers::pi_v<T>);
-            }
+            });
             // The half-pieces leaving each vertex, all in one array, each vertex's from its offset.
             std::vector<std::size_t> offsets(sums.size() + 1);
             for (std::size_t h = 0; h < halves; ++h) {
@@ -4999,9 +5093,7 @@ namespace qicad::geo {
             // Each vertex's are sorted round from its widest gap, so that none so close straddle
             // where the angles wrap round.
             std::vector<T> lengths(pieces.size());
-            for (std::size_t p = 0; p < pieces.size(); ++p) {
-                lengths[p] = lengthBetween(pieces[p].edge, T{}, T{1});
-            }
+            forEachInRuns(pieces.size(), [&](std::size_t p) { lengths[p] = lengthBetween(pieces[p].edge, T{}, T{1}); });
             const auto along = [&](std::size_t h, T distance) {
                 const T on = lengths[h / 2] > T{} ? std::min(T{1}, distance / lengths[h / 2]) : T{1};
                 return pointAt(pieces[h / 2].edge, h % 2 == 0 ? on : T{1} - on);
@@ -5042,10 +5134,7 @@ namespace qicad::geo {
                     // right of `b` as it leaves, `a` comes before it round the vertex.
                     const T distance = std::min(lengths[a / 2], lengths[b / 2]) / 2;
                     const Vector<2, T> point = along(a, distance);
-                    if (!preparedPieces[b / 2]) {
-                        preparedPieces[b / 2] = prepare(pieces[b / 2].edge);
-                    }
-                    const T s = nearest(*preparedPieces[b / 2], point).first;
+                    const T s = nearest(preparedPiece(b / 2), point).first;
                     Vector<2, T> way = derivativeAt(pieces[b / 2].edge, s);
                     if (b % 2 == 1) {
                         way = way * T{-1};
@@ -5064,20 +5153,19 @@ namespace qicad::geo {
             }
             // The half-piece after `h` round the face on its left: at where it ends, the next
             // leaving clockwise from the way back.
-            const auto next = [&](std::size_t h) {
+            std::vector<std::size_t> nextOf(halves);
+            forEachInRuns(halves, [&](std::size_t h) {
                 const auto out = leaving(originOf(twin(h)));
                 const std::size_t at = placeAt[twin(h)];
-                return out[(at + out.size() - 1) % out.size()];
-            };
+                nextOf[h] = out[(at + out.size() - 1) % out.size()];
+            });
 
             // The faces, each half-piece's being the one on its left, with their areas.
             constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
             std::vector<std::size_t> faceOf(halves, none);
             // Each piece's swept area, which both its halves take.
             std::vector<T> sweptAreas(pieces.size());
-            for (std::size_t i = 0; i < pieces.size(); ++i) {
-                sweptAreas[i] = std::visit([](const auto& e) { return twiceSweptArea(e); }, pieces[i].edge);
-            }
+            forEachInRuns(pieces.size(), [&](std::size_t i) { sweptAreas[i] = std::visit([](const auto& e) { return twiceSweptArea(e); }, pieces[i].edge); });
             std::vector<T> areas;
             std::vector<std::size_t> firstHalf;
             for (std::size_t h = 0; h < halves; ++h) {
@@ -5091,7 +5179,7 @@ namespace qicad::geo {
                     faceOf[at] = face;
                     const T swept = sweptAreas[at / 2];
                     twice += at % 2 == 0 ? swept : -swept;
-                    at = next(at);
+                    at = nextOf[at];
                 }
                 areas.push_back(twice / 2);
                 firstHalf.push_back(h);
@@ -5159,7 +5247,7 @@ namespace qicad::geo {
                 for (std::size_t q = 0; q < queue.size(); ++q) {
                     const std::size_t f = queue[q];
                     std::size_t h = firstHalf[f];
-                    for (std::size_t steps = 0; steps < halves; ++steps, h = next(h)) {
+                    for (std::size_t steps = 0; steps < halves; ++steps, h = nextOf[h]) {
                         if (steps > 0 && h == firstHalf[f]) {
                             break;
                         }

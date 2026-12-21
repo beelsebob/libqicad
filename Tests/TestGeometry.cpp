@@ -206,6 +206,33 @@ TEST_CASE("geometry: box trees find the boxes overlapping a region") {
     CHECK(asked == 1);
 }
 
+TEST_CASE("geometry: box trees of many boxes, their halves built at once, find what testing every box would") {
+    // Sizes either side of a leaf's and of where a node's halves are built on
+    // different threads, each node's place in the tree worked out beforehand.
+    for (const int count : {8, 9, 17, 4095, 4096, 4097, 20001}) {
+        std::vector<Box2d> boxes;
+        for (int i = 0; i < count; ++i) {
+            const double x = std::fmod(i * 37.1, 1000.0);
+            const double y = std::fmod(i * 61.7, 1000.0);
+            const double size = 0.1 + std::fmod(i * 7.3, 5.0);
+            boxes.push_back({{x, y}, {x + size, y + size / 2}});
+        }
+        const BoxTree2d tree{boxes};
+        CHECK(tree.size() == boxes.size());
+        for (int i = 0; i < 20; ++i) {
+            const Box2d region{{i * 50.0, std::fmod(i * 130.0, 1000.0)}, {i * 50.0 + 40, std::fmod(i * 130.0, 1000.0) + 30}};
+            std::vector<std::size_t> expected;
+            for (std::size_t k = 0; k < boxes.size(); ++k) {
+                if (boxes[k].min().x() <= region.max().x() && region.min().x() <= boxes[k].max().x() && boxes[k].min().y() <= region.max().y() &&
+                    region.min().y() <= boxes[k].max().y()) {
+                    expected.push_back(k);
+                }
+            }
+            CHECK((tree.overlapping(region) == expected));
+        }
+    }
+}
+
 TEST_CASE("geometry: box trees with no boxes, unplaced boxes and three dimensions") {
     const BoxTree2d none;
     CHECK(none.empty());
