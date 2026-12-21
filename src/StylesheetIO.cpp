@@ -121,6 +121,7 @@ namespace qicad {
             {"track_net_name", &BoardStyles::trackNetName},
             {"via_net_name", &BoardStyles::viaNetName},
             {"dnp", &BoardStyles::dnp},
+            {"vacuum", &BoardStyles::vacuum},
         };
 
         constexpr StyleMember<SchematicStyles> schematicStyleMembers[] = {
@@ -160,6 +161,7 @@ namespace qicad {
             {"erc_error", &SchematicStyles::ercError},
             {"erc_warning", &SchematicStyles::ercWarning},
             {"erc_exclusion", &SchematicStyles::ercExclusion},
+            {"vacuum", &SchematicStyles::vacuum},
         };
 
         /// The silkscreen overrides, by their names in the file, with the

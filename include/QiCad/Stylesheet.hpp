@@ -131,6 +131,9 @@ namespace qicad {
         ItemStyle trackNetName;      ///< A track's net name, drawn on it.
         ItemStyle viaNetName;        ///< A via's net name, drawn on it.
         ItemStyle dnp;               ///< The marker `dnpMarker`.
+        /// Vacuum.  Not drawn yet: read, written and compared only.  By
+        /// default the same as `background`.
+        ItemStyle vacuum;
 
         /// What to draw, and how.  By default nothing refilled, trimmed,
         /// transformed or coloured by net, no variant, and no layer groups.
@@ -265,6 +268,9 @@ namespace qicad {
         ItemStyle ercError;      ///< The marker of an error electrical rule checking found.
         ItemStyle ercWarning;    ///< The marker of a warning electrical rule checking found.
         ItemStyle ercExclusion;  ///< The marker of a violation that is excluded.
+        /// Vacuum.  Not drawn yet: read, written and compared only.  By
+        /// default the same as `background`.
+        ItemStyle vacuum;
 
         /// What to draw, and how.  By default items' own colours, no
         /// transform and no variant.
@@ -545,7 +551,7 @@ namespace qicad {
         ///    `drc_error`, `drc_warning`, `drc_exclusion`, `worksheet_lines`,
         ///    `page_border`, `grid`, `grid_axes`, `locked_shadow`,
         ///    `non_plated_hole`, `via`, `pad_name`, `track_net_name`,
-        ///    `via_net_name` and `dnp`.
+        ///    `via_net_name`, `dnp` and `vacuum`.
         ///  * `pcb.silkscreen`: `front_reference`, `back_reference`,
         ///    `front_value` and `back_value`; null for none.
         ///  * `pcb.drawing`, `schematic.drawing`: the drawing settings, each
@@ -560,8 +566,8 @@ namespace qicad {
         ///    `body_fill`, `pin`, `pin_name`, `pin_number`, `reference`,
         ///    `value`, `field`, `hidden_item`, `sheet_border`, `sheet_fill`,
         ///    `sheet_name`, `sheet_file_name`, `sheet_field`, `sheet_pin`,
-        ///    `notes`, `rule_area`, `dnp`, `erc_error`, `erc_warning` and
-        ///    `erc_exclusion`.
+        ///    `notes`, `rule_area`, `dnp`, `erc_error`, `erc_warning`,
+        ///    `erc_exclusion` and `vacuum`.
         ///  * `prototypes`: each replaces the whole prototype.  A shape is an
         ///    object of `paths` and, for `no_connect` and `sheet_pins`,
         ///    `stroke_width` and `fill` (`"none"`, `"outline"`,

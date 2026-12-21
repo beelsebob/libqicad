@@ -57,7 +57,7 @@ TEST_CASE("stylesheet: default styles are in range") {
     for (const ItemStyle* style : {&sheet.pcb.otherLayer, &sheet.pcb.background, &sheet.pcb.boardArea, &sheet.pcb.courtyardOverlap, &sheet.pcb.drcError,
                                    &sheet.pcb.drcWarning, &sheet.pcb.drcExclusion, &sheet.pcb.worksheetLines, &sheet.pcb.pageBorder, &sheet.pcb.grid,
                                    &sheet.pcb.gridAxes, &sheet.pcb.lockedShadow, &sheet.pcb.nonPlatedHole, &sheet.pcb.via, &sheet.pcb.padName,
-                                   &sheet.pcb.trackNetName, &sheet.pcb.viaNetName, &sheet.pcb.dnp}) {
+                                   &sheet.pcb.trackNetName, &sheet.pcb.viaNetName, &sheet.pcb.dnp, &sheet.pcb.vacuum}) {
         CHECK(valid(*style));
     }
 }
@@ -362,7 +362,7 @@ TEST_CASE("stylesheet: schematic defaults are dark on pale and in range") {
                                    &sch.directiveLabel, &sch.bodyOutline, &sch.bodyFill, &sch.pin, &sch.pinName, &sch.pinNumber,
                                    &sch.reference, &sch.value, &sch.field, &sch.hiddenItem, &sch.sheetBorder, &sch.sheetFill,
                                    &sch.sheetName, &sch.sheetFileName, &sch.sheetField, &sch.sheetPin, &sch.notes, &sch.ruleArea,
-                                   &sch.dnp, &sch.ercError, &sch.ercWarning, &sch.ercExclusion}) {
+                                   &sch.dnp, &sch.ercError, &sch.ercWarning, &sch.ercExclusion, &sch.vacuum}) {
         CHECK(valid(*style));
         CHECK(style->fill == FillType::None);
     }
@@ -373,6 +373,32 @@ TEST_CASE("stylesheet: schematic defaults are dark on pale and in range") {
     CHECK(!(sch.globalLabel.color == sch.localLabel.color));
     CHECK(!(sch.hierarchicalLabel.color == sch.globalLabel.color));
     CHECK(!(sch.background == Stylesheet{}.pcb.background));
+}
+
+TEST_CASE("stylesheet: vacuum defaults to the background and round-trips") {
+    const Stylesheet defaults;
+    CHECK((defaults.pcb.vacuum == defaults.pcb.background));
+    CHECK((defaults.schematic.vacuum == defaults.schematic.background));
+
+    auto sheet = Stylesheet::parse(R"({
+      "version": 2,
+      "pcb": { "styles": { "vacuum": { "color": "#102030", "stroke_width": 0.25, "fill": "hatch" } } },
+      "schematic": { "styles": { "vacuum": "#405060" } }
+    })");
+    REQUIRE(sheet);
+    CHECK((sheet->pcb.vacuum.color == Color4f(16, 32, 48, 1.0f)));
+    CHECK(sheet->pcb.vacuum.strokeWidth == 0.25);
+    CHECK(sheet->pcb.vacuum.fill == FillType::Hatch);
+    CHECK((sheet->pcb.background == defaults.pcb.background));
+    CHECK((sheet->schematic.vacuum.color == Color4f(64, 80, 96, 1.0f)));
+    CHECK((sheet->schematic.background == defaults.schematic.background));
+
+    auto text = sheet->serialize();
+    REQUIRE(text);
+    CHECK(text->find("\"vacuum\"") != std::string::npos);
+    auto again = Stylesheet::parse(*text);
+    REQUIRE(again);
+    CHECK((*again == *sheet));
 }
 
 TEST_CASE("stylesheet: an item's own colour wins unless unset or turned off") {

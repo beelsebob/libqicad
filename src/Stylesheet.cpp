@@ -223,6 +223,7 @@ namespace qicad {
         pcb.trackNetName = style(Color4f(255, 255, 255, 0.8f), 0.1, FillType::None);
         pcb.viaNetName = style(Color4f(0, 0, 0, 1.0f), 0.1, FillType::None);
         pcb.dnp = style(Color4f(220, 50, 50, 0.8f), 0.3, FillType::None);
+        pcb.vacuum = pcb.background;
 
         // Schematics: dark ink on pale paper.  Connections green (buses a
         // darker blue), labels a hue for each kind, symbols' outlines a deep
@@ -270,6 +271,7 @@ namespace qicad {
         sch.ercError = ink(Color4f(230, 20, 20, 0.85f), 0.2);
         sch.ercWarning = ink(Color4f(240, 150, 0, 0.85f), 0.2);
         sch.ercExclusion = ink(Color4f(60, 170, 60, 0.85f), 0.2);
+        sch.vacuum = sch.background;
     }
 
     BoardMaterials::BoardMaterials() {
