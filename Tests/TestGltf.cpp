@@ -455,6 +455,24 @@ TEST_CASE("triangulation: corners a rounding error off a level") {
                        18);
 }
 
+TEST_CASE("triangulation: a hole of no area running out from another's corner, and back to a unit in the last place from where it turned") {
+    // Cut down from a ground pour GEOS composited (in nanometres): a thin
+    // hole that runs back to a unit in the last place from its first corner
+    // and then out along a spike and back; a hole of three corners from one
+    // of its corners out about 18,000 units and back, its far two corners a
+    // unit in the last place apart; and a small hole elsewhere.  The sweep's
+    // triangles covered 0.03% less than the region, and the constrained
+    // Delaunay triangulation it fell back on was no better.
+    const Point2d first(631897.44294938724, 475695.74457193242);
+    const Point2d shared(632395.33388392068, 472803.59555157501);
+    const Point2d far(635511.82000000007, 454700.54999999987);
+    checkTriangulation({{{600000, 440000}, {740000, 440000}, {740000, 530000}, {600000, 530000}},
+                        {first, shared, {631856.45999999996, 475698.96999999991}, {std::nextafter(first.x(), 0.0), first.y()}, {624397.68000000005, 519260.36999999994}},
+                        {shared, far, {far.x(), std::nextafter(far.y(), 1e6)}},
+                        {{710945.66982822027, 468312.04017177981}, {711124.65212156135, 468464.90549156244}, {711325.34425039077, 468587.88978628255}}},
+                       12);
+}
+
 TEST_CASE("triangulation: loops touching at points, on sides and along sides") {
     // Two squares touching at a corner, as two loops and as one loop through
     // the corner twice.

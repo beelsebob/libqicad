@@ -34,8 +34,11 @@ namespace qicad::detail {
     /// round one piece of the region there, and sides both ways between two
     /// points dropped.  Where the triangles' areas then add up to other than
     /// the region's, the sweep is made again with each side split at the
-    /// corners lying on it; and where they still do (loops a rounding error
-    /// from touching, or crossing), the region is triangulated as
+    /// corners lying on it; where they still do, again with corners a
+    /// rounding error apart taken for one and spikes out along a line and
+    /// back cut off (so that a loop of no area goes, and those spikes' sides
+    /// are not kept); and where they still do (loops a rounding error from
+    /// touching, or crossing), the region is triangulated as
     /// ConstrainedTriangulation does instead, if that comes out better (a
     /// fallback triangulationFallbacks() counts, and the log notes at debug).
     [[nodiscard]] std::vector<std::array<std::uint32_t, 3>> triangulated(const std::vector<std::vector<Point2d>>& loops);

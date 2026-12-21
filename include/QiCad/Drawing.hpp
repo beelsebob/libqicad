@@ -142,6 +142,20 @@ namespace qicad {
         [[nodiscard]] Result<Vector2d> measureText(const std::string& text, const std::vector<std::filesystem::path>& fontPaths = {},
                                                    bool useSystemFonts = true) const;
 
+        /// Readies `characters` in this font, so that text set in it later
+        /// is drawn sooner: finds its face as measureText() does, and lays the
+        /// characters out, which opens the face, and traces each glyph's
+        /// outline, on the calling thread.  Faces and outlines are kept per
+        /// thread, so only later text on this thread draws on them; finding
+        /// the face, and Fontconfig's start-up with it, is done once for every
+        /// thread.  Where the face draws glyphs as strokes, each is stroked at
+        /// this font's size, width and thickness (unmirrored) into the strokes
+        /// kept for every thread, which text of that size and pen then draws.
+        ///
+        /// Fails as measureText() fails, for the characters as text.
+        [[nodiscard]] Result<void> prepareGlyphs(std::string_view characters, const std::vector<std::filesystem::path>& fontPaths = {},
+                                                 bool useSystemFonts = true) const;
+
         friend bool operator==(const Font&, const Font&) = default;
     };
 

@@ -60,6 +60,13 @@ namespace qicad::detail {
         double minimumPen = 0.0;
     };
 
+    /// The font worksheet text `text` is set in under `setup` on a page whose
+    /// narrowest pen is `minimumPen` (see WorksheetPage): the setup's text
+    /// size and line width standing in for those it lacks, its pen no
+    /// narrower than `minimumPen`.  Before any `maxlen` or `maxheight`
+    /// narrows it to fit (see WorksheetPainter::draw()).
+    [[nodiscard]] Font worksheetTextFont(const worksheet::TextItem& text, const worksheet::Setup& setup, double minimumPen);
+
     /// One copy of a worksheet's text as it is placed on a page, before its
     /// text variables are expanded.
     struct WorksheetText {

@@ -864,18 +864,29 @@ namespace qicad {
             return out;
         }
 
-        /// A face opened for shaping, with the scale from its units to those
-        /// of the face text is laid out in, and its SVG table when centre
-        /// lines are wanted from it.
-        struct ShapingFace {
+        /// A face opened for shaping: FreeType's face, HarfBuzz's font of it,
+        /// and its SVG table when centre lines are wanted from it.  The font
+        /// is destroyed before the face it refers to.
+        struct OpenedFace {
+            FaceLocation location;
             FacePtr face;
             HarfBuzzFontPtr font;
             std::vector<unsigned char> svgTable;
-            double scale = 1.0;
         };
 
-        Result<ShapingFace> openShapingFace(FT_Library library, const FaceLocation& location, bool loadSvg) {
-            ShapingFace out;
+        /// An opened face as one layout shapes text in it, with the scale from
+        /// its units to those of the face the text is laid out in.
+        struct ShapingFace {
+            FT_Face face = nullptr;
+            hb_font_t* font = nullptr;
+            std::span<const unsigned char> svgTable;
+            double scale = 1.0;
+            const FaceLocation* location = nullptr;  ///< Where the face is, which its glyphs are cached by.
+        };
+
+        Result<OpenedFace> openShapingFace(FT_Library library, const FaceLocation& location, bool loadSvg) {
+            OpenedFace out;
+            out.location = location;
             out.face = openFace(library, location);
             if (!out.face) {
                 return failure(ErrorCode::RenderingFailed,
@@ -904,6 +915,135 @@ namespace qicad {
             return out;
         }
 
+        /// The faces text has been laid out in on one thread, kept open with
+        /// their HarfBuzz fonts, so that each is opened once rather than for
+        /// every layout: opening a face reads its file, and HarfBuzz works out
+        /// what it needs to shape in a font (an AAT face's state tables, say)
+        /// on the first text it shapes, which costs far more than laying out
+        /// most text.  FreeType's faces may not be used on two threads at
+        /// once, so each thread keeps its own, opened by its own library.
+        ///
+        /// Faces are kept by file (or memory) and index, so a font file
+        /// replaced while the program runs goes on being read as it was until
+        /// the faces are forgotten: past keptFaces, at the start of a layout.
+        class FaceCache {
+        public:
+            /// How many faces a thread keeps: past that they are all
+            /// forgotten, and opened again as text needs them.
+            static constexpr std::size_t keptFaces = 32;
+
+            FaceCache() {
+                FT_Library library = nullptr;
+                if (FT_Init_FreeType(&library) == 0) {
+                    _library.reset(library);
+                }
+            }
+
+            /// Null when FreeType could not be initialized.
+            [[nodiscard]] FT_Library library() const noexcept { return _library.get(); }
+
+            /// The face at `location`, opened (with its SVG table, when
+            /// `loadSvg`) the first time it is asked for.  It stays open until
+            /// forget() is next called.
+            Result<ShapingFace> shaping(const FaceLocation& location, bool loadSvg) {
+                Key key{location.file, location.index, location.memory.data(), loadSvg};
+                auto found = _faces.find(key);
+                if (found == _faces.end()) {
+                    auto opened = openShapingFace(_library.get(), location, loadSvg);
+                    if (!opened) {
+                        return std::unexpected(opened.error());
+                    }
+                    found = _faces.emplace(std::move(key), std::make_unique<OpenedFace>(std::move(*opened))).first;
+                }
+                const OpenedFace& face = *found->second;
+                return ShapingFace{face.face.get(), face.font.get(), face.svgTable, 1.0, &face.location};
+            }
+
+            /// Forgets the faces when there are more than keptFaces.  Only
+            /// between layouts: a layout holds its faces as it goes.
+            void trim() {
+                if (_faces.size() > keptFaces) {
+                    _faces.clear();
+                }
+            }
+
+        private:
+            using Key = std::tuple<fs::path, FT_Long, const unsigned char*, bool>;
+
+            // Declared first, so destroyed after the faces it opened.
+            LibraryPtr _library;
+            std::map<Key, std::unique_ptr<OpenedFace>> _faces;
+        };
+
+        FaceCache& faceCache() {
+            thread_local FaceCache cache;
+            return cache;
+        }
+
+        /// Glyphs' outlines as appendLoops() traces them, in their faces' own
+        /// units at the origin, kept on one thread by face (file or memory,
+        /// and index) and glyph, so that a glyph is traced once on each thread
+        /// however often it is laid out there.  Kept per thread, as FaceCache
+        /// keeps faces, so nothing is shared between threads.  Faces are kept
+        /// by file, as FaceCache keeps them, so a font file replaced while the
+        /// program runs is drawn as it was until the outlines are next cleared.
+        class GlyphOutlines {
+        public:
+            /// How many glyphs' outlines a thread keeps, at a kilobyte or so
+            /// each: past that they are all forgotten and traced again as they
+            /// are laid out.
+            static constexpr std::size_t keptGlyphs = 16384;
+
+            /// Glyph `glyph` of `from`'s outline, traced the first time it is
+            /// asked for.  Valid until the next call.
+            Result<const std::vector<geo::BRep2d::Loop>*> outline(const ShapingFace& from, FT_UInt glyph) {
+                Key key{from.location->file, from.location->index, from.location->memory.data(), glyph};
+                if (const auto found = _outlines.find(key); found != _outlines.end()) {
+                    return &found->second;
+                }
+                std::vector<geo::BRep2d::Loop> traced;
+                if (auto added = appendLoops(from.face, glyph, {0.0, 0.0}, traced); !added) {
+                    return std::unexpected(added.error());
+                }
+                if (_outlines.size() >= keptGlyphs) {
+                    _outlines.clear();
+                }
+                return &_outlines.emplace(std::move(key), std::move(traced)).first->second;
+            }
+
+        private:
+            using Key = std::tuple<fs::path, FT_Long, const unsigned char*, FT_UInt>;
+            std::map<Key, std::vector<geo::BRep2d::Loop>> _outlines;
+        };
+
+        GlyphOutlines& glyphOutlines() {
+            thread_local GlyphOutlines outlines;
+            return outlines;
+        }
+
+        /// Glyph `glyph` of `from` as appendLoops() would append it, traced
+        /// once on this thread (see GlyphOutlines) and then moved and scaled
+        /// into place.
+        Result<void> appendCachedLoops(const ShapingFace& from, FT_UInt glyph, const geo::Vector<2, double>& origin,
+                                       std::vector<geo::BRep2d::Loop>& loops, double scale) {
+            if (from.location == nullptr) {
+                return appendLoops(from.face, glyph, origin, loops, scale);
+            }
+            const auto outline = glyphOutlines().outline(from, glyph);
+            if (!outline) {
+                return std::unexpected(outline.error());
+            }
+            const Matrix3x3d placed = geo::translationMatrix(Vector2d{origin.x(), origin.y()}) * geo::scaleMatrix(Vector2d{scale, scale});
+            for (const auto& loop : **outline) {
+                geo::BRep2d::Loop& out = loops.emplace_back();
+                out.edges.reserve(loop.edges.size());
+                for (const auto& edge : loop.edges) {
+                    out.edges.push_back(std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(placed); }, edge));
+                }
+            }
+            return {};
+        }
+
         /// `line` from byte `start` for `length` bytes shaped in `face`, the
         /// rest of the line given as context; false when a buffer cannot be
         /// had.
@@ -916,15 +1056,15 @@ namespace qicad {
         }
 
         /// `markup`, where given, is how text markup in `text` is drawn; else the text is as it is.
-        Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text, Outlines outlines = {},
+        Result<Layout> layOut(FaceCache& faces, const FaceLocation& location, std::string_view faceName, std::string_view text, Outlines outlines = {},
                               Fallbacks fallbacks = {}, const MarkupMetrics* markup = nullptr) {
             const bool wantSvg = outlines.centreLines && outlines.kind != Outlines::Kind::None;
-            auto opened = openShapingFace(library, location, wantSvg);
+            auto opened = faces.shaping(location, wantSvg);
             if (!opened) {
                 return std::unexpected(opened.error());
             }
-            ShapingFace primary = std::move(*opened);
-            FT_Face face = primary.face.get();
+            const ShapingFace primary = *opened;
+            FT_Face face = primary.face;
             const BufferPtr buffer(hb_buffer_create());
             const BufferPtr fallbackBuffer(hb_buffer_create());
             if (!hb_buffer_allocation_successful(buffer.get()) || !hb_buffer_allocation_successful(fallbackBuffer.get())) {
@@ -943,8 +1083,9 @@ namespace qicad {
             const double markupSize =
                 markup == nullptr ? 0.0 : markup->sizePerEm.value_or(strokeSizePerEm(layout.capHeight, layout.unitsPerEm)) * layout.unitsPerEm;
 
-            // Fallback faces, opened when first needed and kept by file and
-            // index; a face that cannot be opened is kept as null.
+            // Fallback faces, opened when first needed (see FaceCache) and
+            // kept by file and index with their scales; a face that cannot be
+            // opened is kept as null.
             std::vector<std::pair<FaceLocation, std::unique_ptr<ShapingFace>>> fallbackFaces;
             const auto fallbackFace = [&](const FaceLocation& at) -> ShapingFace* {
                 for (auto& [known, kept] : fallbackFaces) {
@@ -952,15 +1093,15 @@ namespace qicad {
                         return kept.get();
                     }
                 }
-                auto shaping = openShapingFace(library, at, wantSvg);
+                auto shaping = faces.shaping(at, wantSvg);
                 std::unique_ptr<ShapingFace> kept;
                 if (shaping) {
-                    kept = std::make_unique<ShapingFace>(std::move(*shaping));
+                    kept = std::make_unique<ShapingFace>(*shaping);
                     kept->scale = layout.unitsPerEm / static_cast<double>(kept->face->units_per_EM);
                     // A stroke face's glyphs are as tall as the size by their cap heights, so another
                     // stroke face's are scaled to the same cap height where both give one.
                     if (outlines.centreLines && layout.capHeight > 0.0) {
-                        if (const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(kept->face.get(), FT_SFNT_OS2));
+                        if (const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(kept->face, FT_SFNT_OS2));
                             os2 != nullptr && os2->version >= 2 && os2->sCapHeight > 0) {
                             kept->scale = layout.capHeight / static_cast<double>(os2->sCapHeight);
                         }
@@ -998,7 +1139,7 @@ namespace qicad {
                     bars[bar].first = std::min(bars[bar].first, advance / 64.0);
                 }
                 const double runStart = advance / 64.0;
-                if (!shape(buffer.get(), primary.font.get(), line, run.begin, run.end - run.begin)) {
+                if (!shape(buffer.get(), primary.font, line, run.begin, run.end - run.begin)) {
                     return failure(ErrorCode::RenderingFailed, "cannot allocate a text buffer");
                 }
                 unsigned int count = 0;
@@ -1029,12 +1170,12 @@ namespace qicad {
                             layout.strokeWidth = strokes->width * from.scale;
                         }
                     } else if (outlines.kind != Outlines::Kind::None) {
-                        FT_Face ftFace = from.face.get();
+                        FT_Face ftFace = from.face;
                         if (outlines.kind == Outlines::Kind::Curves) {
                             laidOut.glyphStarts.push_back(laidOut.loops.size());
                         }
                         const auto added = outlines.kind == Outlines::Kind::Curves
-                                               ? appendLoops(ftFace, glyph, origin, laidOut.loops, scale)
+                                               ? appendCachedLoops(from, glyph, origin, laidOut.loops, scale)
                                                : appendOutline(ftFace, glyph, origin, outlines.tolerance * layout.unitsPerEm, laidOut.contours, scale);
                         // The missing-glyph glyph may well be blank.
                         if (!added && glyph != 0) {
@@ -1083,7 +1224,7 @@ namespace qicad {
                     bool placedRun = false;
                     for (const FaceLocation& candidate : candidates) {
                         ShapingFace* fallback = fallbackFace(candidate);
-                        if (!fallback || !shape(fallbackBuffer.get(), fallback->font.get(), line, first, runEnd - first)) {
+                        if (!fallback || !shape(fallbackBuffer.get(), fallback->font, line, first, runEnd - first)) {
                             continue;
                         }
                         unsigned int fallbackCount = 0;
@@ -1199,11 +1340,12 @@ namespace qicad {
                 return failure(ErrorCode::InvalidEncoding, "the text to measure is not valid UTF-8");
             }
 #if QICAD_WITH_FONTS
-            FT_Library rawLibrary = nullptr;
-            if (FT_Init_FreeType(&rawLibrary) != 0) {
+            // Faces are kept between layouts on this thread; see FaceCache.
+            FaceCache& faces = faceCache();
+            faces.trim();
+            if (!faces.library()) {
                 return failure(ErrorCode::RenderingFailed, "FreeType could not be initialized");
             }
-            const LibraryPtr library(rawLibrary);
 
             const FaceRequest request = faceRequest(font.face);
             outlines.centreLines = request.fallBackToDefault;
@@ -1212,7 +1354,7 @@ namespace qicad {
             const bool wantItalic = font.italic.value_or(false);
             std::optional<FaceLocation> location;
             for (const auto& path : isBuiltInFont(name) ? std::vector<fs::path>{} : fontPaths) {
-                if ((location = findInPath(library.get(), path, name, wantBold, wantItalic))) {
+                if ((location = findInPath(faces.library(), path, name, wantBold, wantItalic))) {
                     break;
                 }
             }
@@ -1231,7 +1373,7 @@ namespace qicad {
                                                             (useSystemFonts ? (fontPaths.empty() ? " on the system" : " or on the system") : ""));
             }
 
-            auto layout = layOut(library.get(), *location, name, text, outlines, {useSystemFonts, wantBold, wantItalic},
+            auto layout = layOut(faces, *location, name, text, outlines, {useSystemFonts, wantBold, wantItalic},
                                  markup ? (request.fallBackToDefault ? &strokeMarkup : &outlineMarkup) : nullptr);
             if (!layout) {
                 return std::unexpected(layout.error());
@@ -1501,7 +1643,10 @@ namespace qicad {
         /// font's `thickness`, or, without one, at the width the face draws
         /// them with.  Each glyph is stroked about its own origin, scaled and
         /// mirrored as its line is, and then moved into place.
-        geo::BRep2d strokedCentreLines(const Text& text, const ScaledLayout& laidOut) {
+        /// The width the strokes of `laidOut`, set as `text`, are drawn at:
+        /// the font's `thickness`, or, without one, the width the face draws
+        /// them with.
+        double strokeWidthOf(const Text& text, const ScaledLayout& laidOut) {
             const auto& thickness = text.font.thickness;
             double width = thickness && std::isfinite(*thickness) && *thickness > 0.0 ? *thickness
                                                                                       : laidOut.layout.strokeWidth * std::sqrt(laidOut.scaleX * laidOut.scaleY);
@@ -1510,12 +1655,24 @@ namespace qicad {
             if (!(width > 0.0)) {
                 width = text.font.height.value_or(text.font.width.value_or(0.0)) / 8.0;
             }
+            return width;
+        }
+
+        /// The matrix placing line `index` of `laidOut`, as placeLine() places
+        /// it, less its move: what a glyph's strokes are worked out by.
+        Matrix3x3d linearOfLine(const Text& text, const ScaledLayout& laidOut, std::size_t index) {
+            Matrix3x3d linear = placeLine(text, laidOut, index).matrix;
+            linear[2, 0] = 0.0;
+            linear[2, 1] = 0.0;
+            return linear;
+        }
+
+        geo::BRep2d strokedCentreLines(const Text& text, const ScaledLayout& laidOut) {
+            const double width = strokeWidthOf(text, laidOut);
             std::vector<geo::BRep2d> glyphs;
             for (std::size_t i = 0; i < laidOut.layout.lines.size(); ++i) {
                 const Matrix3x3d matrix = placeLine(text, laidOut, i).matrix;
-                Matrix3x3d linear = matrix;
-                linear[2, 0] = 0.0;
-                linear[2, 1] = 0.0;
+                const Matrix3x3d linear = linearOfLine(text, laidOut, i);
                 for (const StrokedGlyph& glyph : laidOut.layout.lines[i].strokedGlyphs) {
                     if (glyph.centreLines.empty()) {
                         continue;
@@ -1600,6 +1757,31 @@ namespace qicad {
             out.push_back(std::move(polygon));
         }
         return out;
+    }
+
+    Result<void> Font::prepareGlyphs(std::string_view characters, const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+        Text set;
+        set.font = *this;
+        set.text = std::string(characters);
+        set.markup = false;
+        // Glyphs as drawn unmirrored, which is how the strokes of most text are kept.
+        set.justification.reset();
+        const auto laidOut = layOutInFont(set.font, set.text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0});
+        if (!laidOut) {
+            return std::unexpected(laidOut.error());
+        }
+        // Laying it out traced each outline glyph into this thread's outlines; a stroke font's are
+        // stroked here, at this size and width, into the strokes every thread shares.
+        const double pen = strokeWidthOf(set, *laidOut);
+        for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
+            const Matrix3x3d linear = linearOfLine(set, *laidOut, i);
+            for (const StrokedGlyph& glyph : laidOut->layout.lines[i].strokedGlyphs) {
+                if (!glyph.centreLines.empty()) {
+                    static_cast<void>(strokedGlyph(glyph.centreLines, linear, pen));
+                }
+            }
+        }
+        return {};
     }
 
     Result<geo::BRep2d> Text::brep(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {

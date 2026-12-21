@@ -38,6 +38,7 @@
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Connectivity.hpp"
 #include "QiCad/Schematic/Items.hpp"
+#include "QiCad/Worksheet/Items.hpp"
 
 namespace qicad::detail {
 
@@ -2443,6 +2444,81 @@ namespace qicad::detail {
         }
         drawing.images = images.take();
         return drawing;
+    }
+
+    Result<std::vector<Font>> schematicFonts(const Environment& environment) {
+        std::vector<Font> fonts;
+        // What a font is drawn in, and nothing else (its colour, say), each once.
+        const auto add = [&](const Font& font) {
+            Font drawnIn;
+            drawnIn.face = font.face;
+            drawnIn.height = font.height;
+            drawnIn.width = font.width;
+            drawnIn.thickness = font.thickness;
+            drawnIn.bold = font.bold;
+            drawnIn.italic = font.italic;
+            if (!drawnIn.height && !drawnIn.width) {
+                drawnIn.height = drawnIn.width = 1.27;  // KiCad's default text size.
+            }
+            if (std::ranges::find(fonts, drawnIn) == fonts.end()) {
+                fonts.push_back(std::move(drawnIn));
+            }
+        };
+
+        if (const std::string& face = environment.stylesheet->schematic.drawing.font; !face.empty()) {
+            Font font;
+            font.face = face;
+            add(font);
+        }
+
+        auto sheet = schematicWorksheet(environment);
+        if (!sheet) {
+            return std::unexpected(sheet.error());
+        }
+        if (*sheet) {
+            const double minimumPen = drawingSettings(environment.project).defaultPen;
+            for (const auto& item : (*sheet)->items) {
+                if (const auto* text = std::get_if<worksheet::TextItemPtr>(&item)) {
+                    add(worksheetTextFont(**text, (*sheet)->setup, minimumPen));
+                }
+            }
+        }
+
+        if (environment.schematic) {
+            // Text naming no face is set in the stylesheet's, added above.
+            const auto addOwn = [&](const qicad::Text& text) {
+                if (!text.font.face.value_or("").empty()) {
+                    add(text.font);
+                }
+            };
+            const auto addFields = [&](const std::vector<schematic::Property>& properties) {
+                for (const auto& property : properties) {
+                    addOwn(property.text);
+                }
+            };
+            environment.schematic->forEachSheet(environment, [&](const Schematic& document, const SchematicSheet&) {
+                for (const auto& item : document.items()) {
+                    if (const auto* text = std::get_if<schematic::TextItemPtr>(&item)) {
+                        addOwn((*text)->text);
+                        addFields((*text)->properties);
+                    } else if (const auto* box = std::get_if<schematic::TextBoxItemPtr>(&item)) {
+                        addOwn((*box)->text);
+                    } else if (const auto* table = std::get_if<schematic::TableItemPtr>(&item)) {
+                        for (const auto& cell : (*table)->cells) {
+                            addOwn(cell.text);
+                        }
+                    } else if (const auto* symbol = std::get_if<schematic::SymbolInstanceItemPtr>(&item)) {
+                        addFields((*symbol)->properties);
+                    } else if (const auto* placed = std::get_if<schematic::SheetItemPtr>(&item)) {
+                        addFields((*placed)->properties);
+                        for (const auto& pin : (*placed)->pins) {
+                            addOwn(pin.text);
+                        }
+                    }
+                }
+            });
+        }
+        return fonts;
     }
 
 }  // namespace qicad::detail

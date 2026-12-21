@@ -155,6 +155,19 @@ namespace qicad::detail {
         return out;
     }
 
+    Font worksheetTextFont(const worksheet::TextItem& text, const worksheet::Setup& setup, double minimumPen) {
+        Font font = text.text.font;
+        font.height = font.height.value_or(setup.textSize.y());
+        font.width = font.width.value_or(setup.textSize.x());
+        if (!font.thickness && setup.textLineWidth > 0.0) {
+            font.thickness = setup.textLineWidth;
+        }
+        if (font.thickness && *font.thickness > 0.0 && minimumPen > 0.0) {
+            font.thickness = std::max(*font.thickness, minimumPen);
+        }
+        return font;
+    }
+
     WorksheetPainter::WorksheetPainter(const worksheet::Content& worksheet, const ItemStyle& lines, const Environment& environment, ImageSet& images)
         : _worksheet(worksheet), _lines(lines), _environment(environment), _images(images) {}
 
@@ -261,14 +274,7 @@ namespace qicad::detail {
                     if (shown.text.empty()) {
                         continue;
                     }
-                    shown.font.height = shown.font.height.value_or(setup.textSize.y());
-                    shown.font.width = shown.font.width.value_or(setup.textSize.x());
-                    if (!shown.font.thickness && setup.textLineWidth > 0.0) {
-                        shown.font.thickness = setup.textLineWidth;
-                    }
-                    if (shown.font.thickness && *shown.font.thickness > 0.0 && page.minimumPen > 0.0) {
-                        shown.font.thickness = std::max(*shown.font.thickness, page.minimumPen);
-                    }
+                    shown.font = worksheetTextFont(text, setup, page.minimumPen);
                     shown.justification = shown.justification.value_or(Justification{HorizontalJustification::Left, VerticalJustification::Center});
                     const double maxLength = text.maxLength.value_or(0.0);
                     const double maxHeight = text.maxHeight.value_or(0.0);

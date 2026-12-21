@@ -673,32 +673,158 @@ namespace qicad::detail {
             return true;
         }
 
+        /// The loops' points, numbered one loop after another, each moved onto
+        /// the first of those a rounding error from it (as where a loop runs
+        /// out along a line and back, ending a unit in the last place from
+        /// where it turned), so that the sweep takes them for one point.
+        std::vector<Point2d> snapped(const std::vector<std::vector<Point2d>>& loops) {
+            std::vector<Point2d> points;
+            double scale = 0.0;
+            for (const auto& loop : loops) {
+                for (const Point2d& point : loop) {
+                    points.push_back(point);
+                    scale = std::max({scale, std::abs(point.x()), std::abs(point.y())});
+                }
+            }
+            // Some thousand units in the last place of the largest coordinate.
+            const double near = scale * 0x1p-42;
+            if (!(near > 0.0) || !std::isfinite(near)) {
+                return points;
+            }
+            const auto count = static_cast<std::uint32_t>(points.size());
+            // Each point's representative: the least numbered it is near,
+            // through a chain of points each near the next.
+            std::vector<std::uint32_t> root(count);
+            for (std::uint32_t k = 0; k < count; ++k) {
+                root[k] = k;
+            }
+            const auto find = [&](std::uint32_t k) {
+                while (root[k] != k) {
+                    root[k] = root[root[k]];
+                    k = root[k];
+                }
+                return k;
+            };
+            // The points by the square `near` across each lies in, so that
+            // those near one are found in the nine squares round it.
+            const auto cell = [&](double v) { return static_cast<std::int64_t>(std::floor(v / near)); };
+            const auto key = [](std::int64_t i, std::int64_t j) { return std::pair{i, j}; };
+            std::map<std::pair<std::int64_t, std::int64_t>, std::vector<std::uint32_t>> cells;
+            bool any = false;
+            for (std::uint32_t k = 0; k < count; ++k) {
+                const Point2d& p = points[k];
+                const std::int64_t i = cell(p.x());
+                const std::int64_t j = cell(p.y());
+                for (std::int64_t di = -1; di <= 1; ++di) {
+                    for (std::int64_t dj = -1; dj <= 1; ++dj) {
+                        const auto found = cells.find(key(i + di, j + dj));
+                        if (found == cells.end()) {
+                            continue;
+                        }
+                        for (const std::uint32_t other : found->second) {
+                            const Point2d& q = points[other];
+                            if (std::abs(q.x() - p.x()) <= near && std::abs(q.y() - p.y()) <= near) {
+                                const std::uint32_t a = find(k);
+                                const std::uint32_t b = find(other);
+                                root[std::max(a, b)] = std::min(a, b);
+                                any = any || q != p;
+                            }
+                        }
+                    }
+                }
+                cells[key(i, j)].push_back(k);
+            }
+            if (any) {
+                std::vector<Point2d> moved(points);
+                for (std::uint32_t k = 0; k < count; ++k) {
+                    moved[k] = points[find(k)];
+                }
+                return moved;
+            }
+            return points;
+        }
+
+        /// Whether a loop running from `a` to `b` to `c` turns straight back
+        /// at `b` (but for rounding), out along a line and back over no area.
+        bool turnsBack(const Point2d& a, const Point2d& b, const Point2d& c) {
+            const Vector2d out = b - a;
+            const Vector2d back = c - b;
+            return out.dot(back) < 0.0 && std::abs(cross(out, back)) <= 0x1p-40 * out.magnitude() * back.magnitude();
+        }
+
+        /// `loop`'s corners without those where it turns straight back (taken
+        /// away until none is left, so that a spike out along a line and back
+        /// goes whole) or repeats the corner before: a loop of no area comes
+        /// out with fewer than three corners.
+        void withoutSpikes(std::vector<Corner>& loop) {
+            std::vector<Corner> kept;
+            kept.reserve(loop.size());
+            for (const Corner& corner : loop) {
+                while (kept.size() >= 2 && turnsBack(kept[kept.size() - 2].at, kept.back().at, corner.at)) {
+                    kept.pop_back();
+                }
+                if (kept.empty() || kept.back().at != corner.at) {
+                    kept.push_back(corner);
+                }
+            }
+            // Round the join between the last corner and the first.
+            for (bool changed = true; changed && kept.size() >= 3;) {
+                const std::size_t n = kept.size();
+                changed = true;
+                if (kept.back().at == kept.front().at || turnsBack(kept[n - 2].at, kept[n - 1].at, kept[0].at)) {
+                    kept.pop_back();
+                } else if (turnsBack(kept[n - 1].at, kept[0].at, kept[1].at)) {
+                    kept.erase(kept.begin());
+                } else {
+                    changed = false;
+                }
+            }
+            loop = std::move(kept);
+        }
+
         /// The region `loops` bound, as triangulated() takes them, cut by the
         /// sweep into pieces monotone in y and each piece into triangles; with
-        /// `split`, each side first split at the corners lying on it.
-        std::vector<std::array<std::uint32_t, 3>> swept(const std::vector<std::vector<Point2d>>& loops, bool split = false) {
+        /// `split`, each side first split at the corners lying on it.  With
+        /// `tidy`, corners a rounding error apart are first taken for one (as
+        /// snapped() moves them), and spikes out along a line and back cut
+        /// off (as withoutSpikes() does), so that loops of no area go: the
+        /// triangles then cover the region, but not those spikes' sides.
+        std::vector<std::array<std::uint32_t, 3>> swept(const std::vector<std::vector<Point2d>>& loops, bool split = false, bool tidy = false) {
+            std::vector<Point2d> points;
+            if (tidy) {
+                points = snapped(loops);
+            } else {
+                for (const auto& loop : loops) {
+                    points.insert(points.end(), loop.begin(), loop.end());
+                }
+            }
             std::vector<Corner> corners;
+            std::vector<Corner> loopCorners;
             std::uint32_t index = 0;
             for (const auto& loop : loops) {
                 // Without corners repeated one after another, which have no way round.
-                const std::uint32_t first = static_cast<std::uint32_t>(corners.size());
+                loopCorners.clear();
                 for (std::size_t i = 0; i < loop.size(); ++i, ++index) {
-                    if (corners.size() > first && corners.back().at == loop[i]) {
+                    if (!loopCorners.empty() && loopCorners.back().at == points[index]) {
                         continue;
                     }
-                    corners.push_back(Corner{loop[i], index, 0, 0});
+                    loopCorners.push_back(Corner{points[index], index, 0, 0});
                 }
-                while (corners.size() > first + 1 && corners.back().at == corners[first].at) {
-                    corners.pop_back();
+                while (loopCorners.size() > 1 && loopCorners.back().at == loopCorners.front().at) {
+                    loopCorners.pop_back();
                 }
-                const std::uint32_t count = static_cast<std::uint32_t>(corners.size()) - first;
+                if (tidy) {
+                    withoutSpikes(loopCorners);
+                }
+                const auto count = static_cast<std::uint32_t>(loopCorners.size());
                 if (count < 3) {
-                    corners.resize(first);
                     continue;
                 }
+                const auto first = static_cast<std::uint32_t>(corners.size());
                 for (std::uint32_t k = 0; k < count; ++k) {
-                    corners[first + k].next = first + (k + 1) % count;
-                    corners[first + k].previous = first + (k + count - 1) % count;
+                    Corner& corner = corners.emplace_back(loopCorners[k]);
+                    corner.next = first + (k + 1) % count;
+                    corner.previous = first + (k + count - 1) % count;
                 }
             }
             if (split) {
@@ -821,6 +947,22 @@ namespace qicad::detail {
         if (splitFit.miss < fit.miss) {
             triangles = std::move(splitTriangles);
             fit = splitFit;
+        }
+        // Again with corners a rounding error apart taken for one, and spikes
+        // out along a line and back (as where a loop of no area runs out from
+        // another's corner, its far corners a unit in the last place apart)
+        // cut off: the triangles no longer keep those spikes' sides, but
+        // cover the region.
+        for (const bool split : {false, true}) {
+            auto tidyTriangles = swept(loops, split, true);
+            const Fit tidyFit = fitOf(loops, tidyTriangles);
+            if (tidyFit.miss <= exact) {
+                return tidyTriangles;
+            }
+            if (tidyFit.miss < fit.miss) {
+                triangles = std::move(tidyTriangles);
+                fit = tidyFit;
+            }
         }
         // Rounding defeated the sweep (or the loops cross): the triangulation
         // that merges corners a rounding error apart, if it does better.

@@ -249,6 +249,22 @@ namespace qicad::detail {
     /// cannot be read.
     [[nodiscard]] Result<std::optional<worksheet::Content>> schematicWorksheet(const Environment& environment);
 
+    /// The fonts the text of a schematic is drawn in, each once, for
+    /// Font::prepareGlyphs():
+    ///
+    ///  * the stylesheet's face (`schematic.drawing.font`), which text naming
+    ///    no face of its own is set in, when it names one;
+    ///  * the worksheet's (schematicWorksheet()), each at the size and pen
+    ///    its text is drawn at, before any `maxlen` or `maxheight` narrows it;
+    ///  * when `environment.schematic` is set, those naming a face of their
+    ///    own in every sheet of its hierarchy: of text, labels, text boxes,
+    ///    table cells, sheet pins, and symbols' and sheets' fields.  Text in
+    ///    library symbols (pin names, say) is left out.
+    ///
+    /// Only what each is drawn in is kept: face, size, thickness, bold and
+    /// italic.  Fails when the worksheet cannot be read.
+    [[nodiscard]] Result<std::vector<Font>> schematicFonts(const Environment& environment);
+
     /// The scope of the worksheet's text on page `index` of a hierarchy: the
     /// page's (inSheetScope()), with `PAPER` and `KICAD_VERSION`.
     [[nodiscard]] Environment worksheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index);
