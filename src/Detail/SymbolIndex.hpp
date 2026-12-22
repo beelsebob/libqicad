@@ -60,7 +60,10 @@ namespace qicad::detail {
 
     /// The facts of every symbol `libraries` finds, library by library, in
     /// manager order: each library's symbols in name order, none for one that
-    /// cannot be read.  Every library is read.
+    /// cannot be read.  Every library is read, as the manager reads it but
+    /// apart from it: `libraries` is left as it was, each library is let go of
+    /// once its facts are had, and no more are read at once than a budget of
+    /// their source's bytes allows.
     [[nodiscard]] std::vector<std::vector<SymbolFacts>> librarySymbolFacts(const LibraryManager& libraries);
 
     /// What the index at `index` gives for `predicate`, if it applies to

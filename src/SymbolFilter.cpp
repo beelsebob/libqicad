@@ -2,15 +2,24 @@
 /// Choosing library symbols: see SymbolLibrary/Filter.hpp, and
 /// SymbolLibrary::filter and SymbolLibrary::filterAll.
 #include <algorithm>
+#include <condition_variable>
+#include <cstdint>
+#include <filesystem>
 #include <format>
 #include <functional>
+#include <iterator>
+#include <limits>
 #include <map>
+#include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "Detail/LibraryManager.hpp"
 #include "Detail/SymbolIndex.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "QiCad/LibraryManager.hpp"
@@ -83,6 +92,103 @@ namespace qicad {
     }  // namespace symbolLibrary
 
     namespace detail {
+
+        namespace {
+
+            /// The bytes of source `library` has: its file's size, or the sum
+            /// of its members' for a directory; 0 for what cannot be had.
+            std::uintmax_t sourceBytes(const InstalledSymbolLibrary& library) {
+                std::error_code error;
+                if (!library.isDirectory()) {
+                    const std::uintmax_t size = fs::file_size(library.path(), error);
+                    return error ? 0 : size;
+                }
+                std::uintmax_t total = 0;
+                for (fs::directory_iterator it(library.path(), error), end; !error && it != end; it.increment(error)) {
+                    std::error_code sizeError;
+                    const std::uintmax_t size = it->is_regular_file(sizeError) ? it->file_size(sizeError) : 0;
+                    total += sizeError ? 0 : size;
+                }
+                return total;
+            }
+
+            /// The bytes of source librarySymbolFacts reads at once.  A library
+            /// read takes some twenty times its source, so this holds the
+            /// libraries being read to some 650 MB: indexing KiCad's own
+            /// (225 MB of source, the largest 15 MB) then peaks at a footprint
+            /// of 0.6 GB rather than 2.4 GB, and takes 2.3 s on 18 cores
+            /// rather than 1.7 s.
+            constexpr std::uintmax_t readingBudget = std::uintmax_t{32} << 20;
+
+            /// Hands out libraries to be read so that those being read at once
+            /// have no more than `budget` bytes of source between them: the
+            /// largest left that fits in what is free, waiting for one to when
+            /// none does.  One larger than the whole budget is read alone, once
+            /// no other is left that fits.
+            class ReadingBudget {
+            public:
+                ReadingBudget(std::span<const InstalledSymbolLibrary> libraries, std::uintmax_t budget) : _budget(budget) {
+                    _left.reserve(libraries.size());
+                    for (std::size_t i = 0; i < libraries.size(); ++i) {
+                        _left.emplace_back(sourceBytes(libraries[i]), i);
+                    }
+                    std::ranges::sort(_left);
+                }
+
+                /// The library to read next (each is given once), held against
+                /// the budget until the holder ends.
+                class Held {
+                public:
+                    Held(ReadingBudget& owner, std::uintmax_t bytes, std::size_t index) : _owner(&owner), _bytes(bytes), _index(index) {}
+                    Held(const Held&) = delete;
+                    Held& operator=(const Held&) = delete;
+                    ~Held() { _owner->release(_bytes); }
+                    [[nodiscard]] std::size_t index() const noexcept { return _index; }
+
+                private:
+                    ReadingBudget* _owner;
+                    std::uintmax_t _bytes;
+                    std::size_t _index;
+                };
+
+                /// Called once for each library.
+                [[nodiscard]] Held take() {
+                    std::unique_lock lock(_mutex);
+                    auto chosen = _left.end();
+                    _freed.wait(lock, [&] {
+                        // The largest that fits; with none held and none
+                        // fitting, the largest left, larger than the budget.
+                        const std::uintmax_t free = _budget > _held ? _budget - _held : 0;
+                        const auto past = std::ranges::upper_bound(_left, Entry{free, std::numeric_limits<std::size_t>::max()});
+                        chosen = past != _left.begin() ? std::prev(past) : _held == 0 ? std::prev(_left.end()) : _left.end();
+                        return chosen != _left.end();
+                    });
+                    const auto [bytes, index] = *chosen;
+                    _left.erase(chosen);
+                    _held += bytes;
+                    return Held(*this, bytes, index);
+                }
+
+            private:
+                void release(std::uintmax_t bytes) {
+                    {
+                        const std::scoped_lock lock(_mutex);
+                        _held -= bytes;
+                    }
+                    _freed.notify_all();
+                }
+
+                using Entry = std::pair<std::uintmax_t, std::size_t>;
+
+                std::mutex _mutex;
+                std::condition_variable _freed;
+                /// (source bytes, index) of those not yet given, smallest first.
+                std::vector<Entry> _left;
+                std::uintmax_t _budget;
+                std::uintmax_t _held = 0;
+            };
+
+        }  // namespace
 
         SymbolFacts symbolFacts(const Symbol& effective, const Symbol& stored, std::string library, std::string name) {
             SymbolFacts facts;
@@ -165,8 +271,20 @@ namespace qicad {
         std::vector<std::vector<SymbolFacts>> librarySymbolFacts(const LibraryManager& libraries) {
             const auto found = libraries.symbolLibraries();
             std::vector<std::vector<SymbolFacts>> out(found.size());
-            threadPool().forEach(found.size(), [&](std::size_t i) {
-                for (const auto& symbol : found[i].symbols()) {
+            ReadingBudget budget(found, readingBudget);
+            threadPool().forEach(found.size(), [&](std::size_t) {
+                const auto held = budget.take();
+                const std::size_t i = held.index();
+                // Read as the manager reads it, but apart from it: the manager
+                // would keep every library it read, where this lets each go
+                // once its facts are had.
+                InstalledSymbolLibraryState library;
+                library.name = found[i].name();
+                library.path = found[i].path();
+                library.directory = found[i].isDirectory();
+                library.load();
+                out[i].reserve(library.symbols.size());
+                for (const auto& symbol : library.symbols) {
                     auto effective = symbol.effectiveSymbol();
                     out[i].push_back(symbolFacts(effective ? *effective : symbol.symbol(), symbol.symbol(), symbol.library(), symbol.name()));
                 }
