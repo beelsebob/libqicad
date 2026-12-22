@@ -213,6 +213,7 @@ Studio 2022, and on Ubuntu 26.04 for ARM64 with GCC 15.
 | ICU | Unicode text |
 | libgit2 ≥ 1.5 | Version-control text variables, and cloning libraries |
 | libcurl and libarchive ≥ 3.3 | Downloading and unpacking libraries |
+| SQLite 3 | The symbol index (macOS has it already) |
 
 With Xcode's command-line tools installed, [Homebrew](https://brew.sh) has the rest:
 
@@ -223,7 +224,7 @@ brew install cmake ninja pkgconf nlohmann-json libpng jpeg-turbo freetype harfbu
 On Debian and Ubuntu these should be the packages:
 
 ```bash
-sudo apt install g++ cmake ninja-build pkg-config nlohmann-json3-dev libpng-dev zlib1g-dev libjpeg-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libgit2-dev libcurl4-openssl-dev libarchive-dev
+sudo apt install g++ cmake ninja-build pkg-config nlohmann-json3-dev libpng-dev zlib1g-dev libjpeg-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libgit2-dev libcurl4-openssl-dev libarchive-dev libsqlite3-dev
 ```
 
 On Windows, Visual Studio 2022 (17.14 is what it is tested with) or its Build Tools, with the C++
@@ -275,6 +276,13 @@ qicad installLibrary https://gitlab.com/kicad/libraries/kicad-packages3D.git
 
 Symbols and footprints are found through library tables, so list any you install in the project's
 `sym-lib-table` or `fp-lib-table`, or give a table with `--sym-lib-table` or `--fp-lib-table`.
+
+`qicad filterSymbols` searches every library it finds for the symbols matching a condition,
+in the expression language of `modifyItems`, through an index it keeps up to date:
+
+```bash
+qicad filterSymbols '@pinCount == 8 && contains(@pinNames, "V+")'
+```
 
 ## More documentation
 

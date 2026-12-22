@@ -31,6 +31,7 @@ add_executable(qicad_tests
     TestSymbolLibraryDirectory.cpp
     TestSymbolLibraries.cpp
     TestLibraryManager.cpp
+    TestSymbolFilter.cpp
     TestCustomRules.cpp
     TestWorksheet.cpp
     TestWorksheetDrawing.cpp
@@ -116,7 +117,7 @@ add_executable(qicad_tests
 
 # Some tests work on several threads at once.
 find_package(Threads REQUIRED)
-target_link_libraries(qicad_tests PRIVATE qicad::qicad PkgConfig::libgit2 LibArchive::LibArchive Threads::Threads)
+target_link_libraries(qicad_tests PRIVATE qicad::qicad PkgConfig::libgit2 LibArchive::LibArchive ${QICAD_SQLITE_TARGET} Threads::Threads)
 # The tests of continuations run the event loop themselves.
 if(QICAD_EVENT_LOOP STREQUAL "COCOA")
     target_link_libraries(qicad_tests PRIVATE "-framework CoreFoundation")

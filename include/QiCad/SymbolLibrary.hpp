@@ -31,12 +31,14 @@
 #include "QiCad/Document.hpp"
 #include "QiCad/Symbol.hpp"
 #include "QiCad/SymbolLibrary/Entry.hpp"
+#include "QiCad/SymbolLibrary/Filter.hpp"
 #include "QiCad/SymbolLibrary/Legacy.hpp"
 #include "QiCad/SymbolLibrary/Versions.hpp"
 #include "QiCad/Unrecognized.hpp"
 
 namespace qicad {
 
+    class LibraryManager;
     class SymbolLibraryDirectory;
 
     /// The stroke width of a library-symbol shape whose `stroke` has no
@@ -194,6 +196,70 @@ namespace qicad {
         [[nodiscard]] Result<SymbolLibraryDirectory> unpack() const;
 
         friend bool operator==(const SymbolLibrary&, const SymbolLibrary&) = default;
+        /// @}
+
+        /// @name Filtering symbols
+        ///
+        /// Predicates are of symbolLibrary::filterLanguage(), the expression
+        /// language of QiCad/Modification.hpp, as SymbolLibrary/Filter.hpp
+        /// describes it.  Each fails as modification::compile() does for a
+        /// predicate that is not one of that language, and with the symbol's
+        /// `LIBRARY:NAME` and the reason when it cannot be worked out on a
+        /// symbol, as modifyItems() fails on an item.
+        /// @{
+
+        /// The symbols of this library that pass `predicate`, in file order.
+        /// `@library` reads `libraryName`, this library's name (which a
+        /// document does not know).  A derived symbol whose parent is missing
+        /// is read as it is stored.
+        [[nodiscard]] Result<std::vector<const Symbol*>> filter(const modification::Predicate& predicate, std::string_view libraryName = {}) const;
+
+        /// The symbols of every library a LibraryManager with the default search
+        /// paths finds that pass `predicate`: as filterAll(predicate, LibraryManager()).
+        [[nodiscard]] static Result<std::vector<symbolLibrary::FoundSymbol>> filterAll(const modification::Predicate& predicate);
+
+        /// The symbols of every library `libraries` finds that pass
+        /// `predicate`, in library order and then name order.  When the
+        /// manager's LibraryManager::symbolIndexPath() holds an index of the
+        /// same search paths and libraries, unchanged since it was written and
+        /// not marked invalid since, the index is searched and no library
+        /// read: the parts of the predicate that are simple comparisons (a
+        /// field or attribute with a constant, `contains(@pinNames, ...)`,
+        /// `pinName(...)`, and `&&`, `||` and `!` of those) as SQL, the rest by
+        /// the predicate's own evaluation, called from the query, on what the
+        /// index holds of each symbol.  Both give what reading the libraries
+        /// would.  When it holds none that applies (none at all, one out of
+        /// date, or one marked invalid), the index is generated there first,
+        /// as generateSymbolIndex does, and then searched.  Only when the
+        /// manager has no index path, or the index cannot be written, is every
+        /// library read for this search alone.  Either way a library that
+        /// cannot be read passes nothing.
+        [[nodiscard]] static Result<std::vector<symbolLibrary::FoundSymbol>> filterAll(const modification::Predicate& predicate,
+                                                                                       const LibraryManager& libraries);
+
+        /// Where generateSymbolIndex() puts its index: `symbolIndex.sqlite` in
+        /// the running application's own storage directory for the current user
+        /// (LibraryManager::storageDirectory).  On macOS that is in the user's
+        /// Application Support directory as the system names it, under the
+        /// home directory HOME gives, which in a sandboxed application is its
+        /// container's, so the sandbox lets it be written.  None when no such
+        /// directory can be found.
+        [[nodiscard]] static std::optional<std::filesystem::path> defaultSymbolIndexPath();
+
+        /// Reads every library a LibraryManager with the default search paths
+        /// finds and writes an index of their symbols to its
+        /// LibraryManager::symbolIndexPath(): as generateSymbolIndex(LibraryManager()).
+        [[nodiscard]] static Result<std::filesystem::path> generateSymbolIndex();
+
+        /// Reads every library `libraries` finds, and their symbols, and writes
+        /// an SQLite index of them, for filterAll, to the manager's
+        /// LibraryManager::symbolIndexPath(), creating the directories it is in.
+        /// The index records the search paths and each library's modification
+        /// time and size, so that filterAll can tell when it no longer
+        /// applies.  It replaces any index there atomically.  Returns where it
+        /// was written.  Fails with ErrorCode::InvalidArgument when the manager
+        /// has no index path, and ErrorCode::IoError when it cannot be written.
+        [[nodiscard]] static Result<std::filesystem::path> generateSymbolIndex(const LibraryManager& libraries);
         /// @}
     };
 

@@ -11,7 +11,7 @@ when old schematics are upgraded), FreeType, HarfBuzz and Fontconfig (used only 
 rendered-text arithmetic), libgit2 ≥ 1.5 (repository information in rendered
 text, and cloning libraries; found with pkg-config), and libcurl and libarchive ≥ 3.3
 (downloading and unpacking libraries; on macOS Homebrew's libarchive is found
-automatically).
+automatically), and SQLite 3 (the symbol index; macOS's own is used).
 
 ```bash
 cmake --preset release
@@ -79,7 +79,7 @@ C:\vcpkg\bootstrap-vcpkg.bat
 ```
 
 ```bat
-C:\vcpkg\vcpkg install nlohmann-json pkgconf libpng zlib libjpeg-turbo freetype harfbuzz fontconfig icu libgit2 curl libarchive
+C:\vcpkg\vcpkg install nlohmann-json pkgconf libpng zlib libjpeg-turbo freetype harfbuzz fontconfig icu libgit2 curl libarchive sqlite3
 ```
 
 Then, in qicad's directory, in the *Native Tools Command Prompt* for the processor:

@@ -64,6 +64,7 @@ namespace qicad::detail {
     /// What a LibraryManager holds.
     struct LibraryManagerState {
         std::vector<std::filesystem::path> searchPaths;
+        std::optional<std::filesystem::path> symbolIndexPath;
         std::vector<InstalledSymbolLibrary> symbolLibraries;
         std::vector<InstalledFootprintLibrary> footprintLibraries;
         std::vector<InstalledModelLibrary> modelLibraries;

@@ -458,7 +458,9 @@ namespace qicad {
 
     // --- the manager -----------------------------------------------------------------------------
 
-    LibraryManager::LibraryManager() : LibraryManager(defaultSearchPaths()) {}
+    LibraryManager::LibraryManager() : LibraryManager(defaultSearchPaths()) {
+        _state->symbolIndexPath = SymbolLibrary::defaultSymbolIndexPath();
+    }
 
     LibraryManager::LibraryManager(std::vector<fs::path> searchPaths) : _state(std::make_unique<detail::LibraryManagerState>()) {
         _state->searchPaths = std::move(searchPaths);
@@ -471,6 +473,14 @@ namespace qicad {
 
     const std::vector<fs::path>& LibraryManager::searchPaths() const noexcept {
         return _state->searchPaths;
+    }
+
+    const std::optional<fs::path>& LibraryManager::symbolIndexPath() const noexcept {
+        return _state->symbolIndexPath;
+    }
+
+    void LibraryManager::setSymbolIndexPath(std::optional<fs::path> path) {
+        _state->symbolIndexPath = std::move(path);
     }
 
     void LibraryManager::refresh() {

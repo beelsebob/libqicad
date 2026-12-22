@@ -256,6 +256,16 @@ if(APPLE AND NOT LibArchive_ROOT AND NOT DEFINED ENV{LibArchive_ROOT})
 endif()
 find_package(LibArchive 3.3 REQUIRED)
 
+# The symbol index (SymbolLibrary::generateSymbolIndex): SQLite, which macOS
+# and most Linux distributions ship.
+find_package(SQLite3 REQUIRED)
+# CMake 4.1 renamed the target.
+if(TARGET SQLite3::SQLite3)
+    set(QICAD_SQLITE_TARGET SQLite3::SQLite3)
+else()
+    set(QICAD_SQLITE_TARGET SQLite::SQLite3)
+endif()
+
 # --- library ------------------------------------------------------------------
 
 add_library(qicad
@@ -337,6 +347,8 @@ add_library(qicad
     src/LibraryInstall.cpp
     src/LibraryManager.cpp
     src/LibraryPaths.cpp
+    src/SymbolFilter.cpp
+    src/SymbolIndex.cpp
     src/SymbolLibraries.cpp
     src/SymbolParity.cpp
     src/Detail/BoardImages.cpp
@@ -452,7 +464,7 @@ target_include_directories(qicad
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(qicad PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG ZLIB::ZLIB ICU::uc PkgConfig::libgit2 CURL::libcurl LibArchive::LibArchive Threads::Threads)
+target_link_libraries(qicad PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG ZLIB::ZLIB ICU::uc PkgConfig::libgit2 CURL::libcurl LibArchive::LibArchive ${QICAD_SQLITE_TARGET} Threads::Threads)
 if(APPLE)
     # The application's bundle identifier (LibraryManager::processIdentifier).
     target_link_libraries(qicad PRIVATE "-framework CoreFoundation")
@@ -1008,6 +1020,23 @@ if(QICAD_BUILD_TESTS)
                  ${symbols_fixture}/demo.kicad_pro)
         set_tests_properties(qicad_tool_modify_items_project PROPERTIES DEPENDS qicad_tool_modify_items_shared PASS_REGULAR_EXPRESSION
                              "3 item\\(s\\) matched, 3 changed. dry run, nothing written")
+        # Library symbols chosen by a predicate, from a file and a directory library,
+        # read, and through an index kept in the build directory.
+        set(filter_libraries ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_symdir)
+        add_test(NAME qicad_tool_filter_symbols COMMAND qicad_tool filterSymbols "@power || $(Value) ~~ 'R.*' && @pinCount == 2" ${filter_libraries})
+        set_tests_properties(qicad_tool_filter_symbols PROPERTIES PASS_REGULAR_EXPRESSION
+                             "^full:GND\nfull:R\nfull:R_Small\nfull:VCC_LOCAL\nfull:GND\n")
+        add_test(NAME qicad_tool_filter_symbols_index COMMAND qicad_tool filterSymbols --json --index ${CMAKE_CURRENT_BINARY_DIR}/filter_index.sqlite
+                 "@extends != null" ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym)
+        set_tests_properties(qicad_tool_filter_symbols_index PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\"library\": \"full\",\n *\"name\": \"R_Small\",\n *\"path\": \"[^\"]*full\\.kicad_sym\"\n *}\n]")
+        add_test(NAME qicad_tool_filter_symbols_none COMMAND qicad_tool filterSymbols "@name == 'nothing'" ${filter_libraries})
+        set_tests_properties(qicad_tool_filter_symbols_none PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME qicad_tool_filter_symbols_unknown COMMAND qicad_tool filterSymbols "@layer == 'F.Cu'" ${filter_libraries})
+        set_tests_properties(qicad_tool_filter_symbols_unknown PROPERTIES PASS_REGULAR_EXPRESSION "there is no attribute @layer")
+        add_test(NAME qicad_tool_filter_symbols_not_a_number COMMAND qicad_tool filterSymbols --no-index "number($(Reference)) > 1" ${filter_libraries})
+        set_tests_properties(qicad_tool_filter_symbols_not_a_number PROPERTIES PASS_REGULAR_EXPRESSION
+                             "full:GND: number reads SI or RKM notation, and '#PWR' is not a number")
         # A value that cannot be worked out on one symbol, so nothing is written.
         add_test(NAME qicad_tool_modify_items_not_a_number COMMAND qicad_tool modifyItems "$(Value) == '10k'" "Value = 1 / (number($(Value)) - 10000)"
                  ${symbols_fixture}/demo.kicad_sch)

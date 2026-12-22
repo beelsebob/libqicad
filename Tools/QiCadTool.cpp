@@ -98,6 +98,7 @@
 ///       assignFootprints [--fp-lib-table FILE] [--var NAME=VALUE]...
 ///                        PROJECT.kicad_pro | SCHEMATIC.kicad_sch
 ///       installLibrary [--to DIRECTORY] URL
+///       filterSymbols [--json] [--paths] [--index FILE | --no-index] PREDICATE [LIBRARY|DIRECTORY]...
 ///
 /// Most options have a one-letter form too (shortOptions() below).  Several can be
 /// given together, `-nv` for `-n -v`, and the last of them can take a value, as the
@@ -667,6 +668,28 @@
 /// download a progress bar.  The libraries installed are printed, a line each.
 /// `exportStep` and `exportGltf` look in installed 3D model libraries for a
 /// footprint's model `.../NAME.3dshapes/FILE` found nowhere else.
+///
+/// `filterSymbols` prints the library symbols PREDICATE chooses, `LIBRARY:NAME`
+/// a line each, in library order and then name order (SymbolLibrary::filterAll).
+/// PREDICATE is of the language of library symbols (SymbolLibrary/Filter.hpp),
+/// the expression language of `modifyItems` with `@library`, `@name`,
+/// `@symbol`, `@extends`, `@power`, `@pinCount`, `@pinNames`, `@pinNumbers`
+/// and `pinName(N)`:
+///
+///       qicad filterSymbols '@library == "Device" && @pinCount == 2'
+///       qicad filterSymbols '$(Value) ~~ "LM3.*" && contains(@pinNames, "V+")'
+///
+/// Without LIBRARY or DIRECTORY it searches the libraries LibraryManager finds
+/// in its default search paths, through the symbol index for them
+/// (SymbolLibrary::defaultSymbolIndexPath()), which it writes first when there
+/// is none or it is out of date.  Given libraries (`.kicad_sym` files and
+/// `.kicad_symdir` directories) or directories to look in for them, it
+/// searches those, reading them, unless `--index` names an index to keep for
+/// them.  `--no-index` reads the libraries in either case.  `--paths` follows
+/// each with its library's path, after a tab; `--json` prints instead an array
+/// of `{"library", "name", "path"}` objects.  Its exit status is 0 when it
+/// finds any, 1 when it finds none, and 2 when PREDICATE is not of the
+/// language or cannot be worked out on a symbol (named in the message).
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -1004,6 +1027,13 @@ namespace {
                 {"exportPs", "Draw a board as PostScript", {"BOARD.kicad_pcb OUTPUT.ps"}, {project, stylesheet, refill, netColours}},
                 {"exportStep", "Write a 3D model of a board as STEP", {"BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz"}, modelOptions},
                 {"exportSvg", "Draw a page of a board as SVG", {"BOARD.kicad_pcb OUTPUT.svg"}, {project, stylesheet, refill, netColours, page}},
+                {"filterSymbols",
+                 "List the library symbols that match a condition",
+                 {"PREDICATE [LIBRARY.kicad_sym|LIBRARY.kicad_symdir|DIRECTORY]..."},
+                 {{"--index", "FILE", "Keep the symbol index here (the libraries named)"},
+                  {"--json", "", "Print a JSON array of the symbols found"},
+                  {"--no-index", "", "Read the libraries, with no index"},
+                  {"--paths", "", "Print each symbol's library path after it"}}},
                 {"installLibrary",
                  "Download and install a library",
                  {"URL"},
@@ -1105,13 +1135,16 @@ namespace {
             {'V', "--variant", Next},
 
             {'t', "--to", Next, {"downgrade", "installLibrary"}},
+            {'i', "--index", Next, {"filterSymbols"}},
+            {'I', "--no-index", None, {"filterSymbols"}},
+            {'j', "--json", None, {"check", "filterSymbols"}},
+            {'P', "--paths", None, {"filterSymbols"}},
             {'f', "--force", None, {"downgrade"}},
 
             {'c', "--net-colours", None, {"exportPdf", "exportPs", "exportSvg", "exportPng"}},
             {'P', "--page", Next, {"exportSvg", "exportPng"}},
             {'d', "--dpi", Next, {"exportPng"}},
 
-            {'j', "--json", None, {"check"}},
             {'R', "--rpt", None, {"check"}},
             {'J', "--rpt-json", None, {"check"}},
             {'c', "--colour", Next, {"check"}},
@@ -6323,6 +6356,50 @@ namespace {
         bool _completeDrawn = false;
     };
 
+    const Logger filterLogger("filter");
+
+    /// What `filterSymbols` is asked for.
+    struct FilterRequest {
+        std::vector<fs::path> libraries;
+        std::optional<fs::path> index;
+        bool noIndex = false;
+        bool json = false;
+        bool paths = false;
+    };
+
+    /// Prints the library symbols `predicate` chooses, as the top of this file says.
+    int filterSymbols(const qicad::modification::Predicate& predicate, const FilterRequest& request) {
+        qicad::LibraryManager libraries = request.libraries.empty() ? qicad::LibraryManager() : qicad::LibraryManager(request.libraries);
+        if (request.noIndex) {
+            libraries.setSymbolIndexPath(std::nullopt);
+        } else if (request.index) {
+            libraries.setSymbolIndexPath(*request.index);
+        }
+        auto found = timed("filter symbols", [&] { return qicad::SymbolLibrary::filterAll(predicate, libraries); });
+        if (!found) {
+            filterLogger.error("{}: {}", qicad::to_string(found.error().code), found.error().message);
+            return 2;
+        }
+        if (request.json) {
+            qicad::Json out = qicad::Json::array();
+            for (const auto& symbol : *found) {
+                const auto path = symbol.libraryPath.u8string();
+                out.push_back({{"library", symbol.library}, {"name", symbol.name}, {"path", std::string(path.begin(), path.end())}});
+            }
+            std::cout << out.dump(2) << '\n';
+        } else {
+            for (const auto& symbol : *found) {
+                if (request.paths) {
+                    const auto path = symbol.libraryPath.u8string();
+                    std::cout << symbol.libraryId() << '\t' << std::string_view(reinterpret_cast<const char*>(path.data()), path.size()) << '\n';
+                } else {
+                    std::cout << symbol.libraryId() << '\n';
+                }
+            }
+        }
+        return found->empty() ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+
     int installLibrary(std::string_view url, std::optional<fs::path> to) {
         namespace manager = qicad::libraryManager;
         if (!to) {
@@ -6496,7 +6573,7 @@ int main(int argc, char* argv[]) {
     }
     // Refused rather than ignored, as the command would write files all the same.
     constexpr auto withoutDryRun = std::to_array<std::string_view>({"assignFootprints", "exportBom", "exportDrill", "exportGerbers", "exportGltf", "exportPdf",
-                                                                    "exportPlacement", "exportPng", "exportPs", "exportStep", "exportSvg", "installLibrary",
+                                                                    "exportPlacement", "exportPng", "exportPs", "exportStep", "exportSvg", "filterSymbols", "installLibrary",
                                                                     "roundtrip"});
     if (dryRun && std::ranges::contains(withoutDryRun, command)) {
         return wrongArguments(command, "this command has no dry run, so does not take --dry-run");
@@ -7296,6 +7373,49 @@ int main(int argc, char* argv[]) {
             request.value = std::string(operands[3]);
         }
         return onBoard ? boardSetting(request, options) : schematicSetting(request, options);
+    }
+    if (command == "filterSymbols") {
+        FilterRequest request;
+        std::vector<std::string_view> operands;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
+            if (args[i] == "--index" && i + 1 < args.size()) {
+                request.index = fs::path(args[++i]);
+            } else if (args[i] == "--no-index") {
+                request.noIndex = true;
+            } else if (args[i] == "--json") {
+                request.json = true;
+            } else if (args[i] == "--paths") {
+                request.paths = true;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], args[i] == "--index"));
+            } else {
+                operands.push_back(args[i]);
+            }
+        }
+        if (request.index && request.noIndex) {
+            return wrongArguments(command, "give only one of --index and --no-index");
+        }
+        if (request.json && request.paths) {
+            return wrongArguments(command, "--json gives the paths already, so does not take --paths");
+        }
+        if (operands.empty()) {
+            return wrongArguments(command, "give the predicate choosing symbols, then any libraries to search");
+        }
+        for (const std::string_view operand : operands | std::views::drop(1)) {
+            request.libraries.emplace_back(fs::path(operand));
+            std::error_code error;
+            if (!fs::exists(request.libraries.back(), error)) {
+                return wrongArguments(command, std::format("{} does not exist", operand));
+            }
+        }
+        const auto predicate = qicad::symbolLibrary::parseFilter(operands.front());
+        if (!predicate) {
+            return wrongArguments(command, std::format("the predicate {}", predicate.error().message));
+        }
+        return filterSymbols(*predicate, request);
     }
     if (command == "installLibrary") {
         std::optional<fs::path> to;

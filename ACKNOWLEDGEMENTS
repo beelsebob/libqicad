@@ -362,6 +362,7 @@ package that bundles it).
   libgit2         GNU GPL version 2, with a linking exception
   libcurl         curl License
   libarchive      2-clause BSD License (most of it)
+  SQLite          Public domain
 
 Some of these licences ask for an acknowledgement in documentation:
 

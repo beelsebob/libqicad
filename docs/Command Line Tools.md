@@ -402,6 +402,35 @@ and a download's as a progress bar:
 ./build/release/qicad installLibrary https://github.com/example/kicad-libraries.git
 ```
 
+## filterSymbols
+
+`qicad filterSymbols` lists the library symbols a predicate chooses, `LIBRARY:NAME` a line
+each, as `SymbolLibrary::filterAll()` finds them. The predicate is in the expression
+language of `modifyItems`, with the attributes of library symbols: `@library`, `@name`,
+`@symbol` (`LIBRARY:NAME`), `@extends`, `@power`, `@pinCount`, `@pinNames` and
+`@pinNumbers`, the function `pinName(N)`, and fields as `$(Value)`:
+
+```bash
+./build/release/qicad filterSymbols '@library == "Device" && @pinCount == 2'
+./build/release/qicad filterSymbols '$(Value) ~~ "LM3.*" && pinName("4") == "V-"'
+```
+
+Without libraries named, it searches those libqicad finds where KiCad and libqicad keep
+them, through an index of them kept in the application's own directory (on macOS, in
+Application Support), which it makes the first time and again whenever a library changes.
+Name libraries (`.kicad_sym` files and `.kicad_symdir` directories), or directories to look
+in for them, to search only those; they are read, unless `--index FILE` names an index to
+keep for them. `--no-index` always reads the libraries. `--paths` follows each symbol with
+its library's path, and `--json` prints a JSON array of `library`, `name` and `path`
+instead:
+
+```bash
+./build/release/qicad filterSymbols --json 'contains(@pinNames, "GND")' path/to/libraries
+```
+
+It exits with 0 when it finds any, 1 when it finds none (as `grep` does), and 2 when the
+predicate is not in the language or cannot be worked out on a symbol, which it names.
+
 ## check, on a board
 
 `qicad check` checks a board's design rules under the project and custom rules

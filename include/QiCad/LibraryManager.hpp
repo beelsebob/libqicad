@@ -353,12 +353,14 @@ namespace qicad {
         /// @name The libraries
         /// @{
 
-        /// The libraries in defaultSearchPaths().
+        /// The libraries in defaultSearchPaths(), with
+        /// SymbolLibrary::defaultSymbolIndexPath() as symbolIndexPath().
         LibraryManager();
         /// The libraries in `searchPaths`: each a library itself, or a
         /// directory searched (through subdirectories, not into libraries, nor
         /// into hidden directories, nor through links) for libraries:
         /// symbol, footprint and 3D model (`.3dshapes`) libraries.  A path that does not exist is passed over.
+        /// It has no symbolIndexPath() until one is set.
         explicit LibraryManager(std::vector<std::filesystem::path> searchPaths);
 
         LibraryManager(LibraryManager&&) noexcept;
@@ -369,6 +371,13 @@ namespace qicad {
 
         /// The paths searched, as they were given.
         [[nodiscard]] const std::vector<std::filesystem::path>& searchPaths() const noexcept;
+
+        /// The symbol index (SymbolLibrary::generateSymbolIndex) that
+        /// SymbolLibrary::filterAll searches for this manager, generateSymbolIndex
+        /// writes and install() marks invalid; none for no index.
+        [[nodiscard]] const std::optional<std::filesystem::path>& symbolIndexPath() const noexcept;
+        /// Set the symbol index this manager uses.
+        void setSymbolIndexPath(std::optional<std::filesystem::path> path);
 
         /// The libraries found, in search-path order and then path order.  Two
         /// may share a name.
@@ -410,6 +419,9 @@ namespace qicad {
         /// adds it to this manager: `destination` becomes a search path, unless
         /// one already holds it, and the search paths are searched again
         /// (invalidating every span and pointer this manager has returned).
+        /// The symbol index at symbolIndexPath(), if any, is marked invalid,
+        /// so that the next SymbolLibrary::filterAll that uses it generates
+        /// it again.
         ///
         ///  * An `http`, `https` or `ftp` URL whose path ends in an archive or
         ///    compressed-file suffix (`.zip`, `.7z`, `.tar`, `.gz`, `.tgz`,

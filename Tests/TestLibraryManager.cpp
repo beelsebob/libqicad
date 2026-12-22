@@ -4,6 +4,7 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <git2.h>
+#include <sqlite3.h>
 
 #include <atomic>
 #include <cstdlib>
@@ -31,6 +32,7 @@
 #include "Detail/LibraryManager.hpp"
 #include "QiCad/LibraryManager.hpp"
 #include "QiCad/LibraryPaths.hpp"
+#include "QiCad/SymbolLibrary.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -714,8 +716,23 @@ TEST_CASE("library manager: installing from an HTTP server") {
     };
     // The manager has what it installs at once, searching where it was put.
     LibraryManager manager(std::vector<fs::path>{root / "held"});
+    // And marks its symbol index invalid.
+    manager.setSymbolIndexPath(root / "symbolIndex.sqlite");
+    REQUIRE_OK(qicad::SymbolLibrary::generateSymbolIndex(manager));
+    const auto indexValidity = [&] {
+        sqlite3* db = nullptr;
+        REQUIRE(sqlite3_open_v2((root / "symbolIndex.sqlite").string().c_str(), &db, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK);
+        sqlite3_stmt* statement = nullptr;
+        REQUIRE(sqlite3_prepare_v2(db, "SELECT value FROM meta WHERE key = 'valid'", -1, &statement, nullptr) == SQLITE_OK);
+        std::string value = sqlite3_step(statement) == SQLITE_ROW ? reinterpret_cast<const char*>(sqlite3_column_text(statement, 0)) : "";
+        sqlite3_finalize(statement);
+        sqlite3_close_v2(db);
+        return value;
+    };
+    CHECK_EQ(indexValidity(), std::string("1"));
     const auto installed = manager.install(server.url("/libs.tar.gz"), root / "installed", options);
     REQUIRE_OK(installed);
+    CHECK_EQ(indexValidity(), std::string("0"));
     CHECK((installed->symbolLibraries == std::vector<fs::path>{root / "installed" / "Device.kicad_sym"}));
     CHECK(reported == fs::file_size(root / "libs.tar.gz"));
     CHECK((manager.searchPaths() == std::vector<fs::path>{root / "held", root / "installed"}));

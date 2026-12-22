@@ -28,6 +28,7 @@
 
 #include "Detail/ImageResolution.hpp"
 #include "Detail/LibraryManager.hpp"
+#include "Detail/SymbolIndex.hpp"
 #include "QiCad/FootprintLibrary.hpp"
 #include "QiCad/LibraryManager.hpp"
 
@@ -667,6 +668,9 @@ namespace qicad {
             _state->searchPaths.push_back(installed->path);
         }
         refresh();
+        if (_state->symbolIndexPath) {
+            detail::invalidateSymbolIndex(*_state->symbolIndexPath);
+        }
         return installed;
     }
 
