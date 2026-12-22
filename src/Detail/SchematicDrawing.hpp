@@ -184,6 +184,15 @@ namespace qicad::detail {
     ///    stylesheet's `drawing.itemColours` (on by default, as native plots
     ///    always use both; turning it off is ours, like a monochrome plot).
     ///
+    /// Where we depart from the documents on purpose:
+    ///
+    ///  * A label (of any kind) or sheet pin whose effects say `hide yes`
+    ///    draws nothing: no text, flag, frame, stem, mark or field.  It still
+    ///    connects, and a hidden global label still counts in intersheet
+    ///    references.  KiCad ignores the flag on labels and plots sheet pins
+    ///    in full; the stylesheet's schematic::KiCadQuirk::VisibleHiddenLabels
+    ///    does the same.
+    ///
     /// With `connectivity` (of the hierarchy `pages` are of), a wire, bus or
     /// bus entry with no width, colour or style of its own (a style of
     /// `default`) takes its net class's (`bus_width` for a bus, `wire_width`
@@ -197,7 +206,8 @@ namespace qicad::detail {
     /// take their kind's.
     ///
     /// When `marks` is given, each symbol drawn that is not a power symbol,
-    /// each label but a directive label, and each sheet pin is added to it,
+    /// each label drawn but a directive label, and each sheet pin drawn is
+    /// added to it,
     /// in document order.
     ///
     /// Fails when a symbol cannot be resolved, an image decoded or text laid

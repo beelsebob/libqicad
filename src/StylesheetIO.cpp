@@ -595,6 +595,26 @@ namespace qicad {
                     drawing.worksheet = *b;
                 }
             }
+            if (const Json* v = members->get("kicad_quirks")) {
+                const std::string quirksPath = members->pathOf("kicad_quirks");
+                if (!v->is_array()) {
+                    ctx.typeMismatch(quirksPath, "a list of quirk names", *v);
+                } else {
+                    std::set<schematic::KiCadQuirk> quirks;
+                    for (std::size_t i = 0; i < v->size(); ++i) {
+                        const auto name = stringAt(ctx, (*v)[i], indexPath(quirksPath, i));
+                        if (!name) {
+                            continue;
+                        }
+                        if (const auto quirk = schematic::kicadQuirk(*name)) {
+                            quirks.insert(*quirk);
+                        } else {
+                            ctx.report(ErrorCode::InvalidValue, indexPath(quirksPath, i), std::format("{} is not one of KiCad's schematic quirks", *name));
+                        }
+                    }
+                    drawing.kicadQuirks = std::move(quirks);
+                }
+            }
             readPlacement(ctx, *members, drawing);
             members->finish();
         }
@@ -1442,6 +1462,13 @@ namespace qicad {
             }
             if (schematic.drawing.worksheet != defaults.drawing.worksheet) {
                 settings["worksheet"] = schematic.drawing.worksheet;
+            }
+            if (schematic.drawing.kicadQuirks != defaults.drawing.kicadQuirks) {
+                OrderedJson quirks = OrderedJson::array();
+                for (const schematic::KiCadQuirk quirk : schematic.drawing.kicadQuirks) {
+                    quirks.push_back(std::string(schematic::to_string(quirk)));
+                }
+                settings["kicad_quirks"] = std::move(quirks);
             }
             placementJson(schematic.drawing, defaults.drawing, settings);
             if (!settings.empty()) {

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -1146,6 +1147,167 @@ TEST_CASE("schematic drawing: directive stems and sheet-pin flags point as docum
     REQUIRE(flag.has_value());
     CHECK(std::abs(flag->min().x() - 50.0) < 1e-9);
     CHECK(std::abs(flag->max().x() - 51.27) < 1e-9);
+}
+
+namespace {
+
+    /// Whether anything in `operations` is drawn in `colour`.
+    bool drawsIn(const std::vector<DrawnPage::Operation>& operations, const qicad::Color4f& colour) {
+        std::optional<qicad::Color4f> current;
+        for (const auto& operation : operations) {
+            if (const auto* set = std::get_if<DrawnPage::SetColour>(&operation)) {
+                current = set->color;
+            } else if (current == colour &&
+                       (std::holds_alternative<DrawnPage::Stroke>(operation) || std::holds_alternative<DrawnPage::Fill>(operation))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// An environment whose stylesheet asks for KiCad's showing hidden labels.
+    qicad::Environment visibleHiddenLabels() {
+        qicad::Environment environment;
+        environment.stylesheet.edit().schematic.drawing.kicadQuirks = {qicad::schematic::KiCadQuirk::VisibleHiddenLabels};
+        return environment;
+    }
+
+}  // namespace
+
+TEST_CASE("schematic drawing: a hidden label draws nothing, unless KiCad's quirk shows it whole") {
+    const std::string hidden = "(effects (font (size 1.27 1.27)) (hide yes))";
+    const auto field = [](const std::string& text, double y) {
+        return " (property \"Note\" \"" + text + "\" (at 40 " + std::to_string(y) + " 0) (effects (font (size 1.27 1.27))))";
+    };
+    const auto uuid = [](int n) { return " (uuid \"a0000000-0000-4000-8000-00000000005" + std::to_string(n) + "\")"; };
+    const auto schematic = gates("(label \"LOCAL\" (at 20 20 0) " + hidden + uuid(1) + field("LOCAL_NOTE", 22) + ")" +
+                                 "(global_label \"GLOBAL\" (shape input) (at 20 40 0) " + hidden + uuid(2) + field("GLOBAL_NOTE", 42) +
+                                 " (property \"Intersheetrefs\" \"${INTERSHEET_REFS}\" (at 30 40 0) (effects (font (size 1.27 1.27)))))" +
+                                 "(hierarchical_label \"HIER\" (shape output) (at 20 60 0) " + hidden + uuid(3) + field("HIER_NOTE", 62) + ")" +
+                                 "(directive_label \"\" (length 2.54) (shape round) (at 20 80 0) " + hidden + uuid(4) + field("DIRECTIVE_NOTE", 82) +
+                                 ")");
+    const qicad::SchematicStyles styles = qicad::Stylesheet().schematic;
+    const std::vector<std::pair<const char*, qicad::Color4f>> kinds{{"LOCAL", styles.localLabel.color},
+                                                                     {"GLOBAL", styles.globalLabel.color},
+                                                                     {"HIER", styles.hierarchicalLabel.color},
+                                                                     {"DIRECTIVE", styles.directiveLabel.color}};
+
+    // By default: no text, flag, frame, stem, mark or field.
+    const auto none = drawn(schematic);
+    for (const auto& [name, colour] : kinds) {
+        CHECK(shown(none, name) == nullptr);
+        CHECK(shown(none, std::string(name) + "_NOTE") == nullptr);
+        CHECK(!drawsIn(none, colour));
+    }
+    CHECK(none.empty());
+
+    // As KiCad draws them: every one whole, as if it were shown.
+    const auto all = drawn(schematic, visibleHiddenLabels());
+    for (const auto& [name, colour] : kinds) {
+        if (std::string(name) != "DIRECTIVE") {
+            CHECK(shown(all, name) != nullptr);
+        }
+        CHECK(shown(all, std::string(name) + "_NOTE") != nullptr);
+        CHECK(drawsIn(all, colour));
+    }
+    // With the same frame as a shown global label's.
+    const auto shownGlobal = drawn(gates("(global_label \"GLOBAL\" (shape input) (at 20 40 0) (effects (font (size 1.27 1.27)))" + uuid(2) + ")"));
+    const auto frameOf = [&](const std::vector<DrawnPage::Operation>& operations) -> std::optional<qicad::geo::Box2d> {
+        const auto first = firstColour(operations, styles.globalLabel.color);
+        if (first + 1 >= operations.size() || !std::holds_alternative<DrawnPage::Stroke>(operations[first + 1])) {
+            return std::nullopt;
+        }
+        return std::get<qicad::geo::BRep2d>(std::get<DrawnPage::Stroke>(operations[first + 1]).shape).boundingBox();
+    };
+    const auto frame = frameOf(shownGlobal);
+    const auto quirkFrame = frameOf(all);
+    REQUIRE(frame.has_value());
+    REQUIRE(quirkFrame.has_value());
+    CHECK((quirkFrame->min() - frame->min()).magnitude() < 1e-9);
+    CHECK((quirkFrame->max() - frame->max()).magnitude() < 1e-9);
+}
+
+TEST_CASE("schematic drawing: a placed symbol's hide, which KiCad has not, is kept as unknown data and changes nothing") {
+    const auto symbol = [&](const std::string& more) {
+        return gates("(symbol (lib_id \"L:Gate\") (at 10 20 0) (unit 1) (body_style 1)"
+                     " (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp yes)" + more +
+                     " (uuid \"a0000000-0000-4000-8000-000000000002\")"
+                     " (property \"Reference\" \"U?\" (at 10 15 0) (effects (font (size 1.27 1.27))))"
+                     " (instances (project \"p\" (path \"" + rootPath + "\" (reference \"U7\") (unit 1)))))");
+    };
+    const auto hidden = symbol(" (hide yes)");
+    const auto written = hidden.serialize();
+    REQUIRE_OK(written);
+    CHECK(written->find("(hide yes)") != std::string::npos);
+    // Drawn as a symbol without it is, with every quirk asked for or none.
+    const auto operations = drawn(hidden);
+    CHECK(shown(operations, "U7A") != nullptr);
+    CHECK(operations.size() == drawn(symbol("")).size());
+    qicad::Environment quirks;
+    const auto all = qicad::schematic::allKiCadQuirks();
+    quirks.stylesheet.edit().schematic.drawing.kicadQuirks = {all.begin(), all.end()};
+    CHECK(drawn(hidden, quirks).size() == operations.size());
+}
+
+TEST_CASE("schematic drawing: a hidden sheet pin draws nothing and links nowhere, unless KiCad's quirk shows it whole") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const std::string hidden = "(effects (font (size 1.27 1.27)) (hide yes))";
+    const std::string pins = " (pin \"SHOWN\" input (at 50 55 180) " + effects + " (uuid \"d0000000-0000-4000-8000-000000000061\"))" +
+                             " (pin \"HIDDEN\" input (at 50 57 180) " + hidden + " (uuid \"d0000000-0000-4000-8000-000000000062\"))";
+    const auto sheet = gates(placedSheet("b0000000-0000-4000-8000-000000000009", "S", "child.kicad_sch", "2", pins));
+    const qicad::SchematicStyles styles = qicad::Stylesheet().schematic;
+    // The flags lie inside the sheet's left edge, from y 54.365 to 55.635
+    // and from 56.365 to 57.635.
+    const auto flagNear = [&](const std::vector<DrawnPage::Operation>& operations, double y) {
+        std::optional<qicad::Color4f> current;
+        for (const auto& operation : operations) {
+            if (const auto* set = std::get_if<DrawnPage::SetColour>(&operation)) {
+                current = set->color;
+            } else if (const auto* stroke = std::get_if<DrawnPage::Stroke>(&operation); stroke != nullptr && current == styles.sheetPin.color) {
+                const auto box = std::get<qicad::geo::BRep2d>(stroke->shape).boundingBox();
+                if (box.min().y() < y && y < box.max().y()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    const auto none = drawn(sheet);
+    CHECK(shown(none, "SHOWN") != nullptr);
+    CHECK(flagNear(none, 55.0));
+    CHECK(shown(none, "HIDDEN") == nullptr);
+    CHECK(!flagNear(none, 57.0));
+
+    const auto all = drawn(sheet, visibleHiddenLabels());
+    CHECK(shown(all, "HIDDEN") != nullptr);
+    CHECK(flagNear(all, 57.0));
+}
+
+TEST_CASE("schematic drawing: a hidden hierarchical label or sheet pin offers no link or outline entry, unless KiCad's quirk shows it") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const std::string hidden = "(effects (font (size 1.27 1.27)) (hide yes))";
+    const std::string child = "(hierarchical_label \"H\" (shape input) (at 100 200 0) " + hidden + " (uuid \"d0000000-0000-4000-8000-000000000071\"))";
+    const std::string pins = " (pin \"H\" input (at 50 55 180) " + hidden + " (uuid \"d0000000-0000-4000-8000-000000000072\"))";
+    using Link = qicad::detail::DrawnPage::PageLink;
+    const auto count = [](const qicad::detail::Drawing& drawing, std::size_t page) {
+        return std::ranges::count_if(drawing.pages[page].annotations, [](const auto& a) { return std::holds_alternative<Link>(a); });
+    };
+    for (const bool quirk : {false, true}) {
+        Hierarchy hierarchy("", child, pins);
+        if (quirk) {
+            hierarchy.environment.stylesheet.edit().schematic.drawing.kicadQuirks = {qicad::schematic::KiCadQuirk::VisibleHiddenLabels};
+        }
+        const auto drawing = qicad::detail::drawSchematic(hierarchy.root, hierarchy.environment);
+        REQUIRE(drawing.has_value());
+        // The root's two sheets, and each one's pin when it shows.
+        CHECK(count(*drawing, 0) == (quirk ? 4 : 2));
+        // The child's label, leading to the root.
+        CHECK(count(*drawing, 1) == (quirk ? 1 : 0));
+        const auto& page = drawing->outline[0].children[0];
+        const bool listed = std::ranges::any_of(page.children, [](const auto& group) { return group.title == "Hierarchical Labels"; });
+        CHECK(listed == quirk);
+    }
 }
 
 namespace {

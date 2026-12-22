@@ -82,7 +82,7 @@ Paper is `(paper STRING [WIDTH HEIGHT] [portrait])`; custom paper uses the name 
 
 ## Text, fields, labels, and effects
 
-An effects record is `(effects (font (size HEIGHT WIDTH) [(face STRING)] [(line_spacing NUMBER)] [(thickness WIDTH)] [(bold yes)] [(italic yes)] [(color R G B A)]) [(justify [left|right] [top|bottom] [mirror])] [(hide yes|no)] [(href STRING)])`. The `href` child is a URL string. `left`/`right` and `top`/`bottom` are independent alternatives; their absence means centred. `hide` may occur in effects for graphic text; visible fields use their sibling `hide` member.
+An effects record is `(effects (font (size HEIGHT WIDTH) [(face STRING)] [(line_spacing NUMBER)] [(thickness WIDTH)] [(bold yes)] [(italic yes)] [(color R G B A)]) [(justify [left|right] [top|bottom] [mirror])] [(hide yes|no)] [(href STRING)])`. The `href` child is a URL string. `left`/`right` and `top`/`bottom` are independent alternatives; their absence means centred. See [label and sheet-pin visibility](#label-and-sheet-pin-visibility) for the handling of `hide` on schematic text objects. Fields use their own sibling `hide` member.
 
 A visible field is `(property [private] NAME VALUE (at X Y ANGLE) [(hide yes|no)] [(show_name yes|no)] [(do_not_autoplace yes|no)] [(effects ...)] [(custom_property NAME VALUE)]...)`. The `at` triple is required for a current field. `private` is a positional bare atom before the name. `hide yes` means invisible. Standard field names are opaque strings to an interchange implementation, except that sheets use the exact keys `Sheetname` and `Sheetfile` to identify their display name and child file respectively.
 
@@ -97,6 +97,56 @@ Text and label records have positional text first:
 `(directive_label STRING (length LENGTH) (shape SHAPE) (at X Y ANGLE) [(fields_autoplaced yes)] (effects ...) (uuid U) [(property ...)] ...)`
 
 Sheet pins use `input`, `output`, `bidirectional`, `tri_state`, or `passive`. Global, hierarchical, and directive labels also accept `dot`, `round`, `diamond`, and `rectangle`; `no_connect` is not a valid label or sheet-pin shape. For labels, angles are stored as the four cardinal directions: `0`, `90`, `180`, or `270`; a writer must use those values. Text and label records may additionally carry `(locked yes)` and `(custom_property NAME VALUE)`. `fields_autoplaced` is a boolean marker emitted as `yes` when field placement was automatically or manually recorded; its omission means no such placement record.
+
+### Label and sheet-pin visibility
+
+KiCad 10.0.0, the reviewed 10.99.0 source and the reviewed KiCad 11
+source accept `(hide yes)` and `(hide no)` inside the effects of a
+`label`, `global_label`, `hierarchical_label`, `directive_label`
+(also written `netclass_flag`), or sheet `pin`. On load, the four
+label types are visible regardless of this value. Schematic graphic
+`text` is likewise visible. A sheet pin retains the visibility
+setting for the loaded session. A native save omits this effects
+member on all five types, so a hidden pin becomes visible when the
+saved file is reopened. A reader can accept all five forms without a
+parse error, ignore the value for labels, and apply it for a loaded
+sheet pin. A source-preserving editor can retain the original
+spelling if round-tripping the input syntax.
+
+KiCad 8 and 9 could write these visibility settings through the
+**Edit Text and Graphics Properties** dialog. Its **Visible** control
+applied to global and hierarchical labels, sheet pins, and labels in
+the selected wire or bus scope. Current KiCad applies that control to
+fields. A modern file can therefore inherit object-level `hide`
+from an older editor or receive it through an external edit.
+
+| Item with `(hide yes)` in the input | Normal schematic editor | Native plot |
+| --- | --- | --- |
+| Local label | Draws its text. | Draws its text. |
+| Global label | Draws its text and normal outline. The outline is sized from the resolved label text. | Same. |
+| Hierarchical label | Draws its text and flag. | Same. |
+| Directive label | Draws the stem and mark when directive labels are shown. An ordinary directive has an empty text string. | Draws the stem and mark. |
+| Sheet pin | Draws the flag. **Show Hidden Fields** can reveal the pin text in the hidden-item colour. | Draws both flag and text. |
+
+The table covers ordinary on-screen rendering. Applicable editor
+connection indicators can still be drawn. Printing through the native
+PDF route follows the plot column. The direct printer and its preview
+use the editor's text visibility, including the **Show Hidden Fields**
+setting. This is the printing path used by KiCad 10.0.0. In the reviewed
+KiCad 11 source the PDF route is the default where supported.
+
+Label fields follow their individual visibility. The **Show Hidden
+Fields** setting can reveal hidden field text on screen. Intersheet
+references follow the project setting
+`drawing.intersheets_ref_show`, even when the label effects or the
+stored field visibility say `hide yes`. See [intersheet
+references](#intersheet-references).
+
+Visibility has no effect on a name, connection anchor, hierarchy
+match, or directive attachment. Netlist generation, schematic-to-board
+update and ERC use the same connectivity and directive properties.
+Dangling or single-pin labels, competing names on one net and
+similar-label checks use their ordinary rules regardless of `hide`.
 
 ## Cached library symbols
 
@@ -208,6 +258,35 @@ format does not require the writer to reuse an unmatched UUID or encode a
 tie-break among repeated numbers.
 
 Symbol instance data, when present on the symbol, is `(instances (project PROJECT-NAME (path UUID-PATH (reference REFERENCE) (unit INTEGER) [(variant ...)]... )...)...)`. Within a symbol variant, current members are `(name STRING)`, flags using the same explicit booleans, `(field (name STRING) (value STRING))`, `(symbol_override LIBRARY-ID)`, and [pin-map overrides](#pin-map-overrides). A reader that does not implement variants must preserve every variant list unchanged.
+
+### Placed-symbol visibility
+
+The placed `symbol` record has no whole-symbol `hide` member. The
+examined native readers from KiCad 6 through KiCad 10, the 10.99.0
+source, and the reviewed KiCad 11 revision reject a schematic file
+containing `(hide yes)` or `(hide no)` directly inside a placed
+symbol. They also reject bare `hide` and `(hide)` there. This applies
+at any position, including after `dnp`. The examined editors have no
+whole-symbol visibility setting that writes this member. A native
+save writes no member for it. A file containing it must be corrected
+before KiCad can load and resave that file.
+
+A strict KiCad reader reports an unrecognized placed-symbol member.
+A permissive lossless reader can retain it as unknown data. A writer
+producing a KiCad-compatible file omits it. Field visibility belongs
+to the individual `property` records. Pin visibility and pin-name
+and pin-number display belong to the [library symbol
+definition](Symbol%20File%20Format.md#root-symbol-members).
+
+If a permissive reader ignores the unknown member for evaluation,
+treat the placement as ordinary. Draw its body, pins, fields and DNP
+mark according to the usual editor, plot and printing rules. Apply the
+normal eligibility rules for the PDF `Symbols` outline and property
+popups. Connectivity, netlists, BOM and position files, board update,
+simulation, annotation and ERC use the ordinary placement data. Test
+rule-area contact against the usual bounding rectangle of the body,
+pins and visible fields, as described under [effective rule-area
+flags](#effective-rule-area-flags).
 
 ### Pin map overrides
 
@@ -413,8 +492,22 @@ property popup. A local/global label can instead offer a popup
 containing its resolved net name, effective net class and field values.
 The global label's separately drawn intersheet-reference field offers
 links to its referenced pages. There is no general direct link from
-one global/local label to another. Explicit text hyperlinks are
-independent of these automatic annotations.
+one global/local label to another.
+
+An input `(hide yes)` leaves hierarchical-label outline entries,
+parent and child navigation links, and property popups eligible for
+export. These annotations use the label or pin's normal body bounds.
+The local-label body includes its measured text and anchor, and the
+hierarchical-label and sheet-pin bounds include their text extent.
+Intersheet links use the intersheet field's own bounds. Global labels
+with `hide yes` participate in the usual intersheet page lists in
+both directions.
+
+A label or sheet pin may carry an explicit `href` for the editor.
+The editor's text hyperlink is available when that text is drawn.
+A hidden pin's flag alone does not supply a text hyperlink. An
+explicit `href` on these items does not create a PDF link. The PDF
+navigation and property annotations above have their own targets.
 
 Each page uses the `paper` setting of the screen/file shown by that sheet
 instance, including a `User` page's stored dimensions and orientation.  The
@@ -836,8 +929,10 @@ A sheet draws its stored rectangle, effective stroke and fill, its visible
 Sheetname and Sheetfile fields (and any other visible fields), and its stored
 sheet pins at their own anchors and orientations.  Directive labels and rule
 areas draw their ordinary stored label/boundary data.  A net-class flag is a
-label/property convention, not a distinct plotted file primitive.  A
-`bus_alias` is connectivity metadata and draws nothing by itself.
+label/property convention, not a distinct plotted file primitive. See
+[label and sheet-pin visibility](#label-and-sheet-pin-visibility) for
+the appearance of items carrying `hide`. A `bus_alias` is connectivity
+metadata and draws nothing by itself.
 
 The effective DNP value is instance- and variant-sensitive: an active
 variant's override replaces the placed symbol or sheet's stored `dnp` flag.

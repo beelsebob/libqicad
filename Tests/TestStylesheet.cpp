@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <set>
 #include <string>
 
 #include <variant>
@@ -423,6 +424,30 @@ TEST_CASE("stylesheet file: schematic hop-overs") {
     const Stylesheet sheet = parsed(R"json({ "schematic": { "drawing": { "hop_overs": false } } })json");
     CHECK(!sheet.schematic.drawing.hopOvers);
     CHECK((parsed(*sheet.serialize()) == sheet));
+}
+
+TEST_CASE("stylesheet file: schematic KiCad quirks") {
+    using qicad::schematic::KiCadQuirk;
+    CHECK(qicad::schematic::to_string(KiCadQuirk::VisibleHiddenLabels) == "visible-hidden-labels");
+    CHECK(qicad::schematic::kicadQuirk("visible-hidden-labels") == KiCadQuirk::VisibleHiddenLabels);
+    CHECK(!qicad::schematic::kicadQuirk("courtyard-inset"));
+    CHECK(qicad::schematic::allKiCadQuirks().size() == 1);
+
+    CHECK(Stylesheet().schematic.drawing.kicadQuirks.empty());
+    const Stylesheet sheet = parsed(R"json({ "schematic": { "drawing": { "kicad_quirks": ["visible-hidden-labels"] } } })json");
+    CHECK((sheet.schematic.drawing.kicadQuirks == std::set{KiCadQuirk::VisibleHiddenLabels}));
+    CHECK(sheet.serialize()->find("visible-hidden-labels") != std::string::npos);
+    CHECK((roundTripped(sheet) == sheet));
+    CHECK(roundTripped(Stylesheet()).schematic.drawing.kicadQuirks.empty());
+
+    // An unknown name, or a list that is not one, fails; leniently it is skipped.
+    const std::string unknown = R"json({ "schematic": { "drawing": { "kicad_quirks": ["visible-hidden-labels", "no-such-quirk"] } } })json";
+    CHECK(!Stylesheet::parse(unknown));
+    CHECK(!Stylesheet::parse(R"json({ "schematic": { "drawing": { "kicad_quirks": "visible-hidden-labels" } } })json"));
+    const auto lenient = Stylesheet::parse(unknown, qicad::ReadOptions{.validation = qicad::Validation::Lenient});
+    REQUIRE(lenient.has_value());
+    CHECK(lenient->diagnostics.size() == 1);
+    CHECK((lenient->value.schematic.drawing.kicadQuirks == std::set{KiCadQuirk::VisibleHiddenLabels}));
 }
 
 // --- 3D materials -------------------------------------------------------------------

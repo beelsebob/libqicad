@@ -15,7 +15,7 @@
 ///       exportPdf [--refill-zones] [--net-colours]
 ///                 [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
 ///       exportPdf [--project FILE.kicad_pro] [--stylesheet FILE.json]
-///                 SCHEMATIC.kicad_sch OUTPUT.pdf
+///                 [--kicad-quirk NAME]... [--kicad-quirks] SCHEMATIC.kicad_sch OUTPUT.pdf
 ///       exportPs [--refill-zones] [--net-colours]
 ///                [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps
 ///       exportSvg [--refill-zones] [--net-colours]
@@ -217,7 +217,10 @@
 /// The project is FILE.kicad_pro, else the schematic's namesake beside it, else the
 /// one there that has it as a top-level sheet, if there is one; without any, the
 /// schematic and the sheets below it are drawn.  `--refill-zones` and
-/// `--net-colours` do not apply.
+/// `--net-colours` do not apply.  `--kicad-quirk NAME` reproduces one of
+/// KiCad's drawing behaviours that the library otherwise does not, on top of
+/// the stylesheet's `kicad_quirks` (see schematic::KiCadQuirk); `--kicad-quirks`
+/// reproduces all of them.  Their names: `visible-hidden-labels`.
 /// `exportPs` draws the same as PostScript with Board::exportPostScript.
 /// `exportSvg` draws page `--page` (from 0, default 0) of the same as an SVG
 /// with Board::exportSvg.
@@ -987,7 +990,9 @@ namespace {
                  {project,
                   stylesheet,
                   {"--net-colours", "", "Draw each net in its colour from the project (boards only)"},
-                  {"--refill-zones", "", "Fill the zones again first, not use the fills in the file\n(boards only)"}}},
+                  {"--refill-zones", "", "Fill the zones again first, not use the fills in the file\n(boards only)"},
+                  {"--kicad-quirk", "NAME", "Reproduce this behaviour of KiCad's drawing (schematics only)"},
+                  {"--kicad-quirks", "", "Reproduce all of them (schematics only)"}}},
                 {"exportPlacement",
                  "Write a board's pick-and-place file",
                  {"--profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY"},
@@ -1113,8 +1118,8 @@ namespace {
             {'a', "--all", None, {"check"}},
             {'L', "--no-libraries", None, {"check"}},
             {'r', "--rules", Next, {"check"}},
-            {'q', "--kicad-quirk", Next, {"check"}},
-            {'Q', "--kicad-quirks", None, {"check"}},
+            {'q', "--kicad-quirk", Next, {"check", "exportPdf"}},
+            {'Q', "--kicad-quirks", None, {"check", "exportPdf"}},
             {'k', "--kicad", Next, {"check"}},
             {'y', "--symbol", Next, {"check"}},
             {'g', "--grid", Next, {"check"}},
@@ -1630,6 +1635,8 @@ namespace {
         std::optional<fs::path> stylesheet;  ///< Else this tool's own styles.
         std::size_t page = 0;  ///< For SVG and PNG: the page drawn.
         double dotsPerInch = 300;  ///< For PNG: its resolution.
+        /// For schematics: KiCad's drawing behaviours to reproduce, besides the stylesheet's.
+        std::set<qicad::schematic::KiCadQuirk> schematicQuirks;
     };
 
     /// The plain copper colour.
@@ -2077,6 +2084,9 @@ namespace {
             }
             logDiagnostics(*colours.stylesheet, *read);
             environment.stylesheet = std::move(read->value);
+        }
+        if (!colours.schematicQuirks.empty()) {
+            environment.stylesheet.edit().schematic.drawing.kicadQuirks.insert(colours.schematicQuirks.begin(), colours.schematicQuirks.end());
         }
         auto written = timed("draw and write " + output.string(), [&] { return root->schematic.exportPdf(output, environment); });
         if (!written) {
@@ -6594,6 +6604,15 @@ int main(int argc, char* argv[]) {
                 colours.project = fs::path(args[++i]);
             } else if (args[i] == "--stylesheet" && i + 1 < args.size()) {
                 colours.stylesheet = fs::path(args[++i]);
+            } else if (colours.format == Format::Pdf && args[i] == "--kicad-quirk" && i + 1 < args.size()) {
+                const auto quirk = qicad::schematic::kicadQuirk(args[++i]);
+                if (!quirk) {
+                    return wrongArguments(command, std::format("{} is not one of KiCad's schematic quirks", args[i]));
+                }
+                colours.schematicQuirks.insert(*quirk);
+            } else if (colours.format == Format::Pdf && args[i] == "--kicad-quirks") {
+                const auto all = qicad::schematic::allKiCadQuirks();
+                colours.schematicQuirks.insert(all.begin(), all.end());
             } else if (paged && args[i] == "--page" && i + 1 < args.size()) {
                 const std::string value(args[++i]);
                 char* end = nullptr;
@@ -6619,7 +6638,7 @@ int main(int argc, char* argv[]) {
             }
             return exportSchematic(fs::path(files[0]), fs::path(files[1]), options, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
-        if (files.size() == 2) {
+        if (files.size() == 2 && colours.schematicQuirks.empty()) {
             return exportBoard(fs::path(files[0]), fs::path(files[1]), options, refill, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
     }

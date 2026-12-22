@@ -1186,9 +1186,6 @@ namespace qicad::detail {
             /// `centred`, else its baseline.
             Result<void> labelText(const qicad::Text& stored, const Point2d& at, const Vector2d& direction, double along, double across, bool centred,
                                    const ItemStyle& kind, const Environment& environment, const schematic::ConnectedNet* net = nullptr) {
-                if (stored.hidden.value_or(false)) {
-                    return {};
-                }
                 qicad::Text shown = withFont(stored, kind.strokeWidth);
                 shown.text = environment.shownText(decodedBraceEscapes(stored.text));
                 shown.justification = Justification{HorizontalJustification::Left, centred ? VerticalJustification::Center : VerticalJustification::Bottom};
@@ -1263,7 +1260,19 @@ namespace qicad::detail {
                 return Vector2d(d.y(), -d.x());
             }
 
+            /// Whether a label or sheet pin with this text draws nothing: its
+            /// effects say `hide yes`, and the stylesheet does not ask for
+            /// KiCad's ignoring that (schematic::KiCadQuirk::VisibleHiddenLabels).
+            bool hidden(const qicad::Text& stored) const {
+                return stored.hidden.value_or(false) && !_styles.drawing.kicadQuirks.contains(schematic::KiCadQuirk::VisibleHiddenLabels);
+            }
+
             Result<void> label(const schematic::TextItem& item) {
+                // A hidden label draws nothing, its fields and flag included,
+                // and so offers no link either.
+                if (hidden(item.text)) {
+                    return {};
+                }
                 const ItemStyle& kind = item.kind == schematic::TextKind::Label             ? _styles.localLabel
                                       : item.kind == schematic::TextKind::GlobalLabel       ? _styles.globalLabel
                                       : item.kind == schematic::TextKind::HierarchicalLabel ? _styles.hierarchicalLabel
@@ -1433,6 +1442,9 @@ namespace qicad::detail {
 
                 for (std::size_t pinIndex = 0; pinIndex < item.pins.size(); ++pinIndex) {
                     const auto& pin = item.pins[pinIndex];
+                    if (hidden(pin.text)) {
+                        continue;
+                    }
                     const Point2d anchor = pin.position().position;
                     // The stored angle names the side the pin faces out of;
                     // its flag and name extend inward from it, the input and

@@ -3,6 +3,7 @@
 #include "QiCad/Stylesheet.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <initializer_list>
@@ -332,5 +333,29 @@ namespace qicad {
         }
         return kind.color;
     }
+
+    namespace schematic {
+        std::span<const KiCadQuirk> allKiCadQuirks() noexcept {
+            static constexpr std::array quirks = {KiCadQuirk::VisibleHiddenLabels};
+            return quirks;
+        }
+
+        std::string_view to_string(KiCadQuirk quirk) noexcept {
+            switch (quirk) {
+                case KiCadQuirk::VisibleHiddenLabels:
+                    return "visible-hidden-labels";
+            }
+            return {};
+        }
+
+        std::optional<KiCadQuirk> kicadQuirk(std::string_view name) noexcept {
+            for (const KiCadQuirk quirk : allKiCadQuirks()) {
+                if (to_string(quirk) == name) {
+                    return quirk;
+                }
+            }
+            return std::nullopt;
+        }
+    }  // namespace schematic
 
 }  // namespace qicad

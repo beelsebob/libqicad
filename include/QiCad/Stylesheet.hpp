@@ -10,6 +10,8 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -145,6 +147,27 @@ namespace qicad {
         friend bool operator==(const BoardStyles&, const BoardStyles&) = default;
     };
 
+    namespace schematic {
+        /// *A behaviour of KiCad's schematic drawing that this library does not follow unless a
+        /// stylesheet asks for it: each kept only so that a drawing can be made to match one of
+        /// KiCad's own.
+        enum class KiCadQuirk {
+            /// `(hide yes)` in the effects of a label (local, global, hierarchical or directive)
+            /// or sheet pin is ignored, so the whole item is drawn as if it were shown.  Without
+            /// it such an item draws nothing at all: no text, flag, frame, stem, mark or field,
+            /// and offers no PDF link or outline entry; it still connects.  KiCad's plots and
+            /// PDFs draw these items in full (its editor hides a sheet pin's text only).
+            VisibleHiddenLabels,
+        };
+
+        /// Every quirk, in the order of KiCadQuirk.
+        [[nodiscard]] std::span<const KiCadQuirk> allKiCadQuirks() noexcept;
+        /// Its name, as stylesheets and the tool take it: `visible-hidden-labels`.
+        [[nodiscard]] std::string_view to_string(KiCadQuirk quirk) noexcept;
+        /// The quirk that to_string() calls `name`, if any.
+        [[nodiscard]] std::optional<KiCadQuirk> kicadQuirk(std::string_view name) noexcept;
+    }  // namespace schematic
+
     /// What to draw of a schematic, and how.
     struct SchematicDrawingSettings {
         /// Draw the colours schematic items carry themselves (a stroke's,
@@ -169,6 +192,8 @@ namespace qicad {
         /// or with choice 0).  On by default, as KiCad's interactive plotting
         /// does; a plot job's `show_hop_over` would turn it off.
         bool hopOvers = true;
+        /// *KiCad's behaviours to reproduce (`kicad_quirks`, by name); none by default.
+        std::set<schematic::KiCadQuirk> kicadQuirks;
 
         friend bool operator==(const SchematicDrawingSettings&, const SchematicDrawingSettings&) = default;
     };
