@@ -121,6 +121,7 @@ namespace qicad {
             {"track_net_name", &BoardStyles::trackNetName},
             {"via_net_name", &BoardStyles::viaNetName},
             {"dnp", &BoardStyles::dnp},
+            {"rats_nest", &BoardStyles::ratsNest},
             {"vacuum", &BoardStyles::vacuum},
         };
 
@@ -566,6 +567,7 @@ namespace qicad {
             readPlacement(ctx, *members, drawing);
             flag("trim_silkscreen_to_solder_mask", drawing.trimSilkscreenToSolderMask);
             flag("net_colours", drawing.netColours);
+            flag("rats_nest", drawing.ratsNest);
             flag("worksheet", drawing.worksheet);
             members->finish();
         }
@@ -1305,6 +1307,9 @@ namespace qicad {
             }
             if (drawing.netColours != defaultDrawing.netColours) {
                 settings["net_colours"] = drawing.netColours;
+            }
+            if (drawing.ratsNest != defaultDrawing.ratsNest) {
+                settings["rats_nest"] = drawing.ratsNest;
             }
             if (drawing.worksheet != defaultDrawing.worksheet) {
                 settings["worksheet"] = drawing.worksheet;

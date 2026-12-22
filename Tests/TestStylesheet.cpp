@@ -58,7 +58,7 @@ TEST_CASE("stylesheet: default styles are in range") {
     for (const ItemStyle* style : {&sheet.pcb.otherLayer, &sheet.pcb.background, &sheet.pcb.boardArea, &sheet.pcb.courtyardOverlap, &sheet.pcb.drcError,
                                    &sheet.pcb.drcWarning, &sheet.pcb.drcExclusion, &sheet.pcb.worksheetLines, &sheet.pcb.pageBorder, &sheet.pcb.grid,
                                    &sheet.pcb.gridAxes, &sheet.pcb.lockedShadow, &sheet.pcb.nonPlatedHole, &sheet.pcb.via, &sheet.pcb.padName,
-                                   &sheet.pcb.trackNetName, &sheet.pcb.viaNetName, &sheet.pcb.dnp, &sheet.pcb.vacuum}) {
+                                   &sheet.pcb.trackNetName, &sheet.pcb.viaNetName, &sheet.pcb.dnp, &sheet.pcb.ratsNest, &sheet.pcb.vacuum}) {
         CHECK(valid(*style));
     }
 }
@@ -70,7 +70,8 @@ TEST_CASE("stylesheet: default fills and strokes") {
         CHECK(style->fill == FillType::Solid);
     }
     for (const ItemStyle* style : {&sheet.pcb.drcError, &sheet.pcb.drcWarning, &sheet.pcb.drcExclusion, &sheet.pcb.worksheetLines, &sheet.pcb.pageBorder,
-                                   &sheet.pcb.grid, &sheet.pcb.gridAxes, &sheet.pcb.padName, &sheet.pcb.trackNetName, &sheet.pcb.viaNetName, &sheet.pcb.dnp}) {
+                                   &sheet.pcb.grid, &sheet.pcb.gridAxes, &sheet.pcb.padName, &sheet.pcb.trackNetName, &sheet.pcb.viaNetName, &sheet.pcb.dnp,
+                                   &sheet.pcb.ratsNest}) {
         CHECK(style->fill == FillType::None);
         CHECK(style->strokeWidth > 0.0);
     }
@@ -141,6 +142,7 @@ TEST_CASE("stylesheet: default drawing settings") {
     CHECK(!sheet.pcb.drawing.refillZones);
     CHECK(!sheet.pcb.drawing.trimSilkscreenToSolderMask);
     CHECK(!sheet.pcb.drawing.netColours);
+    CHECK(sheet.pcb.drawing.ratsNest);
     CHECK(sheet.pcb.drawing.layers.empty());
     CHECK(!sheet.pcb.drawing.variant);
     CHECK(sheet.schematic.drawing.font == "Lucida Grande");
@@ -232,6 +234,8 @@ TEST_CASE("stylesheet file: everything round-trips") {
     sheet.pcb.drawing.variant = "Lite";
     sheet.pcb.drawing.trimSilkscreenToSolderMask = true;
     sheet.pcb.drawing.netColours = true;
+    sheet.pcb.drawing.ratsNest = false;
+    sheet.pcb.ratsNest = ItemStyle{Color4f(7, 6, 5, 0.5f), 0.25, FillType::None};
     sheet.pcb.dnpMarker = {qicad::geo::BRep2d{{{{qicad::geo::Line2d{qicad::Point2d(-0.5, 0), qicad::Point2d(0.5, 0)}}}}}};
     sheet.worksheet.items.clear();
     sheet.schematic.wire = ItemStyle{Color4f(0, 100, 0, 1.0f), 0.2, FillType::None};

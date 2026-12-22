@@ -224,6 +224,7 @@ namespace qicad {
         pcb.trackNetName = style(Color4f(255, 255, 255, 0.8f), 0.1, FillType::None);
         pcb.viaNetName = style(Color4f(0, 0, 0, 1.0f), 0.1, FillType::None);
         pcb.dnp = style(Color4f(220, 50, 50, 0.8f), 0.3, FillType::None);
+        pcb.ratsNest = style(Color4f(235, 240, 255, 0.7f), 0.1, FillType::None);
         pcb.vacuum = pcb.background;
 
         // Schematics: dark ink on pale paper.  Connections green (buses a

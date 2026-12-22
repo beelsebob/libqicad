@@ -73,6 +73,9 @@ namespace qicad {
         /// project: its own in `net_colors`, else its net class's
         /// `pcb_color`; a fully transparent colour counts as none.
         bool netColours = false;
+        /// Draw the rats nest over each page that has a copper layer: a line for each
+        /// connection a net still lacks, whatever layers its ends are on.  On by default.
+        bool ratsNest = true;
         /// Draw each page on the board's paper (its `paper`, A4 landscape
         /// without one) at full size, board millimetres (after `transform`)
         /// as the paper's from its top-left corner, with the worksheet
@@ -115,7 +118,7 @@ namespace qicad {
         /// are solid; DRC markers (by severity, and those of excluded
         /// violations), the worksheet's lines, the page border and the grid
         /// are outlines; pad names and track net names are stroked text; the DNP
-        /// marker is a stroke.
+        /// marker and the rats nest are strokes.
         ItemStyle background;
         ItemStyle boardArea;         ///< What is inside Edge.Cuts.
         ItemStyle courtyardOverlap;  ///< Where courtyards overlap.
@@ -133,6 +136,7 @@ namespace qicad {
         ItemStyle trackNetName;      ///< A track's net name, drawn on it.
         ItemStyle viaNetName;        ///< A via's net name, drawn on it.
         ItemStyle dnp;               ///< The marker `dnpMarker`.
+        ItemStyle ratsNest;          ///< A line of the rats nest, between copper of a net not yet joined.
         /// Vacuum.  Not drawn yet: read, written and compared only.  By
         /// default the same as `background`.
         ItemStyle vacuum;
@@ -542,6 +546,7 @@ namespace qicad {
         ///         "variant": "Lite",
         ///         "trim_silkscreen_to_solder_mask": true,
         ///         "net_colours": true,
+        ///         "rats_nest": false,
         ///         "worksheet": true
         ///       },
         ///       "prototypes": { "dnp_marker": [ { "paths": [[[-0.5, -0.5], [0.5, 0.5]]] } ] }
@@ -576,7 +581,7 @@ namespace qicad {
         ///    `drc_error`, `drc_warning`, `drc_exclusion`, `worksheet_lines`,
         ///    `page_border`, `grid`, `grid_axes`, `locked_shadow`,
         ///    `non_plated_hole`, `via`, `pad_name`, `track_net_name`,
-        ///    `via_net_name`, `dnp` and `vacuum`.
+        ///    `via_net_name`, `dnp`, `rats_nest` and `vacuum`.
         ///  * `pcb.silkscreen`: `front_reference`, `back_reference`,
         ///    `front_value` and `back_value`; null for none.
         ///  * `pcb.drawing`, `schematic.drawing`: the drawing settings, each

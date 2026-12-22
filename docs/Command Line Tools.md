@@ -67,6 +67,11 @@ of them taking a value if it needs one, as the next argument (`-zp FILE`, not `-
 ./build/release/qicad exportPdf -zp path/to/project.kicad_pro -s style.json path/to/board.kicad_pcb board.pdf
 ```
 
+Drawings of a board (`exportPdf`, `exportPs`, `exportSvg` and `exportPng`) have a rats nest: a
+line for each connection its nets still lack, the same ones `qicad check` reports. Leave it out
+with `--no-rats-nest`, or `"rats_nest": false` in a stylesheet's `pcb.drawing`. The connections
+are found in the zone fills the file holds, unless `--refill-zones` fills them again.
+
 ## upgrade
 
 `qicad upgrade` writes each file that is in an older format in the newest one libqicad

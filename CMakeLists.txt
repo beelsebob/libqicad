@@ -795,6 +795,9 @@ if(QICAD_BUILD_TESTS)
         add_test(NAME qicad_tool_export_pdf_colours COMMAND qicad_tool exportPdf --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)
         set_tests_properties(qicad_tool_export_pdf_colours PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
+        add_test(NAME qicad_tool_export_pdf_no_rats_nest COMMAND qicad_tool exportPdf --no-rats-nest ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/copper_no_rats_nest.pdf)
+        set_tests_properties(qicad_tool_export_pdf_no_rats_nest PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
         add_test(NAME qicad_tool_export_pdf_timing COMMAND qicad_tool --timing exportPdf --refill-zones ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_timing.pdf)
         set_tests_properties(qicad_tool_export_pdf_timing PROPERTIES PASS_REGULAR_EXPRESSION

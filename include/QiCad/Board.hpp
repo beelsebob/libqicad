@@ -1001,6 +1001,13 @@ namespace qicad {
         /// A band 0.75 mm wide just inside the outline is hatched in the same
         /// strokes along slope -1, with 0.4 mm clear between neighbours,
         /// clipped to the band.
+        /// Over the layers of each page that has a copper layer, and under its
+        /// labels, is the rats nest, unless the drawing settings leave it out:
+        /// a line in the rats nest style for each `unconnected_items` link
+        /// checkDesignRules() finds in the copper and fills drawn, whichever
+        /// layers its ends are on and whether or not the project excludes it.  A
+        /// link between two places one above the other, which a via would make,
+        /// is a ring 0.5 mm across.
         /// Everything is mapped by the drawing transform, then scaled to fit
         /// everything drawn on every page, and the board area, inside a
         /// half-inch margin at one scale.

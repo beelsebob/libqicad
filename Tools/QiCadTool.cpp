@@ -12,16 +12,16 @@
 ///       roundtrip INPUT OUTPUT
 ///       upgrade [--project FILE.kicad_pro] FILE|DIRECTORY...
 ///       downgrade --to VERSION [--force] [--project FILE.kicad_pro] FILE|DIRECTORY...
-///       exportPdf [--refill-zones] [--net-colours]
+///       exportPdf [--refill-zones] [--net-colours] [--no-rats-nest]
 ///                 [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
 ///       exportPdf [--project FILE.kicad_pro] [--stylesheet FILE.json]
 ///                 [--kicad-quirk NAME]... [--kicad-quirks] SCHEMATIC.kicad_sch OUTPUT.pdf
-///       exportPs [--refill-zones] [--net-colours]
+///       exportPs [--refill-zones] [--net-colours] [--no-rats-nest]
 ///                [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps
-///       exportSvg [--refill-zones] [--net-colours]
+///       exportSvg [--refill-zones] [--net-colours] [--no-rats-nest]
 ///                 [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]
 ///                 BOARD.kicad_pcb OUTPUT.svg
-///       exportPng [--refill-zones] [--net-colours]
+///       exportPng [--refill-zones] [--net-colours] [--no-rats-nest]
 ///                 [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
 ///                 BOARD.kicad_pcb OUTPUT.png
 ///       check [--json | --rpt | --rpt-json] [--colour auto|always|never] [OPTION]...
@@ -334,6 +334,8 @@
 /// `pcb_color`; a fully transparent colour counts as none (this tool's
 /// convention).  The project is FILE.kicad_pro, or the board's namesake
 /// beside it.  A net colour wins over a layer colour.
+/// A line is drawn for each connection a board's nets still lack, as `check`
+/// finds them, unless `--no-rats-nest` or the stylesheet leaves them out.
 ///
 /// `check` checks each file as what it is, and writes what it finds to standard
 /// output.  It changes nothing.
@@ -867,6 +869,7 @@ namespace {
             constexpr CommandOption variable{"--var", "NAME=VALUE", "Set a path variable, as used in library and model paths"};
             constexpr CommandOption variant{"--variant", "NAME", "Use this variant of the design"};
             constexpr CommandOption netColours{"--net-colours", "", "Draw each net in its colour from the project"};
+            constexpr CommandOption noRatsNest{"--no-rats-nest", "", "Leave out the lines between copper not yet connected"};
             constexpr CommandOption page{"--page", "N", "Draw this page, counting from 0 (default 0)"};
             constexpr CommandOption profile{"--profile", "NAME|FILE.json", "Lay the file out for this assembly service (required)"};
 
@@ -1013,6 +1016,7 @@ namespace {
                  {project,
                   stylesheet,
                   {"--net-colours", "", "Draw each net in its colour from the project (boards only)"},
+                  {"--no-rats-nest", "", "Leave out the lines between copper not yet connected\n(boards only)"},
                   {"--refill-zones", "", "Fill the zones again first, not use the fills in the file\n(boards only)"},
                   {"--kicad-quirk", "NAME", "Reproduce this behaviour of KiCad's drawing (schematics only)"},
                   {"--kicad-quirks", "", "Reproduce all of them (schematics only)"}}},
@@ -1023,10 +1027,10 @@ namespace {
                 {"exportPng",
                  "Draw a page of a board as PNG",
                  {"BOARD.kicad_pcb OUTPUT.png"},
-                 {project, stylesheet, refill, netColours, page, {"--dpi", "DPI", "Draw at this many dots per inch (default 300)"}}},
-                {"exportPs", "Draw a board as PostScript", {"BOARD.kicad_pcb OUTPUT.ps"}, {project, stylesheet, refill, netColours}},
+                 {project, stylesheet, refill, netColours, noRatsNest, page, {"--dpi", "DPI", "Draw at this many dots per inch (default 300)"}}},
+                {"exportPs", "Draw a board as PostScript", {"BOARD.kicad_pcb OUTPUT.ps"}, {project, stylesheet, refill, netColours, noRatsNest}},
                 {"exportStep", "Write a 3D model of a board as STEP", {"BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz"}, modelOptions},
-                {"exportSvg", "Draw a page of a board as SVG", {"BOARD.kicad_pcb OUTPUT.svg"}, {project, stylesheet, refill, netColours, page}},
+                {"exportSvg", "Draw a page of a board as SVG", {"BOARD.kicad_pcb OUTPUT.svg"}, {project, stylesheet, refill, netColours, noRatsNest, page}},
                 {"filterSymbols",
                  "List the library symbols that match a condition",
                  {"PREDICATE [LIBRARY.kicad_sym|LIBRARY.kicad_symdir|DIRECTORY]..."},
@@ -1664,6 +1668,7 @@ namespace {
         enum class Format { Pdf, PostScript, Svg, Png };
         Format format = Format::Pdf;
         bool nets = false;
+        bool ratsNest = true;  ///< False leaves it out, whatever the stylesheet says.
         std::optional<fs::path> project;  ///< Else the board's namesake.
         std::optional<fs::path> stylesheet;  ///< Else this tool's own styles.
         std::size_t page = 0;  ///< For SVG and PNG: the page drawn.
@@ -1677,6 +1682,9 @@ namespace {
 
     /// The colour non-plated holes are filled in.
     const qicad::Color4f holeColour(64, 64, 64, 1.0f);
+
+    /// The colour of the rats nest, on white.
+    const qicad::Color4f ratsNestColour(0, 90, 200, 1.0f);
 
     /// Refills every zone of the board of `context`, and writes the new fills
     /// back.  Returns success.
@@ -1826,6 +1834,7 @@ namespace {
             stylesheet.pcb.background = solid(qicad::Color4f(255, 255, 255, 1.0f));
             stylesheet.pcb.via = solid(copperColour);
             stylesheet.pcb.nonPlatedHole = solid(holeColour);
+            stylesheet.pcb.ratsNest.color = ratsNestColour;
         }
         // Zones are refilled here, rather than by the export, so that what
         // was filled is logged and timed.
@@ -1836,6 +1845,7 @@ namespace {
         qicad::Stylesheet& stylesheet = context->environment.stylesheet.edit();
         stylesheet.pcb.drawing.refillZones = false;
         stylesheet.pcb.drawing.netColours = stylesheet.pcb.drawing.netColours || colours.nets;
+        stylesheet.pcb.drawing.ratsNest = stylesheet.pcb.drawing.ratsNest && colours.ratsNest;
 
         // Without a stylesheet, each copper layer in the plain copper colour.
         std::size_t copperLayers = 0;
@@ -6677,6 +6687,8 @@ int main(int argc, char* argv[]) {
                 refill = true;
             } else if (args[i] == "--net-colours") {
                 colours.nets = true;
+            } else if (args[i] == "--no-rats-nest") {
+                colours.ratsNest = false;
             } else if (args[i] == "--project" && i + 1 < args.size()) {
                 colours.project = fs::path(args[++i]);
             } else if (args[i] == "--stylesheet" && i + 1 < args.size()) {
@@ -6710,7 +6722,7 @@ int main(int argc, char* argv[]) {
             }
         }
         if (files.size() == 2 && colours.format == Format::Pdf && fs::path(files[0]).extension() == ".kicad_sch") {
-            if (refill || colours.nets) {
+            if (refill || colours.nets || !colours.ratsNest) {
                 return usage(command);
             }
             return exportSchematic(fs::path(files[0]), fs::path(files[1]), options, colours) ? EXIT_SUCCESS : EXIT_FAILURE;

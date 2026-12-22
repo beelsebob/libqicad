@@ -29,7 +29,9 @@
 #include "QiCad/Board/FootprintText.hpp"
 #include "QiCad/Board/PadItem.hpp"
 #include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/DesignRules.hpp"
 #include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Circle.hpp"
 #include "QiCad/Project.hpp"
 
 namespace qicad {
@@ -131,6 +133,33 @@ namespace qicad {
             return style && *style ? &**style : nullptr;
         }
 
+
+        /// What the rats nest of `board` draws, on the board: a line for each link its nets lack,
+        /// as `unconnected_items` finds them, or a ring where a link's ends are one above the other.
+        Result<std::vector<geo::BRep2d>> ratsNest(const Board& board, const Environment& environment) {
+            constexpr double ringRadius = 0.25;  // mm
+            constexpr double samePlace = 1e-6;   // mm: the board's grid
+            drc::RuleSet rules;
+            rules.checks.emplace(drc::Check::UnconnectedItems, Severity::Error);
+            const auto report = board.checkDesignRulesAndWait(std::move(rules), environment);
+            if (!report) {
+                return std::unexpected(report.error());
+            }
+            std::vector<geo::BRep2d> out;
+            for (const drc::Violation& violation : report->violations) {
+                if (violation.check != drc::Check::UnconnectedItems || violation.locations.size() != 2) {
+                    continue;
+                }
+                const Point2d& from = violation.locations[0].point;
+                const Point2d& to = violation.locations[1].point;
+                if ((to - from).magnitude() < samePlace) {
+                    out.push_back(geo::Circle2d{from, ringRadius}.brep());
+                } else {
+                    out.push_back(geo::BRep2d{{{{geo::Line2d{from, to}}}}});
+                }
+            }
+            return out;
+        }
 
         /// Lines of slope -1 (in drawing coordinates) `pitch` apart, centre
         /// to centre, across `region`'s box and on past it, to be clipped to
@@ -952,6 +981,21 @@ namespace qicad {
             }
         }
 
+        // The rats nest, over every page with copper.
+        const auto hasCopper = [](const Group& group) {
+            return std::ranges::any_of(group.layers, [](const std::string& name) { return name.ends_with(".Cu"); });
+        };
+        std::vector<geo::BRep2d> missingLinks;
+        if (settings.ratsNest && std::ranges::any_of(groups, hasCopper)) {
+            auto links = ratsNest(board, environment);
+            if (!links) {
+                return std::unexpected(links.error());
+            }
+            for (const auto& link : *links) {
+                grow(missingLinks.emplace_back(link.transformed(settings.transform)).boundingBox());
+            }
+        }
+
         // The footprints' popups, on the sides asked for.
         std::vector<DrawnPage::Popup> popups;
         if (footprintPopups.any()) {
@@ -1086,6 +1130,12 @@ namespace qicad {
                     for (const auto& line : lines->second) {
                         out.emplace_back(DrawnPage::Text{line.text, settings.transform * line.matrix, line.advances});
                     }
+                }
+            }
+            if (!missingLinks.empty() && hasCopper(group)) {
+                out.emplace_back(DrawnPage::SetColour{stylesheet.pcb.ratsNest.color});
+                for (const auto& link : missingLinks) {
+                    out.emplace_back(DrawnPage::Stroke{link, stylesheet.pcb.ratsNest.strokeWidth});
                 }
             }
             // The pad, via and track labels over everything else: numbers in the
