@@ -186,6 +186,12 @@ namespace qicad::detail {
     ///
     /// Where we depart from the documents on purpose:
     ///
+    ///  * A hierarchical or global label lying along a wire or bus
+    ///    (wiresUnderLabel()) is drawn standing on it, above a horizontal
+    ///    wire and left of a vertical one, rather than over it: a
+    ///    hierarchical label's flag turned to point at the wire, its text
+    ///    beside it where a local label's would be; a global label's frame
+    ///    raised, with a pointer from it down to the anchor.
     ///  * A label (of any kind) or sheet pin whose effects say `hide yes`
     ///    draws nothing: no text, flag, frame, stem, mark or field.  It still
     ///    connects, and a hidden global label still counts in intersheet
@@ -216,6 +222,12 @@ namespace qicad::detail {
                                                                              const Environment& environment, ImageSet& images,
                                                                              PageMarks* marks = nullptr,
                                                                              const schematic::Connectivity* connectivity = nullptr);
+
+    /// The wires and buses among `items` that `label`, a hierarchical or
+    /// global one, lies along: those with a straight segment through its
+    /// anchor that runs on beneath its text.  None for a label of another
+    /// kind, or one at a wire's end reading away from it.
+    [[nodiscard]] std::vector<const schematic::WireItem*> wiresUnderLabel(const std::vector<schematic::Item>& items, const schematic::TextItem& label);
 
     /// The project `root` is a top-level sheet of drawn as pages: one for each
     /// use of a sheet (a sheet used twice gives two), in schematicPages() order.

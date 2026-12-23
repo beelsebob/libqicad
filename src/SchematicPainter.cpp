@@ -15,6 +15,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1267,6 +1268,18 @@ namespace qicad::detail {
                 return stored.hidden.value_or(false) && !_styles.drawing.kicadQuirks.contains(schematic::KiCadQuirk::VisibleHiddenLabels);
             }
 
+            /// The width of the widest wire or bus `item` lies along
+            /// (wiresUnderLabel()), or none for one that lies along none.
+            std::optional<double> widthUnder(const schematic::TextItem& item) const {
+                std::optional<double> width;
+                if (_items != nullptr) {
+                    for (const auto* wire : wiresUnderLabel(*_items, item)) {
+                        width = std::max(width.value_or(0.0), connectionStroke(wire->stroke, wire->bus ? _styles.bus : _styles.wire, netOf(wire), wire->bus).width);
+                    }
+                }
+                return width;
+            }
+
             Result<void> label(const schematic::TextItem& item) {
                 // A hidden label draws nothing, its fields and flag included,
                 // and so offers no link either.
@@ -1289,12 +1302,27 @@ namespace qicad::detail {
                 const qicad::Text font = withFont(item.text, kind.strokeWidth);
                 const double height = *font.font.height;
                 const double offset = roundedToUnits(height * _settings.textOffsetRatio);
+                // Lying along a wire, a flag or frame stands on it, its tip
+                // touching the wire's edge, beside the text's line.
+                const std::optional<double> lineWidth = widthUnder(item);
+                const double lift = lineWidth ? (*lineWidth + kind.strokeWidth) / 2.0 : 0.0;
                 Result<void> drawn;
                 switch (item.kind) {
                     case schematic::TextKind::Label:
                         drawn = labelText(item.text, at, direction, 0.0, offset + textPen(font, 0.0), false, kind, scope, netOf(&item));
                         break;
                     case schematic::TextKind::HierarchicalLabel:
+                        if (lineWidth) {
+                            // The flag turned to stand on the wire, over the
+                            // anchor; the text beside it as a local label's.
+                            const Vector2d up = upFrom(direction);
+                            for (const auto& part : prototype(item.shape.value_or(LabelShape::Input))) {
+                                shape(part, pointing(at + up * lift, up, height), kind, kind.strokeWidth, height);
+                            }
+                            drawn = labelText(item.text, at, direction, (height + kind.strokeWidth) / 2.0 + offset, offset + textPen(font, 0.0), false, kind, scope,
+                                              netOf(&item));
+                            break;
+                        }
                         // The flag one text height long, the text past it by
                         // the offset and the text's width.
                         for (const auto& part : prototype(item.shape.value_or(LabelShape::Input))) {
@@ -1329,9 +1357,45 @@ namespace qicad::detail {
                         if (outward) {
                             outline[3] = Point2d(outline[3].x() - h, 0.0);
                         }
-                        stroke(BRep2d{{polyline(outline, true)}}.transformed(pointing(at, -direction, 1.0)), kind.strokeWidth, c);
-                        const double along = margin + (inward ? 0.75 * height : 0.0);
-                        const double across = -0.0715 * height;
+                        double along = margin + (inward ? 0.75 * height : 0.0);
+                        double across = -0.0715 * height;
+                        if (lineWidth) {
+                            // The same frame raised off the wire, with a
+                            // pointer from its near side down to the anchor:
+                            // under its middle, but clear of its ends' points.
+                            const double nearCorner = inward ? h : 0.0;
+                            const double farCorner = nearCorner + x;
+                            const double farEnd = farCorner + (outward ? h : 0.0);
+                            const double half = std::min(h, x / 2.0);
+                            const double tip = std::clamp(farEnd / 2.0, nearCorner + half, std::max(nearCorner + half, farCorner - half));
+                            const double base = lift + h;
+                            const Vector2d up = upFrom(direction);
+                            std::vector<Point2d> raised;
+                            const auto add = [&](double alongFrame, double above) {
+                                const Point2d point = at + direction * (alongFrame - tip) + up * above;
+                                if (raised.empty() || (point - raised.back()).magnitude() > internalUnit) {
+                                    raised.push_back(point);
+                                }
+                            };
+                            add(tip, lift);
+                            add(tip - half, base);
+                            add(nearCorner, base);
+                            if (inward) {
+                                add(0.0, base + y);
+                            }
+                            add(nearCorner, base + 2.0 * y);
+                            add(farCorner, base + 2.0 * y);
+                            if (outward) {
+                                add(farEnd, base + y);
+                            }
+                            add(farCorner, base);
+                            add(tip + half, base);
+                            stroke(BRep2d{{polyline(raised, true)}}, kind.strokeWidth, c);
+                            along -= tip;
+                            across += base + y;
+                        } else {
+                            stroke(BRep2d{{polyline(outline, true)}}.transformed(pointing(at, -direction, 1.0)), kind.strokeWidth, c);
+                        }
                         // Its intersheet references: the field shown as the
                         // project says, moved by the label's text offset.
                         scope = scope.withTextScope(StringMap{{"INTERSHEET_REFS", intersheetReferences(shown.text)}});
@@ -1894,6 +1958,8 @@ namespace qicad::detail {
             /// The page's wire and bus segments, which wires hop, and the
             /// radius they hop with (none when not positive).
             std::vector<Crossable> _crossables;
+            /// The page's items, among which labels look for wires under them.
+            const std::vector<schematic::Item>* _items = nullptr;
             double _hopOverRadius = 0.0;
             PageMarks* _marks = nullptr;
             /// The net each connectable item of the page is on, by its address,
@@ -1995,6 +2061,30 @@ namespace qicad::detail {
         return found != sheetExtents.end() ? found->second : geo::Box2d{at, at + sheet.size};
     }
 
+    std::vector<const schematic::WireItem*> wiresUnderLabel(const std::vector<schematic::Item>& items, const schematic::TextItem& label) {
+        std::vector<const schematic::WireItem*> out;
+        if (label.kind != schematic::TextKind::HierarchicalLabel && label.kind != schematic::TextKind::GlobalLabel) {
+            return out;
+        }
+        const Point2d at = label.position().position;
+        const Vector2d direction = pageDirection(label.position().angle.degrees());
+        // Whether the segment passes through the anchor and on, the way the text reads from it.
+        const auto under = [&](const Point2d& a, const Point2d& b) {
+            constexpr double reach = internalUnit;
+            const auto off = [&](const Point2d& p) { return std::abs((p - at).x() * direction.y() - (p - at).y() * direction.x()); };
+            const auto along = [&](const Point2d& p) { return (p - at).x() * direction.x() + (p - at).y() * direction.y(); };
+            return off(a) <= reach && off(b) <= reach && std::min(along(a), along(b)) <= reach && std::max(along(a), along(b)) > reach;
+        };
+        for (const auto& item : items) {
+            if (const auto* wire = qicad::getIf<schematic::WireItem>(&item)) {
+                if (std::ranges::any_of(crossables(std::span(&item, 1)), [&](const Crossable& segment) { return under(segment.start, segment.end); })) {
+                    out.push_back(wire);
+                }
+            }
+        }
+        return out;
+    }
+
     RuleAreaReach ruleAreaReach(const Schematic& document, const PageMarks& marks) {
         RuleAreaReach out;
         for (const auto& item : document.items()) {
@@ -2029,6 +2119,7 @@ namespace qicad::detail {
         painter._sheetStatus = effectiveStatus(pages, index, environment, painter._variant);
         painter._pages = &pages;
         painter._pageIndex = index;
+        painter._items = &document.items();
         painter._globalPages = globalLabelPages(pages, environment);
         const std::size_t firstSymbol = marks ? marks->symbols.size() : 0;
         const std::size_t firstLabel = marks ? marks->labels.size() : 0;

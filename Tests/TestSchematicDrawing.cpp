@@ -580,6 +580,73 @@ TEST_CASE("schematic drawing: name escapes in labels, and a global label framed 
     CHECK(box.max().x() < 50.0);
 }
 
+TEST_CASE("schematic drawing: hierarchical and global labels lying along a wire stand on it") {
+    const qicad::SchematicStyles styles = qicad::Stylesheet().schematic;
+    const auto wire = [](const std::string& from, const std::string& to) {
+        return "(wire (pts (xy " + from + ") (xy " + to + ")) (stroke (width 0.2) (type default)) (uuid \"a0000000-0000-4000-8000-000000000031\"))";
+    };
+    struct Shown {
+        qicad::geo::Box2d frame;
+        Vector2d textStart, textEnd;
+        std::size_t edges;
+    };
+    const auto label = [&](const std::string& kind, const std::string& shape, int angle, const std::string& wires) {
+        const auto schematic = gates("(" + kind + " \"NET\" (shape " + shape + ") (at 40 40 " + std::to_string(angle) +
+                                     ") (effects (font (size 1.27 1.27))) (uuid \"a0000000-0000-4000-8000-000000000030\"))" + wires);
+        const auto operations = drawn(schematic);
+        const auto colour = kind == "global_label" ? styles.globalLabel.color : styles.hierarchicalLabel.color;
+        const auto first = firstColour(operations, colour);
+        REQUIRE(first + 1 < operations.size());
+        const auto& frame = std::get<qicad::geo::BRep2d>(std::get<DrawnPage::Stroke>(operations[first + 1]).shape);
+        const auto* text = shown(operations, "NET");
+        REQUIRE(text != nullptr);
+        return Shown{frame.boundingBox(), qicad::geo::transformPoint(text->matrix, Vector2d(0.0, 0.0)),
+                     qicad::geo::transformPoint(text->matrix, Vector2d(1.0, 1.0)), frame.loops.front().edges.size()};
+    };
+    const auto close = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+
+    for (const std::string kind : {"hierarchical_label", "global_label"}) {
+        const double pen = kind == "global_label" ? styles.globalLabel.strokeWidth : styles.hierarchicalLabel.strokeWidth;
+        const double lift = (0.2 + pen) / 2.0;
+        for (const std::string shape : {"input", "output", "bidirectional", "passive"}) {
+            const auto plain = label(kind, shape, 0, "");
+            // Along a wire through it, or at its end reading back along it:
+            // all above the wire, its lowest point touching the wire's edge.
+            for (const auto& [angle, wires] : {std::pair{0, wire("30 40", "60 40")}, std::pair{180, wire("30 40", "60 40")},
+                                               std::pair{0, wire("40 40", "60 40")}, std::pair{180, wire("40 40", "20 40")}}) {
+                const auto along = label(kind, shape, angle, wires);
+                CHECK(close(along.frame.max().y(), 40.0 - lift));
+                CHECK(along.frame.min().x() < 40.0);
+                CHECK(along.frame.max().x() > 40.0);
+                CHECK(std::max(along.textStart.y(), along.textEnd.y()) < 40.0);
+            }
+            // Left of a vertical wire.
+            for (const int angle : {90, 270}) {
+                const auto along = label(kind, shape, angle, wire("40 20", "40 60"));
+                CHECK(close(along.frame.max().x(), 40.0 - lift));
+                CHECK(along.frame.min().y() < 40.0);
+                CHECK(along.frame.max().y() > 40.0);
+            }
+            // Reading away from a wire's end, across it, or beside it: as ever.
+            for (const auto& wires : {wire("40 40", "20 40"), wire("40 20", "40 60"), wire("30 41", "60 41"), wire("45 40", "60 40")}) {
+                const auto other = label(kind, shape, 0, wires);
+                CHECK(near(other.frame.min(), plain.frame.min()));
+                CHECK(near(other.frame.max(), plain.frame.max()));
+            }
+        }
+    }
+    // A hierarchical label's flag is centred over its anchor, its text past it.
+    const auto flag = label("hierarchical_label", "input", 0, wire("30 40", "60 40"));
+    CHECK(close(flag.frame.min().x(), 40.0 - 0.635));
+    CHECK(close(flag.frame.max().x(), 40.0 + 0.635));
+    CHECK(flag.textStart.x() > flag.frame.max().x());
+    // A global label's frame gains a pointer, and still encloses its text.
+    const auto frame = label("global_label", "input", 180, wire("30 40", "60 40"));
+    CHECK(frame.edges == 8);
+    CHECK(frame.textStart.x() > frame.frame.min().x());
+    CHECK(frame.textEnd.x() < frame.frame.max().x());
+}
+
 TEST_CASE("schematic drawing: a DNP symbol is dimmed and crossed") {
     const auto operations = drawn(page("yes"));
     const qicad::SchematicStyles styles = qicad::Stylesheet().schematic;
