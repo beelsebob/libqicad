@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/EmbeddedData.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"
 #include "QiCad/Board/Item.hpp"
@@ -130,6 +131,16 @@ namespace {
 
     bool near(double a, double b, double tolerance = 1e-6) {
         return std::abs(a - b) < tolerance;
+    }
+
+    /// The metadata of the zone whose UUID is "z", `settings`, as a board's file embeds it.
+    std::string zoneSettings(const std::string& settings) {
+        const auto file = qicad::detail::embeddedFile("qicad_metadata.json", qicad::EmbeddedFileType::Other, "{\"zone_settings\": {\"z\": " + settings + "}}");
+        std::string text = "(embedded_files (file (name \"" + file.name + "\") (type other) (data |";
+        for (const auto& chunk : *file.data) {
+            text += chunk + " ";
+        }
+        return text + "|) (checksum \"" + *file.checksum + "\")))";
     }
 
     /// A zone on F.Cu over the rectangle (x0, y0)-(x1, y1).
@@ -406,6 +417,65 @@ TEST_CASE("zone filling: pads of the zone's net connect solidly, not at all, or 
                           zone("GND", "z", 0, 0, 20, 10));
     refill(defaults);
     CHECK(near(fillOf(defaults, "z").intersected(ring).signedArea(), 4 * 0.5 * 0.5, 1e-6));
+}
+
+TEST_CASE("zone filling: thermal reliefs have as many spokes as the zone asks for") {
+    const BRep2d ring = qicad::geo::Box2d{{9, 4}, {11, 6}}.brep().expanded(0.5).subtracted(qicad::geo::Box2d{{9, 4}, {11, 6}}.brep());
+    const auto filled = [](const std::string& count) {
+        auto b = board("(footprint \"P\" (layer \"F.Cu\") (at 10 5) (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"GND\")))\n" +
+                       zone("GND", "z", 0, 0, 20, 10, "(uuid \"z\") (min_thickness 0.25)") + zoneSettings("{\"thermal_spoke_count\": " + count + "}"));
+        refill(b);
+        return fillOf(b, "z");
+    };
+    for (const int count : {1, 2, 4}) {
+        CHECK(near(filled(std::to_string(count)).intersected(ring).signedArea(), count * 0.5 * 0.5, 1e-6));
+    }
+    // Two are opposite each other, at the pad's own angle.
+    const BRep2d two = filled("2");
+    CHECK(two.windingAt({10, 3.75}) != 0);
+    CHECK(two.windingAt({10, 6.25}) != 0);
+    CHECK(two.windingAt({8.75, 5}) == 0);
+    CHECK(filled("3").intersected(ring).components().size() == 3);
+}
+
+TEST_CASE("zone filling: settings the format has no member for are kept in the board's metadata") {
+    auto b = board(zone("GND", "z", 0, 0, 10, 10, "(uuid \"z\") (fill yes (hatch_gap 1.5))") + "(property \"NAME\" \"value\")" +
+                   zoneSettings("{\"thermal_spoke_count\": 3, \"further_hatch_gaps\": [2, 0.75]}"));
+    REQUIRE(zoneNamed(b, "z").fill.has_value());
+    CHECK(zoneNamed(b, "z").fill->thermalSpokeCount == 3);
+    CHECK((zoneNamed(b, "z").fill->furtherHatchGaps == std::vector<double>{2, 0.75}));
+    CHECK(b.embeddedFiles().empty());
+    const auto text = b.serialize();
+    REQUIRE_OK(text);
+    auto again = qicad::Board::parse(*text);
+    REQUIRE_OK(again);
+    CHECK((zoneNamed(*again, "z").fill == zoneNamed(b, "z").fill));
+    CHECK(again->properties().size() == 1);
+    CHECK(again->embeddedFiles().empty());
+    // What cannot be one is left out, and the other kept.
+    for (const std::string count : {"0", "-2", "2.5", "\"3\"", "null", "18446744073709551615"}) {
+        auto bad = board(zone("GND", "z", 0, 0, 10, 10, "(uuid \"z\")") + zoneSettings("{\"thermal_spoke_count\": " + count + ", \"further_hatch_gaps\": [2]}"));
+        REQUIRE(zoneNamed(bad, "z").fill.has_value());
+        CHECK(!zoneNamed(bad, "z").fill->thermalSpokeCount);
+        CHECK_EQ(zoneNamed(bad, "z").fill->furtherHatchGaps.size(), 1U);
+    }
+    for (const std::string gaps : {"[]", "2", "[2, -1]", "[2, \"1\"]"}) {
+        auto bad = board(zone("GND", "z", 0, 0, 10, 10, "(uuid \"z\")") + zoneSettings("{\"further_hatch_gaps\": " + gaps + "}"));
+        CHECK(!zoneNamed(bad, "z").fill.has_value());
+    }
+    CHECK(!zoneNamed(board(zone("GND", "z", 0, 0, 10, 10, "(uuid \"z\")") + zoneSettings("[1]")), "z").fill.has_value());
+}
+
+TEST_CASE("zone filling: a zone is filled to its outline's curves") {
+    auto b = board(zone("GND", "z", 0, 0, 10, 10, "(min_thickness 0)"));
+    auto curved = zoneNamed(b, "z");
+    BRep2d shape;
+    shape.loops.emplace_back().edges = {qicad::geo::Line2d{{0, 0}, {10, 0}}, qicad::geo::Bezier2d{{10, 0}, {16, 4}, {14, 9}, {10, 10}},
+                                        qicad::geo::Line2d{{10, 10}, {0, 0}}};
+    curved.polygons.front().shape = shape;
+    REQUIRE_OK(b.transaction("Edit", [&](auto& m) { return m.replaceItem(b.itemIds().front(), curved); }));
+    refill(b);
+    CHECK(near(fillOf(b, "z").signedArea(), shape.signedArea(), 1e-6));
 }
 
 TEST_CASE("zone filling: islands are removed, kept, or all kept when nothing connects") {
@@ -694,6 +764,20 @@ TEST_CASE("zone filling: a hatched zone's holes lie on a grid from the origin, i
     CHECK(fill.windingAt({1.5, 2.5}) != 0);
     CHECK(fill.windingAt({0.5, 0.5}) != 0);
     CHECK(fill.windingAt({9.5, 9.5}) != 0);
+}
+
+TEST_CASE("zone filling: a hatch's gaps come in turn, both ways") {
+    // 1 mm bars, and gaps of 1 and then 2: a pitch of 5, its holes at [0, 1] and [2, 4].  The bar
+    // round the edge leaves [2, 4], [5, 6] and [7, 9] each way: 5 of the 10.
+    auto b = board(hatchedZone("", "(min_thickness 0) (uuid \"z\")") + zoneSettings("{\"further_hatch_gaps\": [2]}"));
+    CHECK(b.properties().empty());
+    refill(b);
+    const BRep2d fill = fillOf(b, "z");
+    CHECK(near(fill.signedArea(), 100 - 25));
+    CHECK(fill.windingAt({3.5, 5.5}) == 0);
+    CHECK(fill.windingAt({5.5, 8.5}) == 0);
+    CHECK(fill.windingAt({4.5, 5.5}) != 0);
+    CHECK(fill.windingAt({6.5, 3.5}) != 0);
 }
 
 TEST_CASE("zone filling: a hatch hole is built a minimum wider from a grid corner, then loses about half of it at each edge") {

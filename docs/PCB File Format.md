@@ -1295,7 +1295,7 @@ them.
 | bare `yes` | Enables stored/cached fill. | Optional; absent is false. |
 | `mode` | `polygon` (solid), `hatch` (grid), or `thieving` (plating-balance stamps). | Optional; missing is `polygon`.  `thieving` requires `20260513` or later. |
 | `thermal_gap` | Non-negative length from a thermally connected pad to the surrounding copper. | Optional; inherits `thermal_relief_gap`.  Current output writes it for ordinary zones, but not teardrop areas. |
-| `thermal_bridge_width` | Non-negative width of a thermal spoke. | Optional; inherits `thermal_relief_spoke_width`.  Current output writes it for ordinary zones, but not teardrop areas.  A zone has no per-zone spoke-count or spoke-angle member. |
+| `thermal_bridge_width` | Non-negative width of a thermal spoke. | Optional; inherits `thermal_relief_spoke_width`.  Current output writes it for ordinary zones, but not teardrop areas.  A zone has no per-zone spoke-count or spoke-angle member; see "Zone data held in an embedded file". |
 | `smoothing` | `chamfer` replaces corners with straight cuts; `fillet` replaces corners with circular arcs. | Optional; its absence is no smoothing. It applies to ordinary copper fill, not a rule area. |
 | `radius` | Non-negative chamfer distance or fillet radius. | Meaningful only with `smoothing`; missing or zero gives zero radius. |
 | `island_removal_mode` | Integer: `0` always remove disconnected islands, `1` never remove them, `2` remove islands below `island_area_min`. | A fully resolved canonical writer writes it.  A lossless writer may preserve absence when it cannot establish the inherited value.  The only valid codes are 0, 1, and 2; they are historical integer codes, not quoted names. |
@@ -1903,6 +1903,74 @@ per-layer properties to the corresponding opposite layers.  It does **not**
 mirror `hatch_orientation`, `thieving.orientation`, or a `hatch_position`
 coordinate; those stored values are unchanged.  The same is true when moving
 or rotating a zone, or moving or rotating its parent footprint.
+
+#### Zone data held in an embedded file
+
+*A convention of this library, not of KiCad.* A zone here may have Bézier
+curves in its outline, and two settings, that the format has no place for. A
+board's file holds them in a file embedded in the board (see "Embedded
+resources"), named `qicad_metadata.json` and of type `other`. KiCad keeps it
+when it saves the board, though it replaces the board's properties with its
+project's text variables where it has a project. It holds:
+
+```
+{
+  "zone_curves": {
+    "ZONE-UUID": [
+      {
+        "side_index": 1,
+        "point_0_x": 0.0, "point_0_y": 10.0,
+        "point_1_x": 3.3, "point_1_y": 14.1,
+        "point_2_x": 7.0, "point_2_y": 6.0,
+        "point_3_x": 10.0, "point_3_y": 10.0
+      }
+    ]
+  },
+  "zone_settings": {
+    "ZONE-UUID": {
+      "thermal_spoke_count": 3,
+      "further_hatch_gaps": [2.0, 0.75]
+    }
+  }
+}
+```
+
+Each member is there only when a zone has something for it. What is of a zone
+with no UUID, or in a footprint, is not written.
+
+`thermal_spoke_count` is how many spokes a thermal relief of the zone has,
+evenly round it from the pad's spoke angle: a positive integer, four when
+absent. It does not apply to a custom pad whose `gr_vector`s place its spokes.
+`further_hatch_gaps` lists the gaps, in millimetres, that follow `hatch_gap` in
+turn between a hatched fill's lines, in both directions, before `hatch_gap`
+comes again; `hatch_gap` alone is used when it is absent. One that cannot be
+what it should is taken as absent. Other programs see the zone's stored fill as
+it was made, but would fill it again with four spokes and `hatch_gap` alone.
+
+An outline's `pts` hold only points and arcs, so a cubic Bézier in one is
+written there as lines through points on it, and itself in `zone_curves`.
+Points 0 to 3 are the curve's start, first control point, second control point
+and end, in millimetres, in the frame of the zone's `pts`. `side_index` is the
+side of the outline, as written, that is the first of the curve's lines. Sides
+are counted from 0 through the zone's `polygon` records in turn: each line and
+each arc is one, and so is the one that closes a polygon, whether or not a last
+point repeats its first.
+
+A curve of *n* lines has its vertices at the parameters 1/*n*, 2/*n*, and so on,
+each rounded to the nanometre, and *n* is at least two. A reader looks for an
+*n* for which every vertex from the start to the end is within 2 nm of its
+place. If there is one, the curve replaces the lines. If not, the outline has
+been edited since: the curve is dropped and the lines are the outline. Curves
+are checked one by one, and one that lacks a member is dropped too.
+
+`zone_curves` and `zone_settings` are taken out of the file once read, and the
+file is then no embedded file of the board unless it holds other members, which
+are kept. The Zstandard frame this library writes holds the text in
+raw blocks, uncompressed, so that the same data always make the same file.
+The text ends with spaces that make it a multiple of 16 bytes long. The current
+checksum and the one with the tail-alignment error are then the same: KiCad
+10.0.5 accepts only the latter, and drops a file whose checksum it does not
+accept.
 
 #### Per-layer settings and legacy zone material
 

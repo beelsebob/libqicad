@@ -12,8 +12,10 @@
 
 #include "Detail/BoardImages.hpp"
 #include "Detail/Board.hpp"
+#include "Detail/QiCadMetadata.hpp"
 #include "Detail/SExpressionEncode.hpp"
 #include "Detail/Shapes.hpp"
+#include "Detail/ZoneCurves.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/BarcodeItem.hpp"
 #include "QiCad/Board/ConstraintItem.hpp"
@@ -66,6 +68,9 @@ namespace qicad::detail::pcb {
             /// 0.001 to 1 mm (see WriteOptions::maxError).
             /// `version` is that of the format the document was read from.
             Encoder(double maxError, std::int64_t version) : _maxError(std::clamp(maxError, 0.001, 1.0)), _version(version) {}
+
+            /// How far lines written for a curve may stray from it.
+            [[nodiscard]] double maxError() const { return _maxError; }
 
             /// A cached fill as the file holds it: each part of `shape` as one
             /// loop, its holes bridged to it (see geo::BRep::fractured()), and
@@ -523,9 +528,12 @@ namespace qicad::detail::pcb {
                     l.add(zoneFill(z.fill.value_or(board::ZoneFill{}), stored && stored->filled));
                 }
                 layerProperties(l, z.layerProperties, "a zone");
-                for (const auto& polygon : z.polygons) {
+                // Its curves are lines here; encodeBoard() writes the curves themselves.
+                const detail::WrittenOutlines outlines = detail::writtenOutlines(z, _maxError);
+                for (std::size_t i = 0; i < z.polygons.size(); ++i) {
+                    const board::ZonePolygon& polygon = z.polygons[i];
                     List pl("polygon");
-                    pl.add(points(shapePath(polygon.shape)));
+                    pl.add(points(outlines.paths[i]));
                     extra(pl, polygon.extra);
                     l.add(std::move(pl));
                 }
@@ -730,6 +738,7 @@ namespace qicad::detail::pcb {
                     return Point2d{turned.x() + t.position.x(), turned.y() + t.position.y()};
                 };
                 const auto toBoard = [&](geo::BRep2d& shape) {
+                    shape = detail::withoutCurves(std::move(shape), _maxError);
                     for (auto& loop : shape.loops) {
                         std::vector<PathElement> points = detail::loopPath(loop);
                         for (auto& e : points) {
@@ -1860,8 +1869,24 @@ namespace qicad::detail::pcb {
                 item);
         }
         Encoder::optBool(root, "embedded_fonts", board.embeddedFonts());
-        if (!board.embeddedFiles().empty()) {
-            root.add(e.embeddedFiles(board.embeddedFiles()));
+        // What the format has no place for in a zone.
+        std::vector<detail::ZoneMetadata> metadata;
+        for (const auto& item : board.items()) {
+            const auto* zone = qicad::getIf<board::ZoneItem>(&item);
+            if (!zone || !zone->uuid()) {
+                continue;
+            }
+            detail::ZoneMetadata own{zone->uuid()->str(), detail::writtenOutlines(*zone, e.maxError()).curves, {}, {}};
+            if (zone->fill) {
+                own.thermalSpokeCount = zone->fill->thermalSpokeCount;
+                own.furtherHatchGaps = zone->fill->furtherHatchGaps;
+            }
+            if (!own.empty()) {
+                metadata.push_back(std::move(own));
+            }
+        }
+        if (const auto files = detail::withZoneMetadata(board.embeddedFiles(), metadata); !files.empty()) {
+            root.add(e.embeddedFiles(files));
         }
         if (e.error()) {
             return std::unexpected(*e.error());

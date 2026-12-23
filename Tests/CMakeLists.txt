@@ -113,6 +113,7 @@ add_executable(qicad_tests
     TestQrCode.cpp
     TestDataMatrix.cpp
     TestZoneFillJob.cpp
+    TestZoneCurves.cpp
     TestZoneFilling.cpp)
 
 # Some tests work on several threads at once.

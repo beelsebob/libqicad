@@ -354,6 +354,7 @@ add_library(qicad
     src/Detail/BoardImages.cpp
     src/Detail/Colours.cpp
     src/Detail/EmbeddedData.cpp
+    src/Detail/QiCadMetadata.cpp
     src/Detail/Files.cpp
     src/Detail/ImageMean.cpp
     src/Detail/ImageResolution.cpp

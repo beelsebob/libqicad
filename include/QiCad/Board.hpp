@@ -2506,9 +2506,10 @@ namespace qicad {
         ///     a `physical_clearance` rule taken away); or thermal reliefs
         ///     (the land grown by the thermal gap taken away).  Its vias
         ///     connect solidly unless a `zone_connection` rule says none.
-        ///  4. Thermal spokes proposed: four square-ended spokes from the
-        ///     middle of the land's box in the pad's frame, at the spoke
-        ///     angle and its quarter turns, reaching that box grown by the gap
+        ///  4. Thermal spokes proposed: square-ended spokes from the
+        ///     middle of the land's box in the pad's frame, four or the zone's
+        ///     `thermalSpokeCount`, at the spoke angle and evenly turned from
+        ///     it, reaching that box grown by the gap
         ///     and half `min_thickness`.  One is kept where its far end, on the
         ///     nanometre grid, lies strictly inside (not on the boundary of)
         ///     the fill as step 5 would leave it, every pad's gap taken away;
@@ -2532,7 +2533,8 @@ namespace qicad {
         ///     wide (at least `min_thickness` and 1 µm).  Each hole is built
         ///     square, `hatch_gap` and `min_thickness` across, with its corner
         ///     of least x and y on a multiple of the pitch (bar and gap) from
-        ///     the board's origin.  It is smoothed by `hatch_smoothing_level`
+        ///     the board's origin.  With `furtherHatchGaps` the gaps come in
+        ///     turn, both ways, and the pitch is a bar and gap of each.  It is smoothed by `hatch_smoothing_level`
         ///     and `hatch_smoothing_value` (S rounded to the nanometre; levels
         ///     above two as two, the arcs being exact), turned about the
         ///     origin by `hatch_orientation`, moved by the layer's

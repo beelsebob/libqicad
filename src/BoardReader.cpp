@@ -20,10 +20,12 @@
 #include "Detail/DocumentAccess.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Layers.hpp"
+#include "Detail/QiCadMetadata.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/SExpressionBind.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/Unrecognized.hpp"
+#include "Detail/ZoneCurves.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/BarcodeItem.hpp"
 #include "QiCad/Board/BoardMetadata.hpp"
@@ -4353,6 +4355,21 @@ namespace qicad::detail::pcb {
                 continue;
             }
             board.items.push_back(keptAs<board::Item>(n));  // forms this library does not type
+        }
+        // What the format has no place for in a zone.
+        for (const auto& held : detail::takeZoneMetadata(board.embeddedFiles)) {
+            for (auto& item : board.items) {
+                auto* zone = qicad::getIf<board::ZoneItem>(&item);
+                if (!zone || !zone->uuid() || zone->uuid()->str() != held.uuid) {
+                    continue;
+                }
+                detail::restoreCurves(zone->polygons, held.curves);
+                if (held.thermalSpokeCount || !held.furtherHatchGaps.empty()) {
+                    zone->fill = zone->fill.value_or(board::ZoneFill{});
+                    zone->fill->thermalSpokeCount = held.thermalSpokeCount;
+                    zone->fill->furtherHatchGaps = held.furtherHatchGaps;
+                }
+            }
         }
         std::size_t zones = 0;
         std::size_t footprints = 0;

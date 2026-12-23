@@ -40,6 +40,8 @@ namespace qicad::detail {
         double clearance = 0.5;
         double thermalGap = 0.5;
         double spokeWidth = 0.5;
+        /// How many spokes a thermal relief has, unless its pad's template places them.
+        std::int64_t spokeCount = 4;
         double minThickness = 0.25;
         board::IslandRemoval islands = board::IslandRemoval::Always;
         double islandAreaMin = 10.0;
@@ -49,6 +51,8 @@ namespace qicad::detail {
         /// A hatched fill's grid (see hatched()).
         double hatchThickness = 1.0;
         double hatchGap = 1.5;
+        /// The gaps that follow it in turn, before it comes again.
+        std::vector<double> furtherHatchGaps;
         geo::Angled hatchOrientation;
         std::int64_t hatchSmoothingLevel = 0;
         double hatchSmoothingValue = 0.1;
@@ -77,7 +81,7 @@ namespace qicad::detail {
 
     /// How many thermal-template vectors (`gr_vector`) a custom pad's effective primitives on
     /// `layer` have: its padstack layer's, else its own.  None for a pad of another shape, whose
-    /// thermal relief has the standard four spokes.
+    /// thermal relief has the zone's number of spokes.
     [[nodiscard]] std::size_t thermalVectors(const board::PadItem& pad, const std::vector<std::string>& stack, const std::string& layer);
 
 }  // namespace qicad::detail

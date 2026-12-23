@@ -549,8 +549,9 @@ namespace qicad {
         /// webCore()), hatched as `settings` ask, the grid's phase
         /// `position`: bars `hatchThickness` wide (no thinner than
         /// `minThickness` and a micrometre) between square holes `hatchGap`
-        /// across.  Each hole is built `minThickness` wider than the gap,
-        /// with its corner of least x and y on a multiple of the pitch from
+        /// across; or, with `furtherHatchGaps`, those and it in turn, both
+        /// ways, a pitch then being a bar and gap of each.  Each hole is
+        /// built `minThickness` wider than the gap, with its corner of least x and y on a multiple of the pitch from
         /// the board's origin.  It is smoothed by the smoothing settings,
         /// turned about the origin by `hatchOrientation`, moved by `position`
         /// modulo the pitch, then clipped to `core` shrunk further by the bar
@@ -568,12 +569,18 @@ namespace qicad {
         BRep2d hatched(const BRep2d& fill, const BRep2d& core, const BRep2d& outline, const ZoneSettings& settings, const Point2d& position,
                        std::span<const BRep2d> guarded, double maxError) {
             const double width = std::max(settings.hatchThickness, settings.minThickness + 0.001);
-            const double gap = settings.hatchGap;
-            const double pitch = width + gap;
-            const double side = gap + settings.minThickness;
+            // The gaps the lines are apart in turn, and where in a pitch each begins.
+            std::vector<double> gaps{settings.hatchGap};
+            gaps.insert(gaps.end(), settings.furtherHatchGaps.begin(), settings.furtherHatchGaps.end());
+            std::vector<double> starts;
+            double pitch = 0.0;
+            for (const double gap : gaps) {
+                starts.push_back(pitch);
+                pitch += width + gap;
+            }
             const double inset = webInset(settings.minThickness);
             // Holes of no area take nothing.
-            if (!(side > 0.0) || fill.loops.empty()) {
+            if (std::ranges::none_of(gaps, [&](double gap) { return gap + settings.minThickness > 0.0; }) || fill.loops.empty()) {
                 return fill;
             }
             const BRep2d inFill = core.expanded(-std::max(width - settings.minThickness, 2.0 * maxError), BRep2d::Join::square);
@@ -584,15 +591,33 @@ namespace qicad {
             }
             // The holes' corners: none, chamfered, or filleted (any level
             // above two as two, the arcs being exact).
-            std::optional<board::ZoneSmoothing> smoothing;
-            double radius = std::round(gap * settings.hatchSmoothingValue / 2.0 * 1e6) / 1e6;
-            if (settings.hatchSmoothingLevel > 0 && radius > 0.02) {
-                smoothing = settings.hatchSmoothingLevel == 1 || radius < 0.04 ? board::ZoneSmoothing::Chamfer : board::ZoneSmoothing::Fillet;
-                radius = std::min(radius + settings.minThickness / 2.0, gap / 2.0);
-            }
-            BRep2d hole = spoke(Point2d{0.0, side / 2.0}, Vector2d{1.0, 0.0}, side, side);
-            if (smoothing) {
-                hole = smoothed(hole, *smoothing, radius, maxError);
+            const auto holeBetween = [&](double across, double down) {
+                const double gap = std::min(across, down);
+                const Vector2d size = Vector2d{across, down} + Vector2d{1.0, 1.0} * settings.minThickness;
+                BRep2d hole = spoke(Point2d{0.0, size.y() / 2.0}, Vector2d{1.0, 0.0}, size.x(), size.y());
+                double radius = std::round(gap * settings.hatchSmoothingValue / 2.0 * 1e6) / 1e6;
+                if (settings.hatchSmoothingLevel > 0 && radius > 0.02) {
+                    const auto smoothing = settings.hatchSmoothingLevel == 1 || radius < 0.04 ? board::ZoneSmoothing::Chamfer : board::ZoneSmoothing::Fillet;
+                    radius = std::min(radius + settings.minThickness / 2.0, gap / 2.0);
+                    hole = smoothed(hole, smoothing, radius, maxError);
+                }
+                return hole;
+            };
+            /// A hole of a pitch's square: where its corner of least x and y is, and the area under
+            /// which a clipped one is dropped.
+            struct Hole {
+                BRep2d shape;
+                Vector2d corner;
+                double minArea;
+            };
+            std::vector<Hole> pattern;
+            for (std::size_t i = 0; i < gaps.size(); ++i) {
+                for (std::size_t j = 0; j < gaps.size(); ++j) {
+                    const double area = (gaps[i] + settings.minThickness) * (gaps[j] + settings.minThickness);
+                    if (area > 0.0) {
+                        pattern.push_back({holeBetween(gaps[i], gaps[j]), Vector2d{starts[i], starts[j]}, settings.hatchMinHoleArea * area});
+                    }
+                }
             }
             const Vector2d phase{std::fmod(position.x(), pitch), std::fmod(position.y(), pitch)};
             const Matrix3x3d toBoard = geo::translationMatrix(phase) * geo::placementRotationMatrix(settings.hatchOrientation);
@@ -617,32 +642,34 @@ namespace qicad {
                     marginBoxes.push_back(margins.back().boundingBox());
                 }
             }
-            const double minArea = settings.hatchMinHoleArea * side * side;
             std::vector<BRep2d> holes;
             for (auto i = static_cast<std::int64_t>(std::floor(low[0] / pitch)); static_cast<double>(i) * pitch <= high[0]; ++i) {
                 for (auto j = static_cast<std::int64_t>(std::floor(low[1] / pitch)); static_cast<double>(j) * pitch <= high[1]; ++j) {
-                    const Matrix3x3d at = toBoard * geo::translationMatrix(Vector2d{static_cast<double>(i) * pitch, static_cast<double>(j) * pitch});
-                    BRep2d placed = upright(detail::placedShape(hole, at));
-                    if (!meet(placed.boundingBox(), box)) {
-                        continue;
-                    }
-                    for (auto& part : placed.intersected(inFill).intersected(inOutline).components()) {
-                        if (part.signedArea() < minArea) {
+                    const Vector2d cell{static_cast<double>(i) * pitch, static_cast<double>(j) * pitch};
+                    for (const auto& [shape, offset, minArea] : pattern) {
+                        const Matrix3x3d at = toBoard * geo::translationMatrix(cell + offset);
+                        BRep2d placed = upright(detail::placedShape(shape, at));
+                        if (!meet(placed.boundingBox(), box)) {
                             continue;
                         }
-                        const geo::Box2d partBox = part.boundingBox();
-                        bool encloses = false;
-                        for (std::size_t g = 0; g < margins.size() && !encloses; ++g) {
-                            encloses = partBox.contains(marginBoxes[g].min()) && partBox.contains(marginBoxes[g].max()) && margins[g].subtracted(part).loops.empty();
-                        }
-                        if (encloses) {
-                            continue;
-                        }
-                        if (inset > 0.0) {
-                            part = part.expanded(-inset);
-                        }
-                        if (!part.loops.empty()) {
-                            holes.push_back(std::move(part));
+                        for (auto& part : placed.intersected(inFill).intersected(inOutline).components()) {
+                            if (part.signedArea() < minArea) {
+                                continue;
+                            }
+                            const geo::Box2d partBox = part.boundingBox();
+                            bool encloses = false;
+                            for (std::size_t g = 0; g < margins.size() && !encloses; ++g) {
+                                encloses = partBox.contains(marginBoxes[g].min()) && partBox.contains(marginBoxes[g].max()) && margins[g].subtracted(part).loops.empty();
+                            }
+                            if (encloses) {
+                                continue;
+                            }
+                            if (inset > 0.0) {
+                                part = part.expanded(-inset);
+                            }
+                            if (!part.loops.empty()) {
+                                holes.push_back(std::move(part));
+                            }
                         }
                     }
                 }
@@ -747,12 +774,14 @@ namespace qicad {
             BRep2d land;
             double gap = 0.0;
             double width = 0.0;
+            /// How many spokes it has, evenly turned from `angle`.
+            std::int64_t count = 4;
             geo::Angled angle;
             /// A custom pad's spoke centre lines, its `gr_vector`s, in the
             /// pad's frame.
             std::vector<board::PadThermalVector> vectors;
             /// Whether the pad's spokes follow `vectors` rather than the
-            /// standard four: so whenever its layer lists any `gr_vector`,
+            /// evenly turned ones: so whenever its layer lists any `gr_vector`,
             /// even one that cannot be used.
             bool templated = false;
         };
@@ -1584,6 +1613,7 @@ namespace qicad {
                                             const std::string& layer) const {
                 const auto* own = padstackLayer(pad, layer);
                 Thermal out;
+                out.count = settings.spokeCount;
                 // The pad's frame unscaled, so its gap and widths are the
                 // board's lengths; a scaled footprint scales only where its
                 // vectors lie.
@@ -1637,6 +1667,7 @@ namespace qicad {
             [[nodiscard]] Thermal viaThermalOf(const BRep2d& land, const ZoneSettings& settings, const board::ItemReference& self,
                                                const board::ItemReference& at, const std::string& layer) const {
                 Thermal out;
+                out.count = settings.spokeCount;
                 out.frame = Matrix3x3d::identity();
                 out.land = land;
                 out.gap = viaThermalGap(settings, self, at, layer);
@@ -1763,9 +1794,9 @@ namespace qicad {
                     }
                     return out;
                 }
-                for (int k = 0; k < 4; ++k) {
-                    const Vector2d direction =
-                        geo::transformDirection(geo::placementRotationMatrix(thermal.angle + geo::Angled::degrees(90.0 * k)), Vector2d{1.0, 0.0});
+                for (std::int64_t k = 0; k < thermal.count; ++k) {
+                    const auto turn = geo::Angled::degrees(360.0 * static_cast<double>(k) / static_cast<double>(thermal.count));
+                    const Vector2d direction = geo::transformDirection(geo::placementRotationMatrix(thermal.angle + turn), Vector2d{1.0, 0.0});
                     double length = std::numeric_limits<double>::max();
                     for (std::size_t axis = 0; axis < 2; ++axis) {
                         if (std::abs(direction[axis]) > 1e-12) {
@@ -2527,6 +2558,8 @@ namespace qicad {
             out.clearance = fallback(zone.connectPads ? zone.connectPads->clearance : std::nullopt, &project::ZoneDefaults::minClearance, out.clearance);
             out.thermalGap = fallback(fill.thermalGap, &project::ZoneDefaults::thermalReliefGap, out.thermalGap);
             out.spokeWidth = fallback(fill.thermalBridgeWidth, &project::ZoneDefaults::thermalReliefSpokeWidth, out.spokeWidth);
+            // No relief needs more than fit round it, however many a file asks for.
+            out.spokeCount = std::clamp<std::int64_t>(fill.thermalSpokeCount.value_or(out.spokeCount), 1, 64);
             out.minThickness = fallback(zone.minThickness, &project::ZoneDefaults::minThickness, out.minThickness);
             out.islandAreaMin = fallback(fill.islandAreaMin, &project::ZoneDefaults::minIslandArea, out.islandAreaMin);
             if (fill.islandRemoval) {
@@ -2539,6 +2572,7 @@ namespace qicad {
             out.mode = fill.mode;
             out.hatchThickness = fallback(fill.hatchThickness, &project::ZoneDefaults::hatchThickness, out.hatchThickness);
             out.hatchGap = fallback(fill.hatchGap, &project::ZoneDefaults::hatchGap, out.hatchGap);
+            out.furtherHatchGaps = fill.furtherHatchGaps;
             out.hatchSmoothingValue = fallback(fill.hatchSmoothingValue, &project::ZoneDefaults::hatchSmoothingValue, out.hatchSmoothingValue);
             if (fill.hatchOrientation) {
                 out.hatchOrientation = *fill.hatchOrientation;

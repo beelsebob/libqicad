@@ -109,12 +109,21 @@ namespace qicad::board {
         ZoneFillMode mode = ZoneFillMode::Polygon;                 ///< How it is filled.
         std::optional<double> thermalGap;                          ///< The gap between a pad and the fill, with thermal reliefs.
         std::optional<double> thermalBridgeWidth;                  ///< The width of the spokes that cross that gap.
+        /// How many spokes cross that gap, evenly round it, at least one; four when absent.  The
+        /// format has no member for it, so a board's file holds it in `qicad_metadata.json`, a file
+        /// embedded in the board (see ZonePolygon); a zone with no UUID, or in a footprint, is not
+        /// written with it.
+        std::optional<std::int64_t> thermalSpokeCount;
         std::optional<ZoneSmoothing> smoothing;                    ///< None when absent.
         std::optional<double> radius;                              ///< Chamfer distance or fillet radius.
         std::optional<IslandRemoval> islandRemoval;                ///< Which parts of the fill that touch nothing of the net are removed.
         std::optional<double> islandAreaMin;                       ///< May be negative (remove every island).
         std::optional<double> hatchThickness;                      ///< The width of the hatch's lines.
         std::optional<double> hatchGap;                            ///< The gap between the hatch's lines.
+        /// The gaps that follow `hatchGap`, the lines being that far apart in turn, both ways,
+        /// and then over again; none when every gap is `hatchGap`.  Held as
+        /// `thermalSpokeCount` is.
+        std::vector<double> furtherHatchGaps;
         std::optional<Angled> hatchOrientation;                    ///< The angle the hatch is turned by.
         std::optional<std::int64_t> hatchSmoothingLevel;           ///< Non-negative; 0 is none.
         std::optional<double> hatchSmoothingValue;                 ///< How much the hatch's corners are smoothed, a ratio.
@@ -201,6 +210,12 @@ namespace qicad::board {
 
     /// `(polygon (pts ...))`: the authoritative outline, as one loop.  Records
     /// in `pts` other than `xy` and `arc` are dropped when read.
+    /// In memory it may have curves of any kind.  A file holds only lines and arcs, so
+    /// others are written as lines within WriteOptions::maxError of them.  Béziers of a
+    /// board's own zone that has a UUID are kept too, in a file embedded in the board,
+    /// `qicad_metadata.json`, and are read back in place of their lines, unless the vertices are no
+    /// longer where the curve puts them.  The file is not among Board::embeddedFiles() unless it holds
+    /// something else.
     struct ZonePolygon {
         geo::BRep2d shape;  ///< The outline.
         Extra extra;        ///< What else it holds: comments, and members this library does not type.

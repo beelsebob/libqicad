@@ -231,6 +231,37 @@ namespace qicad::detail {
 
     }  // namespace
 
+    EmbeddedFile embeddedFile(std::string name, EmbeddedFileType type, std::string_view bytes) {
+        // RFC 8878: a frame of one segment that records its size in four bytes, then raw blocks.
+        std::vector<unsigned char> frame{0x28, 0xB5, 0x2F, 0xFD, 0xA0};
+        const auto little = [&](std::size_t value, int count) {
+            for (int i = 0; i < count; ++i) {
+                frame.push_back(static_cast<unsigned char>(value >> (8 * i)));
+            }
+        };
+        little(bytes.size(), 4);
+        constexpr std::size_t largestBlock = 128 * 1024;
+        std::size_t at = 0;
+        do {
+            const std::string_view block = bytes.substr(at, largestBlock);
+            at += block.size();
+            little((block.size() << 3) | (at == bytes.size() ? 1U : 0U), 3);
+            frame.insert(frame.end(), block.begin(), block.end());
+        } while (at < bytes.size());
+        const std::string text = encodeBase64(frame);
+        constexpr std::size_t chunk = 76;
+        StringList data;
+        for (std::size_t i = 0; i < text.size(); i += chunk) {
+            data.push_back(text.substr(i, chunk));
+        }
+        EmbeddedFile out;
+        out.name = std::move(name);
+        out.type = type;
+        out.data = std::move(data);
+        out.checksum = embeddedChecksum(std::span<const unsigned char>(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size()));
+        return out;
+    }
+
     Result<EmbeddedContents> embeddedContents(const EmbeddedFile& file) {
         if (!file.data || !file.checksum) {
             return std::unexpected(invalid("it has no data or checksum"));

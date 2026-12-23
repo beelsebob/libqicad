@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "QiCad/Common.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
@@ -31,6 +32,10 @@ namespace qicad::detail {
     /// Whether `checksum` is spelled as a checksum can be: 32 uppercase or 64
     /// lowercase hexadecimal digits.
     [[nodiscard]] bool isEmbeddedChecksum(std::string_view checksum);
+
+    /// `bytes` as a file named `name` to embed.  They are held as they are in a Zstandard frame that
+    /// compresses nothing, so the same bytes always make the same file; meant for small ones.
+    [[nodiscard]] EmbeddedFile embeddedFile(std::string name, EmbeddedFileType type, std::string_view bytes);
 
     /// What an embedded file holds once checked.
     struct EmbeddedContents {
