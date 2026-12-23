@@ -104,12 +104,15 @@ namespace qicad::detail {
     };
 
     /// A label as drawn on a page: its kind, its shown text (escapes
-    /// resolved) and the extent of its shape and text, in drawing
-    /// coordinates.
+    /// resolved), the extent of its shape and text, in drawing
+    /// coordinates, the label itself, one of the page's items, and whether
+    /// it lies along a wire or pin (linesUnderLabel()).
     struct LabelMark {
         schematic::TextKind kind = schematic::TextKind::Label;
         std::string text;
         geo::Box2d box;
+        const schematic::TextItem* item = nullptr;
+        bool standing = false;
     };
 
     /// A sheet pin as drawn on a page: the sheet symbol it is on, its shown
@@ -204,12 +207,23 @@ namespace qicad::detail {
     ///
     /// Where we depart from the documents on purpose:
     ///
-    ///  * A hierarchical or global label lying along a wire or bus
-    ///    (wiresUnderLabel()) is drawn standing on it, above a horizontal
-    ///    wire and left of a vertical one, rather than over it: a
-    ///    hierarchical label's flag turned to point at the wire, its text
-    ///    beside it where a local label's would be; a global label's frame
-    ///    raised, with a pointer from it down to the anchor.
+    ///  * A local, hierarchical or global label lying along a wire, bus or
+    ///    symbol's pin (linesUnderLabel(); "wire" here is any) stands above a horizontal wire when its text is
+    ///    justified to the bottom, hangs below it for the top and lies over it
+    ///    for the centre; or is left of a vertical one, right of it or over it
+    ///    when justified left, right or to the centre (its vertical
+    ///    justification then changing nothing).  Justified left, it extends
+    ///    right or up from its anchor; justified right, left or down.
+    ///    Beside the wire, a hierarchical label's flag is turned to point at
+    ///    it, its text beside the flag as near the wire as a local label's; a
+    ///    global label's frame has a pointer to the anchor, by the start of
+    ///    its text, its end or, justified to the centre, the frame's middle.
+    ///    A local label is its text alone, centred on its anchor when
+    ///    justified to the centre.
+    ///    A global label, and any other over the wire, has a
+    ///    background 60% opaque.  These labels come after the no-connect
+    ///    flags, down the page, so that each covers the wires and labels
+    ///    above it.
     ///  * A label (of any kind) or sheet pin whose effects say `hide yes`
     ///    draws nothing: no text, flag, frame, stem, mark or field.  It still
     ///    connects, and a hidden global label still counts in intersheet
@@ -231,8 +245,7 @@ namespace qicad::detail {
     ///
     /// When `marks` is given, each symbol drawn that is not a power symbol,
     /// each label drawn but a directive label, and each sheet pin drawn is
-    /// added to it,
-    /// in document order.
+    /// added to it, in the order drawn.
     ///
     /// With `only`, the items at those indices alone are drawn, as they are
     /// among the others (but that only those drawn count as overlapping).
@@ -245,11 +258,38 @@ namespace qicad::detail {
                                                                              const schematic::Connectivity* connectivity = nullptr,
                                                                              const std::set<std::size_t>* only = nullptr);
 
-    /// The wires and buses among `items` that `label`, a hierarchical or
-    /// global one, lies along: those with a straight segment through its
-    /// anchor that runs on beneath its text.  None for a label of another
-    /// kind, or one at a wire's end reading away from it.
-    [[nodiscard]] std::vector<const schematic::WireItem*> wiresUnderLabel(const std::vector<schematic::Item>& items, const schematic::TextItem& label);
+    /// A straight line of a page that labels may stand on: a segment of a
+    /// wire or bus, or a shown pin of a symbol, from its connecting end to its
+    /// body.
+    struct ConnectedLine {
+        Point2d start;
+        Point2d end;
+        /// Which of the document's items it is of, and the wire, if it is one's.
+        std::size_t item = 0;
+        const schematic::WireItem* wire = nullptr;
+    };
+
+    /// The lines of `item`, item `index` of `document` or one to be: a symbol
+    /// is as `document` defines it, on the use of its sheet at `sheetPath`.
+    [[nodiscard]] std::vector<ConnectedLine> connectedLines(const schematic::Item& item, std::size_t index, const Schematic& document,
+                                                            std::string_view sheetPath);
+    /// Those of all its items.
+    [[nodiscard]] std::vector<ConnectedLine> connectedLines(const Schematic& document, std::string_view sheetPath);
+
+    /// Those of `lines` that `label`, a local, global or hierarchical one,
+    /// lies along: that pass through its anchor and run on beneath its text.
+    /// None for a label of another kind, or one at the end of a wire or pin
+    /// reading away from it.
+    [[nodiscard]] std::vector<ConnectedLine> linesUnderLabel(const std::vector<ConnectedLine>& lines, const schematic::TextItem& label);
+
+    /// Whether wires and buses hop over those they cross, as `environment`'s
+    /// stylesheet and project have them.
+    [[nodiscard]] bool wiresHop(const Environment& environment);
+
+    /// Where `wire`, a wire or bus, hops over the wires and buses among
+    /// `others` when wires hop (wiresHop()): segment by segment, in order
+    /// along it.  None for one with an arc, which is drawn without hops.
+    [[nodiscard]] std::vector<geo::Point2d> wireHops(const schematic::WireItem& wire, const std::vector<schematic::Item>& others);
 
     /// The project `root` is a top-level sheet of drawn as pages: one for each
     /// use of a sheet (a sheet used twice gives two), in schematicPages() order.

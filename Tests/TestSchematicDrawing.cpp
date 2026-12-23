@@ -457,7 +457,8 @@ namespace {
         return gates(
             "(wire (pts (xy 0 0) (xy 5 0)) (stroke (width 0) (type default)) (uuid \"a0000000-0000-4000-8000-000000000010\"))"
             "(junction (at 5 0) (diameter 0) (color 0 0 0 0) (uuid \"a0000000-0000-4000-8000-000000000011\"))"
-            "(label \"NET\" (at 5 0 180) " + effects + " (uuid \"a0000000-0000-4000-8000-000000000012\"))"
+            "(label \"NET\" (at 5 0 180) (effects (font (size 1.27 1.27)) (justify right bottom))"
+            " (uuid \"a0000000-0000-4000-8000-000000000012\"))"
             "(no_connect (at 30 30) (uuid \"a0000000-0000-4000-8000-000000000013\"))"
             "(symbol (lib_id \"L:Gate\") (at 10 20 90) (unit 1) (body_style 1)"
             " (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp " + dnp + ")"
@@ -525,14 +526,15 @@ TEST_CASE("schematic drawing: a page's items in their passes and styles") {
     REQUIRE(wire != nullptr);
     CHECK(wire->width == styles.wire.strokeWidth);
 
-    // The symbol, then labels, then wires, then no-connects; junctions last.
+    // The symbol, then wires, then no-connects, then labels standing on wires; junctions last.
     const auto body = firstColour(operations, styles.bodyOutline.color);
     const auto label = firstColour(operations, styles.localLabel.color);
     const auto wires = firstColour(operations, styles.wire.color);
     const auto flag = firstColour(operations, styles.noConnectFlag.color);
-    CHECK(body < label);
-    CHECK(label < wires);
+    CHECK(body < wires);
     CHECK(wires < flag);
+    CHECK(flag < label);
+    CHECK(label < operations.size());
     REQUIRE(operations.size() >= 2);
     CHECK(std::get<DrawnPage::SetColour>(operations[operations.size() - 2]).color == styles.junction.color);
     CHECK(std::holds_alternative<DrawnPage::Fill>(operations.back()));
@@ -592,7 +594,7 @@ TEST_CASE("schematic drawing: hierarchical and global labels lying along a wire 
     };
     const auto label = [&](const std::string& kind, const std::string& shape, int angle, const std::string& wires) {
         const auto schematic = gates("(" + kind + " \"NET\" (shape " + shape + ") (at 40 40 " + std::to_string(angle) +
-                                     ") (effects (font (size 1.27 1.27))) (uuid \"a0000000-0000-4000-8000-000000000030\"))" + wires);
+                                     ") (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"a0000000-0000-4000-8000-000000000030\"))" + wires);
         const auto operations = drawn(schematic);
         const auto colour = kind == "global_label" ? styles.globalLabel.color : styles.hierarchicalLabel.color;
         const auto first = firstColour(operations, colour);
@@ -645,6 +647,209 @@ TEST_CASE("schematic drawing: hierarchical and global labels lying along a wire 
     CHECK(frame.edges == 8);
     CHECK(frame.textStart.x() > frame.frame.min().x());
     CHECK(frame.textEnd.x() < frame.frame.max().x());
+}
+
+TEST_CASE("schematic drawing: a global label standing on a wire points at it from where its text is justified") {
+    // Where the anchor lies along the text as read: 0 its start, 1 its end.
+    const auto anchorAlong = [](int angle, const std::string& shape, const std::string& justify) {
+        const auto operations = drawn(gates("(global_label \"NETWORK\" (shape " + shape + ") (at 40 40 " + std::to_string(angle) +
+                                            ") (effects (font (size 1.27 1.27))" + justify + ") (uuid \"a0000000-0000-4000-8000-000000000030\"))"
+                                            "(wire (pts (xy 20 40) (xy 60 40)) (stroke (width 0) (type default)) (uuid \"a0000000-0000-4000-8000-000000000031\"))"
+                                            "(wire (pts (xy 40 20) (xy 40 60)) (stroke (width 0) (type default)) (uuid \"a0000000-0000-4000-8000-000000000032\"))"));
+        const auto* text = shown(operations, "NETWORK");
+        REQUIRE(text != nullptr);
+        const Vector2d start = qicad::geo::transformPoint(text->matrix, Vector2d(0.0, 0.0));
+        const Vector2d along = qicad::geo::transformPoint(text->matrix, Vector2d(1.0, 0.0)) - start;
+        const Vector2d anchor = Vector2d(40.0, 40.0) - start;
+        return (anchor.x() * along.x() + anchor.y() * along.y()) / (along.x() * along.x() + along.y() * along.y());
+    };
+    for (const int angle : {0, 90, 180, 270}) {
+        for (const std::string shape : {"input", "output", "bidirectional", "passive"}) {
+            CHECK(std::abs(anchorAlong(angle, shape, " (justify left)")) < 0.1);
+            CHECK(std::abs(anchorAlong(angle, shape, " (justify right)") - 1.0) < 0.1);
+            CHECK(std::abs(anchorAlong(angle, shape, "") - 0.5) < 0.2);
+        }
+    }
+}
+
+TEST_CASE("schematic drawing: a global label is on the side of its wire that its text is justified to") {
+    const qicad::SchematicStyles styles = qicad::Stylesheet().schematic;
+    struct Placed {
+        qicad::geo::Box2d frame;
+        std::size_t edges;
+        double text;
+    };
+    // Across a wire 0.2 wide through (40, 40), level at angle 0 and upright at 90: 1 is y or x.
+    const auto placed = [&](int angle, const std::string& justify) {
+        const auto operations = drawn(gates("(global_label \"NET\" (shape input) (at 40 40 " + std::to_string(angle) + ") (effects (font (size 1.27 1.27))" +
+                                            justify + ") (uuid \"a0000000-0000-4000-8000-000000000030\"))(wire (pts " +
+                                            (angle == 0 ? "(xy 20 40) (xy 60 40)" : "(xy 40 20) (xy 40 60)") +
+                                            ") (stroke (width 0.2) (type default)) (uuid \"a0000000-0000-4000-8000-000000000031\"))"));
+        const auto first = firstColour(operations, styles.globalLabel.color);
+        REQUIRE(first + 1 < operations.size());
+        const auto& frame = std::get<qicad::geo::BRep2d>(std::get<DrawnPage::Stroke>(operations[first + 1]).shape);
+        const auto* text = shown(operations, "NET");
+        REQUIRE(text != nullptr);
+        const Vector2d middle = qicad::geo::transformPoint(text->matrix, Vector2d(0.5, 0.5));
+        return Placed{frame.boundingBox(), frame.loops.front().edges.size(), angle == 0 ? middle.y() : middle.x()};
+    };
+    const double lift = (0.2 + styles.globalLabel.strokeWidth) / 2.0;
+    for (const int angle : {0, 90}) {
+        const auto low = [&](const Placed& p) { return angle == 0 ? p.frame.min().y() : p.frame.min().x(); };
+        const auto high = [&](const Placed& p) { return angle == 0 ? p.frame.max().y() : p.frame.max().x(); };
+        // Above, over and below; or left of, over and right of an upright wire, however justified vertically.
+        const auto above = placed(angle, angle == 0 ? " (justify left bottom)" : " (justify left top)");
+        const auto over = placed(angle, angle == 0 ? " (justify left)" : " (justify bottom)");
+        const auto below = placed(angle, angle == 0 ? " (justify left top)" : " (justify right bottom)");
+        CHECK(std::abs(high(above) - (40.0 - lift)) < 1e-6);
+        CHECK(std::abs(low(below) - (40.0 + lift)) < 1e-6);
+        CHECK(std::abs(low(over) + high(over) - 80.0) < 1e-6);
+        CHECK(above.edges == 8);
+        CHECK(below.edges == 8);
+        CHECK(over.edges == 5);
+        // The text goes with its frame, where it was within it.
+        const auto within = [&](const Placed& p, double nearEdge) { return p.text - nearEdge; };
+        CHECK(std::abs(within(above, low(above)) - within(over, low(over))) < 1e-6);
+        CHECK(std::abs(within(below, high(below)) - within(over, high(over))) < 1e-6);
+    }
+}
+
+TEST_CASE("schematic drawing: a hierarchical label is on the side of its wire that its text is justified to") {
+    const qicad::SchematicStyles styles = qicad::Stylesheet().schematic;
+    struct Placed {
+        qicad::geo::Box2d flag, text;
+    };
+    const auto placed = [&](int angle, const std::string& justify) {
+        const auto operations = drawn(gates("(hierarchical_label \"NET\" (shape input) (at 40 40 " + std::to_string(angle) + ") (effects (font (size 1.27 1.27))" + justify +
+                                            ") (uuid \"a0000000-0000-4000-8000-000000000030\"))(wire (pts " +
+                                            (angle % 180 == 0 ? "(xy 20 40) (xy 60 40)" : "(xy 40 20) (xy 40 60)") +
+                                            ") (stroke (width 0.2) (type default)) (uuid \"a0000000-0000-4000-8000-000000000031\"))"));
+        const auto first = firstColour(operations, styles.hierarchicalLabel.color);
+        REQUIRE(first + 1 < operations.size());
+        const auto* text = shown(operations, "NET");
+        REQUIRE(text != nullptr);
+        const Vector2d a = qicad::geo::transformPoint(text->matrix, Vector2d(0.0, 0.0)), b = qicad::geo::transformPoint(text->matrix, Vector2d(1.0, 1.0));
+        return Placed{std::get<qicad::geo::BRep2d>(std::get<DrawnPage::Stroke>(operations[first + 1]).shape).boundingBox(),
+                      {Vector2d(std::min(a.x(), b.x()), std::min(a.y(), b.y())), Vector2d(std::max(a.x(), b.x()), std::max(a.y(), b.y()))}};
+    };
+    const double lift = (0.2 + styles.hierarchicalLabel.strokeWidth) / 2.0;
+    const auto close = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+
+    const auto above = placed(0, " (justify left bottom)"), over = placed(0, " (justify left)"), below = placed(0, " (justify left top)");
+    CHECK(close(above.flag.max().y(), 40.0 - lift));
+    CHECK(close(below.flag.min().y(), 40.0 + lift));
+    CHECK((above.text.min().y() + above.text.max().y()) / 2.0 < 40.0 - lift);
+    CHECK((below.text.min().y() + below.text.max().y()) / 2.0 > 40.0 + lift);
+    // Over the wire it points along it, from its anchor.
+    CHECK(close(over.flag.min().x(), 40.0));
+    CHECK(close(over.flag.min().y() + over.flag.max().y(), 80.0));
+    CHECK(over.text.min().y() < 40.0);
+    CHECK(over.text.max().y() > 40.0);
+    for (const auto* label : {&above, &over, &below}) {
+        CHECK(label->text.min().x() > label->flag.max().x());
+    }
+    // Justified right, it extends left.
+    CHECK(placed(180, " (justify right bottom)").text.max().x() < 40.0);
+    CHECK(placed(0, " (justify right top)").text.max().x() < 40.0);
+
+    // Upright: left of the wire and up, right of it and down, or over it.
+    for (const int angle : {90, 270}) {
+        const auto left = placed(angle, " (justify left)"), middle = placed(angle, ""), right = placed(angle, " (justify right)");
+        CHECK(close(left.flag.max().x(), 40.0 - lift));
+        CHECK(left.text.max().y() < left.flag.min().y());
+        CHECK(close(right.flag.min().x(), 40.0 + lift));
+        CHECK(right.text.min().y() > right.flag.max().y());
+        CHECK(close(middle.flag.min().x() + middle.flag.max().x(), 80.0));
+    }
+}
+
+TEST_CASE("schematic drawing: a local label is on the side of its wire that its text is justified to") {
+    // The box of its text about its anchor, on a wire or on none.
+    const auto placed = [](int angle, const std::string& justify, bool wire = true) {
+        const std::string wires = "(wire (pts (xy 20 40) (xy 60 40)) (stroke (width 0) (type default)) (uuid \"a0000000-0000-4000-8000-000000000031\"))"
+                                  "(wire (pts (xy 40 20) (xy 40 60)) (stroke (width 0) (type default)) (uuid \"a0000000-0000-4000-8000-000000000032\"))";
+        const auto operations = drawn(gates("(label \"NET\" (at 40 40 " + std::to_string(angle) + ") (effects (font (size 1.27 1.27))" + justify +
+                                            ") (uuid \"a0000000-0000-4000-8000-000000000030\"))" + (wire ? wires : "")));
+        const auto* text = shown(operations, "NET");
+        REQUIRE(text != nullptr);
+        const Vector2d a = qicad::geo::transformPoint(text->matrix, Vector2d(0.0, 0.0)) - Vector2d(40.0, 40.0);
+        const Vector2d b = qicad::geo::transformPoint(text->matrix, Vector2d(1.0, 1.0)) - Vector2d(40.0, 40.0);
+        return qicad::geo::Box2d{Vector2d(std::min(a.x(), b.x()), std::min(a.y(), b.y())), Vector2d(std::max(a.x(), b.x()), std::max(a.y(), b.y()))};
+    };
+    const auto middle = [](const qicad::geo::Box2d& box) { return (box.min() + box.max()) * 0.5; };
+    for (const int angle : {0, 180}) {
+        CHECK(middle(placed(angle, " (justify left bottom)")).y() < -0.5);
+        CHECK(std::abs(middle(placed(angle, " (justify left)")).y()) < 0.3);
+        CHECK(middle(placed(angle, " (justify left top)")).y() > 0.5);
+        CHECK(placed(angle, " (justify left bottom)").min().x() > -0.2);
+        CHECK(placed(angle, " (justify right bottom)").max().x() < 0.2);
+        CHECK(std::abs(middle(placed(angle, " (justify bottom)")).x()) < 0.2);
+        // On no wire it is above its anchor, however justified.
+        CHECK(middle(placed(angle, " (justify left top)", false)).y() < -0.5);
+    }
+    for (const int angle : {90, 270}) {
+        const auto left = placed(angle, " (justify left top)"), over = placed(angle, " (justify top)"), right = placed(angle, " (justify right top)");
+        CHECK(middle(left).x() < -0.5);
+        CHECK(left.max().y() < 0.2);
+        CHECK(std::abs(middle(over).x()) < 0.3);
+        CHECK(std::abs(middle(over).y()) < 0.2);
+        CHECK(middle(right).x() > 0.5);
+        CHECK(right.min().y() > -0.2);
+    }
+}
+
+TEST_CASE("schematic drawing: labels lying along a symbol's pin stand on it as on a wire") {
+    // L:Gate's pin 1, turned a quarter, runs up from (10, 20) to (10, 18).
+    const auto placed = [](const std::string& kind, int angle, const std::string& justify) {
+        const std::string label = "(" + kind + " \"NET\"" + (kind == "label" ? "" : " (shape input)") + " (at 10 20 " + std::to_string(angle) +
+                                  ") (effects (font (size 1.27 1.27)) (justify " + justify + ")) (uuid \"a0000000-0000-4000-8000-000000000030\"))";
+        const auto operations = drawn(gates(placedGate("L:Gate", "(unit 1) (body_style 1)") + label));
+        const auto* text = shown(operations, "NET");
+        REQUIRE(text != nullptr);
+        return qicad::geo::transformPoint(text->matrix, Vector2d(0.5, 0.5)) - Vector2d(10.0, 20.0);
+    };
+    for (const std::string kind : {"label", "global_label", "hierarchical_label"}) {
+        // Reading up over the pin: left of it, or right of it and down.
+        CHECK(placed(kind, 90, "left").x() < -0.5);
+        CHECK(placed(kind, 90, "right").x() > 0.5);
+        CHECK(placed(kind, 90, "right").y() > 0.5);
+    }
+    // Reading away from its end, on no line: as ever.
+    CHECK(std::abs(placed("global_label", 270, "right").x()) < 0.3);
+    CHECK(std::abs(placed("hierarchical_label", 270, "right").x()) < 0.3);
+}
+
+TEST_CASE("schematic drawing: labels standing on wires cover the wires and labels above them") {
+    const qicad::SchematicStyles styles = qicad::Stylesheet().schematic;
+    const auto label = [](const std::string& name, int y) {
+        return "(global_label \"" + name + "\" (shape input) (at 40 " + std::to_string(y) +
+               " 0) (effects (font (size 1.27 1.27))) (uuid \"a0000000-0000-4000-8000-0000000000" + std::to_string(y) + "\"))" +
+               "(wire (pts (xy 30 " + std::to_string(y) + ") (xy 60 " + std::to_string(y) +
+               ")) (stroke (width 0) (type default)) (uuid \"b0000000-0000-4000-8000-0000000000" + std::to_string(y) + "\"))";
+    };
+    // The lower comes first in the document.
+    const auto operations = drawn(gates(label("LOWER", 42) + label("UPPER", 40)));
+    std::vector<std::string> order;
+    std::vector<std::size_t> backings;
+    std::size_t lastWire = 0;
+    std::optional<qicad::Color4f> current;
+    for (std::size_t i = 0; i < operations.size(); ++i) {
+        if (const auto* set = std::get_if<DrawnPage::SetColour>(&operations[i])) {
+            current = set->color;
+        } else if (const auto* text = std::get_if<DrawnPage::Text>(&operations[i])) {
+            if (text->text == "LOWER" || text->text == "UPPER") {
+                order.push_back(text->text);
+            }
+        } else if (std::holds_alternative<DrawnPage::Stroke>(operations[i]) && current == styles.wire.color) {
+            lastWire = i;
+        } else if (std::holds_alternative<DrawnPage::Fill>(operations[i]) && current && std::abs(current->a() - 0.6f) < 1e-6f) {
+            CHECK(current->r() == styles.background.color.r());
+            backings.push_back(i);
+        }
+    }
+    CHECK((order == std::vector<std::string>{"UPPER", "LOWER"}));
+    REQUIRE(backings.size() == 2);
+    CHECK(lastWire < backings.front());
 }
 
 TEST_CASE("schematic drawing: a DNP symbol is dimmed and crossed") {

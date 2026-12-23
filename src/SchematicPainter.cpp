@@ -69,6 +69,11 @@ namespace qicad::detail {
         constexpr double directiveSymbolSize = 20 * mil;
         /// The width of the DNP cross.
         constexpr double dnpCrossWidth = 18 * mil;
+        /// The pointer from a global label's frame to the wire it stands on, in
+        /// the length of the points at the frame's ends; and how opaque the
+        /// background behind that frame is.
+        constexpr double standingPointerSize = 0.2;
+        constexpr float standingBackingOpacity = 0.6f;
         /// A library shape's stroke where it has none at all (the format's
         /// historical default stroke).
         constexpr double historicalLibraryWidth = 0.1524;
@@ -274,6 +279,22 @@ namespace qicad::detail {
             return a.start + da * s;
         }
 
+        /// Where `hopping` hops over `others`, in order from its start.
+        std::vector<Point2d> hopPoints(const Crossable& hopping, const std::vector<Crossable>& others) {
+            const Vector2d along = hopping.end - hopping.start;
+            std::vector<Point2d> crossings;
+            for (const auto& other : others) {
+                if (const auto c = crossing(hopping, other); c && hops(hopping, other)) {
+                    // Adjacent duplicates are dropped as they are found.
+                    if (crossings.empty() || crossings.back() != *c) {
+                        crossings.push_back(*c);
+                    }
+                }
+            }
+            std::ranges::stable_sort(crossings, {}, [&](const Point2d& c) { return (c - hopping.start).dot(along); });
+            return crossings;
+        }
+
         /// The edges of `hopping` with a semicircular bridge of `radius` over
         /// each of `others` it hops, in order from its start; the straight
         /// pieces alone and the bridges alone.
@@ -291,16 +312,7 @@ namespace qicad::detail {
                 return out;
             }
             const Vector2d u = along / length;
-            std::vector<Point2d> crossings;
-            for (const auto& other : others) {
-                if (const auto c = crossing(hopping, other); c && hops(hopping, other)) {
-                    // Adjacent duplicates are dropped as they are found.
-                    if (crossings.empty() || crossings.back() != *c) {
-                        crossings.push_back(*c);
-                    }
-                }
-            }
-            std::ranges::stable_sort(crossings, {}, [&](const Point2d& c) { return (c - hopping.start).dot(u); });
+            const std::vector<Point2d> crossings = hopPoints(hopping, others);
             // The bridge bulges to C + R(sin t, -cos t), t the direction
             // reduced to [0, pi): centred on C from -u around to +u.
             const double direction = std::atan2(u.y(), u.x());
@@ -1185,12 +1197,13 @@ namespace qicad::detail {
             /// Text reading away from `at` along `direction` (or, when
             /// legibility turns it, ending there), starting `along` it and
             /// `across` toward upFrom(); its middle on that line when
-            /// `centred`, else its baseline.
+            /// `centred`, else its baseline, or its top when `hanging`.
             Result<void> labelText(const qicad::Text& stored, const Point2d& at, const Vector2d& direction, double along, double across, bool centred,
-                                   const ItemStyle& kind, const Environment& environment, const schematic::ConnectedNet* net = nullptr) {
+                                   const ItemStyle& kind, const Environment& environment, const schematic::ConnectedNet* net = nullptr,
+                                   bool hanging = false) {
                 qicad::Text shown = withFont(stored, kind.strokeWidth);
                 shown.text = environment.shownText(decodedBraceEscapes(stored.text));
-                shown.justification = Justification{HorizontalJustification::Left, centred ? VerticalJustification::Center : VerticalJustification::Bottom};
+                shown.justification = Justification{HorizontalJustification::Left, centred ? VerticalJustification::Center : hanging ? VerticalJustification::Top : VerticalJustification::Bottom};
                 const Vector2d up = upFrom(direction);
                 const Point2d anchor = at + direction * along + up * across;
                 // The text's down axis is away from `up`, so that flipping it
@@ -1269,14 +1282,13 @@ namespace qicad::detail {
                 return stored.hidden.value_or(false) && !_styles.drawing.kicadQuirks.contains(schematic::KiCadQuirk::VisibleHiddenLabels);
             }
 
-            /// The width of the widest wire or bus `item` lies along
-            /// (wiresUnderLabel()), or none for one that lies along none.
+            /// The width of the widest wire, bus or pin `item` lies along
+            /// (linesUnderLabel()), or none for one that lies along none.
             std::optional<double> widthUnder(const schematic::TextItem& item) const {
                 std::optional<double> width;
-                if (_items != nullptr) {
-                    for (const auto* wire : wiresUnderLabel(*_items, item)) {
-                        width = std::max(width.value_or(0.0), connectionStroke(wire->stroke, wire->bus ? _styles.bus : _styles.wire, netOf(wire), wire->bus).width);
-                    }
+                for (const auto& [start, end, index, wire] : linesUnderLabel(_lines, item)) {
+                    width = std::max(width.value_or(0.0), wire ? connectionStroke(wire->stroke, wire->bus ? _styles.bus : _styles.wire, netOf(wire), wire->bus).width
+                                                               : _styles.pin.strokeWidth);
                 }
                 return width;
             }
@@ -1303,25 +1315,90 @@ namespace qicad::detail {
                 const qicad::Text font = withFont(item.text, kind.strokeWidth);
                 const double height = *font.font.height;
                 const double offset = roundedToUnits(height * _settings.textOffsetRatio);
-                // Lying along a wire, a flag or frame stands on it, its tip
+                // Lying along a wire or pin, a flag or frame stands on it, its tip
                 // touching the wire's edge, beside the text's line.
                 const std::optional<double> lineWidth = widthUnder(item);
                 const double lift = lineWidth ? (*lineWidth + kind.strokeWidth) / 2.0 : 0.0;
+                // Which side of the wire that is, as its text is justified:
+                // above for bottom (1), the bottom of its text by the wire, and
+                // below for top (-1), or left and right of an upright wire; or in the middle, over it (0).
+                const Justification justified = item.text.justification.value_or(Justification{});
+                const HorizontalJustification side = justified.horizontal;
+                const bool level = std::abs(direction.x()) >= std::abs(direction.y());
+                const bool over = level ? justified.vertical == VerticalJustification::Center : side == HorizontalJustification::Center;
+                const double sideOfWire = over ? 0.0 : (level ? justified.vertical == VerticalJustification::Top : side == HorizontalJustification::Right) ? -1.0 : 1.0;
+                // Whether the text, read left to right or upward, starts at
+                // the anchor's end when it extends along `direction`.
+                const bool forward = direction.x() - direction.y() > 0.0;
+                const auto backing = [&](const BRep2d& shape) {
+                    // What it covers, such as the wire above, shows faintly
+                    // through it.
+                    const Color4f& paper = _styles.background.color;
+                    fill(shape, Color4f(paper.r(), paper.g(), paper.b(), paper.a() * standingBackingOpacity));
+                };
                 Result<void> drawn;
                 switch (item.kind) {
                     case schematic::TextKind::Label:
+                        if (lineWidth) {
+                            // From the anchor the way its justification
+                            // extends it, or centred on it, beside the wire
+                            // or over it with a background.
+                            qicad::Text shown = font;
+                            shown.text = scope.shownText(decodedBraceEscapes(item.text.text));
+                            const auto textWidth = drawnWidth(shown);
+                            if (!textWidth) {
+                                return std::unexpected(textWidth.error());
+                            }
+                            const bool along = side == HorizontalJustification::Center || (side == HorizontalJustification::Left) == forward;
+                            const Vector2d reading = along ? direction : -direction;
+                            const double start = side == HorizontalJustification::Center ? -*textWidth / 2.0 : 0.0;
+                            if (over) {
+                                const Point2d near = at + reading * (start - offset);
+                                const Point2d far = at + reading * (start + *textWidth + offset);
+                                const Vector2d half = upFrom(direction) * (height / 2.0 + offset);
+                                backing(BRep2d{{polyline({near - half, far - half, far + half, near + half}, true)}});
+                            }
+                            drawn = labelText(item.text, at, reading, start, sideOfWire * (offset + textPen(font, 0.0)), over, kind, scope, netOf(&item), sideOfWire < 0.0);
+                            break;
+                        }
                         drawn = labelText(item.text, at, direction, 0.0, offset + textPen(font, 0.0), false, kind, scope, netOf(&item));
                         break;
                     case schematic::TextKind::HierarchicalLabel:
                         if (lineWidth) {
-                            // The flag turned to stand on the wire, over the
-                            // anchor; the text beside it as a local label's.
+                            // The text on the side of the anchor that its
+                            // justification extends it to, as a global
+                            // label's; else the way the label points.
+                            const bool along = side == HorizontalJustification::Center || (side == HorizontalJustification::Left) == forward;
+                            const Vector2d reading = along ? direction : -direction;
                             const Vector2d up = upFrom(direction);
-                            for (const auto& part : prototype(item.shape.value_or(LabelShape::Input))) {
-                                shape(part, pointing(at + up * lift, up, height), kind, kind.strokeWidth, height);
+                            const auto parts = prototype(item.shape.value_or(LabelShape::Input));
+                            if (over) {
+                                // Along the wire, as at the end of one, with
+                                // a background from the anchor past the text.
+                                qicad::Text shown = font;
+                                shown.text = scope.shownText(decodedBraceEscapes(item.text.text));
+                                const auto textWidth = drawnWidth(shown);
+                                if (!textWidth) {
+                                    return std::unexpected(textWidth.error());
+                                }
+                                const double start = offset + *font.font.width;
+                                const Vector2d length = reading * (start + *textWidth + offset);
+                                const Vector2d half = up * (height / 2.0 + offset);
+                                backing(BRep2d{{polyline({at - half, at + length - half, at + length + half, at + half}, true)}});
+                                for (const auto& part : parts) {
+                                    shape(part, pointing(at, reading, height), kind, kind.strokeWidth, height);
+                                }
+                                drawn = labelText(item.text, at, reading, start, 0.0, true, kind, scope, netOf(&item));
+                                break;
                             }
-                            drawn = labelText(item.text, at, direction, (height + kind.strokeWidth) / 2.0 + offset, offset + textPen(font, 0.0), false, kind, scope,
-                                              netOf(&item));
+                            // The flag turned to stand on the wire, at the
+                            // anchor; the text beside it as a local label's,
+                            // or hanging as far below.
+                            for (const auto& part : parts) {
+                                shape(part, pointing(at + up * (sideOfWire * lift), up * sideOfWire, height), kind, kind.strokeWidth, height);
+                            }
+                            drawn = labelText(item.text, at, reading, (height + kind.strokeWidth) / 2.0 + offset, sideOfWire * (offset + textPen(font, 0.0)), false, kind,
+                                              scope, netOf(&item), sideOfWire < 0.0);
                             break;
                         }
                         // The flag one text height long, the text past it by
@@ -1361,16 +1438,27 @@ namespace qicad::detail {
                         double along = margin + (inward ? 0.75 * height : 0.0);
                         double across = -0.0715 * height;
                         if (lineWidth) {
-                            // The same frame raised off the wire, with a
-                            // pointer from its near side down to the anchor:
-                            // under its middle, but clear of its ends' points.
+                            // The same frame on the side of the wire its text
+                            // is justified to (above for bottom and below for
+                            // top, or left and right of an upright wire),
+                            // or in the middle over it.  From beside
+                            // the wire a pointer reaches to the anchor:
+                            // under the start, middle or end of its text as
+                            // that is read, as it is justified left, centre or
+                            // right, but clear of the points at its ends.
                             const double nearCorner = inward ? h : 0.0;
                             const double farCorner = nearCorner + x;
                             const double farEnd = farCorner + (outward ? h : 0.0);
-                            const double half = std::min(h, x / 2.0);
-                            const double tip = std::clamp(farEnd / 2.0, nearCorner + half, std::max(nearCorner + half, farCorner - half));
-                            const double base = lift + h;
-                            const Vector2d up = upFrom(direction);
+                            const double pointer = standingPointerSize * h;
+                            const double half = std::min(pointer, x / 2.0);
+                            const double under = side == HorizontalJustification::Center             ? farEnd / 2.0
+                                               : (side == HorizontalJustification::Left) == forward ? along
+                                                                                                    : along + *textWidth;
+                            const double tip = std::clamp(under, nearCorner + half, std::max(nearCorner + half, farCorner - half));
+                            // The frame's near edge, from the wire's middle
+                            // outward.
+                            const double base = over ? -y : lift + pointer;
+                            const Vector2d up = upFrom(direction) * (over ? 1.0 : sideOfWire);
                             std::vector<Point2d> raised;
                             const auto add = [&](double alongFrame, double above) {
                                 const Point2d point = at + direction * (alongFrame - tip) + up * above;
@@ -1378,8 +1466,10 @@ namespace qicad::detail {
                                     raised.push_back(point);
                                 }
                             };
-                            add(tip, lift);
-                            add(tip - half, base);
+                            if (!over) {
+                                add(tip, lift);
+                                add(tip - half, base);
+                            }
                             add(nearCorner, base);
                             if (inward) {
                                 add(0.0, base + y);
@@ -1390,10 +1480,14 @@ namespace qicad::detail {
                                 add(farEnd, base + y);
                             }
                             add(farCorner, base);
-                            add(tip + half, base);
-                            stroke(BRep2d{{polyline(raised, true)}}, kind.strokeWidth, c);
+                            if (!over) {
+                                add(tip + half, base);
+                            }
+                            const BRep2d frame{{polyline(raised, true)}};
+                            backing(frame);
+                            stroke(frame, kind.strokeWidth, c);
                             along -= tip;
-                            across += base + y;
+                            across += sideOfWire * (base + y);
                         } else {
                             stroke(BRep2d{{polyline(outline, true)}}.transformed(pointing(at, -direction, 1.0)), kind.strokeWidth, c);
                         }
@@ -1431,7 +1525,7 @@ namespace qicad::detail {
                     return drawn;
                 }
                 if (_marks && item.kind != schematic::TextKind::DirectiveLabel) {
-                    _marks->labels.push_back({item.kind, scope.shownText(decodedBraceEscapes(item.text.text)), extentSince(firstOperation).value_or(geo::Box2d{at, at})});
+                    _marks->labels.push_back({item.kind, scope.shownText(decodedBraceEscapes(item.text.text)), extentSince(firstOperation).value_or(geo::Box2d{at, at}), &item, lineWidth.has_value()});
                 }
                 return fields(properties, Matrix3x3d::identity(), kind, kind, scope, {});
             }
@@ -1959,8 +2053,9 @@ namespace qicad::detail {
             /// The page's wire and bus segments, which wires hop, and the
             /// radius they hop with (none when not positive).
             std::vector<Crossable> _crossables;
-            /// The page's items, among which labels look for wires under them.
-            const std::vector<schematic::Item>* _items = nullptr;
+            /// The page's wires and pins, among which labels look for those
+            /// under them.
+            std::vector<ConnectedLine> _lines;
             double _hopOverRadius = 0.0;
             PageMarks* _marks = nullptr;
             /// The net each connectable item of the page is on, by its address,
@@ -2062,26 +2157,72 @@ namespace qicad::detail {
         return found != sheetExtents.end() ? found->second : geo::Box2d{at, at + sheet.size};
     }
 
-    std::vector<const schematic::WireItem*> wiresUnderLabel(const std::vector<schematic::Item>& items, const schematic::TextItem& label) {
-        std::vector<const schematic::WireItem*> out;
-        if (label.kind != schematic::TextKind::HierarchicalLabel && label.kind != schematic::TextKind::GlobalLabel) {
+    std::vector<ConnectedLine> connectedLines(const schematic::Item& item, std::size_t index, const Schematic& document, std::string_view sheetPath) {
+        std::vector<ConnectedLine> out;
+        if (const auto* wire = qicad::getIf<schematic::WireItem>(&item)) {
+            for (const Crossable& segment : crossables(std::span(&item, 1))) {
+                out.push_back({segment.start, segment.end, index, wire});
+            }
+        } else if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item)) {
+            const auto resolved = resolveSymbol(document, *symbol, sheetPath);
+            if (!resolved) {
+                return out;
+            }
+            for (const auto& pin : resolved->pins) {
+                if (pin.library == nullptr || pin.library->hide.value_or(false) || !pin.library->at) {
+                    continue;
+                }
+                const auto& at = *pin.library->at;
+                const double angle = at.angle.degrees() * std::numbers::pi / 180.0;
+                const Vector2d along = Vector2d(std::cos(angle), std::sin(angle)) * pin.library->length.value_or(defaultPinLength);
+                if (along.magnitude() > 0.0) {
+                    out.push_back({geo::transformPoint(resolved->matrix, at.position), geo::transformPoint(resolved->matrix, at.position + along), index, nullptr});
+                }
+            }
+        }
+        return out;
+    }
+
+    std::vector<ConnectedLine> connectedLines(const Schematic& document, std::string_view sheetPath) {
+        std::vector<ConnectedLine> out;
+        const auto& items = document.items();
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            out.append_range(connectedLines(items[i], i, document, sheetPath));
+        }
+        return out;
+    }
+
+    std::vector<ConnectedLine> linesUnderLabel(const std::vector<ConnectedLine>& lines, const schematic::TextItem& label) {
+        std::vector<ConnectedLine> out;
+        if (label.kind == schematic::TextKind::Text || label.kind == schematic::TextKind::DirectiveLabel) {
             return out;
         }
         const Point2d at = label.position().position;
         const Vector2d direction = pageDirection(label.position().angle.degrees());
-        // Whether the segment passes through the anchor and on, the way the text reads from it.
-        const auto under = [&](const Point2d& a, const Point2d& b) {
+        // Whether the line passes through the anchor and on, the way the text reads from it.
+        std::ranges::copy_if(lines, std::back_inserter(out), [&](const ConnectedLine& line) {
             constexpr double reach = internalUnit;
             const auto off = [&](const Point2d& p) { return std::abs((p - at).x() * direction.y() - (p - at).y() * direction.x()); };
             const auto along = [&](const Point2d& p) { return (p - at).x() * direction.x() + (p - at).y() * direction.y(); };
-            return off(a) <= reach && off(b) <= reach && std::min(along(a), along(b)) <= reach && std::max(along(a), along(b)) > reach;
-        };
-        for (const auto& item : items) {
-            if (const auto* wire = qicad::getIf<schematic::WireItem>(&item)) {
-                if (std::ranges::any_of(crossables(std::span(&item, 1)), [&](const Crossable& segment) { return under(segment.start, segment.end); })) {
-                    out.push_back(wire);
-                }
-            }
+            const double a = along(line.start), b = along(line.end);
+            return off(line.start) <= reach && off(line.end) <= reach && std::min(a, b) <= reach && std::max(a, b) > reach;
+        });
+        return out;
+    }
+
+    bool wiresHop(const Environment& environment) {
+        return environment.stylesheet->schematic.drawing.hopOvers && hopOverRadius(environment.project) > 0.0;
+    }
+
+    std::vector<Point2d> wireHops(const schematic::WireItem& wire, const std::vector<schematic::Item>& others) {
+        std::vector<Point2d> out;
+        if (!std::ranges::all_of(wire.points, [](const auto& e) { return std::holds_alternative<Point2d>(e); })) {
+            return out;
+        }
+        const std::vector<Crossable> crossed = crossables(others);
+        for (std::size_t i = 0; i + 1 < wire.points.size(); ++i) {
+            const auto points = hopPoints({std::get<Point2d>(wire.points[i]), std::get<Point2d>(wire.points[i + 1])}, crossed);
+            out.insert(out.end(), points.begin(), points.end());
         }
         return out;
     }
@@ -2121,7 +2262,14 @@ namespace qicad::detail {
         painter._sheetStatus = effectiveStatus(pages, index, environment, painter._variant);
         painter._pages = &pages;
         painter._pageIndex = index;
-        painter._items = &document.items();
+        const auto isLabel = [](const schematic::TextItem* text) { return text != nullptr && text->kind != schematic::TextKind::Text; };
+        for (std::size_t i = 0; i < document.items().size(); ++i) {
+            // Not for a page, or for items, without labels.
+            if ((!only || only->contains(i)) && isLabel(qicad::getIf<schematic::TextItem>(&document.items()[i]))) {
+                painter._lines = connectedLines(document, page.sheet.path);
+                break;
+            }
+        }
         painter._globalPages = globalLabelPages(pages, environment);
         const std::size_t firstSymbol = marks ? marks->symbols.size() : 0;
         const std::size_t firstLabel = marks ? marks->labels.size() : 0;
@@ -2167,11 +2315,9 @@ namespace qicad::detail {
                 }
             }
         }
-        if (styles.drawing.hopOvers) {
+        if (wiresHop(environment)) {
             painter._hopOverRadius = hopOverRadius(environment.project);
-            if (painter._hopOverRadius > 0.0) {
-                painter._crossables = crossables(document.items());
-            }
+            painter._crossables = crossables(document.items());
         }
         const std::string_view sheetPath = page.sheet.path;
 
@@ -2204,7 +2350,8 @@ namespace qicad::detail {
         // Images under everything; then a background pass and a foreground
         // pass, each in the order sheets, symbols, directive labels, rule
         // areas, hierarchical, global and local labels, tables, wires, buses
-        // and graphic lines, bus entries, no-connect flags, text boxes, free
+        // and graphic lines, bus entries, no-connect flags, hierarchical,
+        // global and local labels standing on wires (down the page), text boxes, free
         // text and other graphic shapes.  Symbols overlapping another have
         // their pins and fields drawn again after the passes, and junctions
         // come last.
@@ -2271,7 +2418,7 @@ namespace qicad::detail {
                                 }
                                 return {};
                             }
-                            if (const auto* text = getIf<TextItem>(&item); fore && text != nullptr && text->kind == kind) {
+                            if (const auto* text = getIf<TextItem>(&item); fore && text != nullptr && text->kind == kind && !painter.widthUnder(*text)) {
                                 return painter.label(*text);
                             }
                             return {};
@@ -2310,6 +2457,25 @@ namespace qicad::detail {
                         }
                         return {};
                     }));
+                    // Labels standing on wires, over the wires above them: down
+                    // the page, so that the lower of two that overlap is on top.
+                    std::vector<std::pair<double, std::size_t>> standing;
+                    const auto& items = document.items();
+                    for (std::size_t i = 0; i < items.size(); ++i) {
+                        const auto* text = getIf<TextItem>(&items[i]);
+                        if (text != nullptr && (!only || only->contains(i)) && painter.widthUnder(*text)) {
+                            standing.emplace_back(text->position().position.y(), i);
+                        }
+                    }
+                    std::ranges::sort(standing);
+                    for (const auto& [y, i] : standing) {
+                        attribute(PageMarks::noItem);
+                        auto r = painter.label(*getIf<TextItem>(&items[i]));
+                        attribute(i);
+                        if (!r) {
+                            return r;
+                        }
+                    }
                 }
                 if (auto r = step([&](const schematic::Item& item) -> Result<void> {
                         if (const auto* box = getIf<TextBoxItem>(&item)) {
