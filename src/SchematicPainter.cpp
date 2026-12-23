@@ -540,6 +540,7 @@ namespace qicad::detail {
             }
 
             std::vector<DrawnPage::Operation> take() { return std::move(_out); }
+            std::size_t operationCount() const { return _out.size(); }
 
             /// The extent of the fills, strokes and text drawn since operation `first`.
             std::optional<geo::Box2d> extentSince(std::size_t first) const {
@@ -2108,7 +2109,8 @@ namespace qicad::detail {
     }
 
     Result<std::vector<DrawnPage::Operation>> drawSchematicItems(const std::vector<SchematicPage>& pages, std::size_t index, const Environment& environment,
-                                                                 ImageSet& images, PageMarks* marks, const schematic::Connectivity* connectivity) {
+                                                                 ImageSet& images, PageMarks* marks, const schematic::Connectivity* connectivity,
+                                                                 const std::set<std::size_t>* only) {
         const SchematicPage& page = pages[index];
         const Schematic& document = *page.document;
         const SchematicStyles& styles = environment.stylesheet->schematic;
@@ -2173,14 +2175,30 @@ namespace qicad::detail {
         }
         const std::string_view sheetPath = page.sheet.path;
 
+        // Which item each operation draws, when marks are kept.
+        std::vector<std::size_t> operationItems;
+        const auto attribute = [&](std::size_t item) {
+            if (marks) {
+                operationItems.resize(painter.operationCount(), item);
+            }
+        };
         const auto each = [&](auto&& draw) -> Result<void> {
-            for (const auto& item : document.items()) {
-                if (auto drawn = draw(item); !drawn) {
+            const auto& items = document.items();
+            for (std::size_t index = 0; index < items.size(); ++index) {
+                if (only && !only->contains(index)) {
+                    continue;
+                }
+                attribute(PageMarks::noItem);
+                auto drawn = draw(items[index]);
+                attribute(index);
+                if (!drawn) {
                     return drawn;
                 }
             }
             return {};
         };
+        // Where this page's operations start among the marks'.
+        const std::size_t firstOperation = marks ? marks->operationItems.size() : 0;
         using namespace schematic;
 
         // Images under everything; then a background pass and a foreground
@@ -2240,6 +2258,9 @@ namespace qicad::detail {
                     });
                     !r) {
                     return r;
+                }
+                if (marks) {
+                    (fore ? marks->symbolsEnd : marks->symbolBackgroundsEnd) = firstOperation + painter.operationCount();
                 }
                 for (const TextKind kind : {TextKind::DirectiveLabel, TextKind::Text, TextKind::HierarchicalLabel, TextKind::GlobalLabel, TextKind::Label}) {
                     if (auto r = step([&](const schematic::Item& item) -> Result<void> {
@@ -2330,11 +2351,32 @@ namespace qicad::detail {
             for (std::size_t i = 0; i < extents.size(); ++i) {
                 for (std::size_t j = 0; j < extents.size(); ++j) {
                     if (i != j && overlaps(extents[i].second, extents[j].second)) {
-                        if (auto r = painter.symbolOverlay(document, *extents[i].first, sheetPath); !r) {
+                        attribute(PageMarks::noItem);
+                        auto r = painter.symbolOverlay(document, *extents[i].first, sheetPath);
+                        if (marks) {
+                            const auto& items = document.items();
+                            const auto found = std::ranges::find_if(items, [&](const schematic::Item& item) {
+                                return getIf<SymbolInstanceItem>(&item) == extents[i].first;
+                            });
+                            attribute(found == items.end() ? PageMarks::noItem : static_cast<std::size_t>(found - items.begin()));
+                        }
+                        if (!r) {
                             return r;
                         }
                         break;
                     }
+                }
+            }
+            if (marks) {
+                marks->symbolOverlaysEnd = firstOperation + painter.operationCount();
+                std::map<const SymbolInstanceItem*, std::size_t> indices;
+                for (std::size_t i = 0; i < document.items().size(); ++i) {
+                    if (const auto* symbol = getIf<SymbolInstanceItem>(&document.items()[i])) {
+                        indices.emplace(symbol, i);
+                    }
+                }
+                for (const auto& [symbol, box] : extents) {
+                    marks->symbolBoxes.emplace_back(indices.at(symbol), box);
                 }
             }
             static_cast<void>(each([&](const schematic::Item& item) -> Result<void> {
@@ -2349,7 +2391,11 @@ namespace qicad::detail {
             return std::unexpected(drawn.error());
         }
 
+        attribute(PageMarks::noItem);
         std::vector<DrawnPage::Operation> out = painter.take();
+        if (marks) {
+            marks->operationItems.insert(marks->operationItems.end(), operationItems.begin(), operationItems.end());
+        }
         const Matrix3x3d& transform = styles.drawing.transform;
         if (transform != Matrix3x3d::identity()) {
             const double scale = std::sqrt(std::abs(transform[0, 0] * transform[1, 1] - transform[1, 0] * transform[0, 1]));
@@ -2424,7 +2470,8 @@ namespace qicad::detail {
                                      {"KICAD_VERSION", generator.name + (generator.version ? " " + *generator.version : "")}});
     }
 
-    Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment, const schematic::Connectivity* connectivity) {
+    Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment, const schematic::Connectivity* connectivity,
+                                  std::vector<PageMarks>* marks) {
         std::optional<Error> unread;
         const std::vector<SchematicPage> pages = schematicPages(root, environment, [&](const std::string&, const Error& error) {
             if (!unread) {
@@ -2526,6 +2573,9 @@ namespace qicad::detail {
             group("Symbols", std::move(symbols));
         }
         linkLabels(pages, allMarks, drawing);
+        if (marks) {
+            *marks = std::move(allMarks);
+        }
 
         // Nest each page under its parent, after the parent's groups;
         // children come after their parents, so the deepest go first.

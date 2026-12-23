@@ -6,8 +6,10 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Detail/Drawing.hpp"
@@ -128,6 +130,22 @@ namespace qicad::detail {
         /// coordinates: before the drawing transform.
         std::map<const schematic::SymbolInstanceItem*, geo::Box2d> symbolExtents;
         std::map<const schematic::SheetItem*, geo::Box2d> sheetExtents;
+        /// For each operation drawSchematicItems() gave, in order, the index
+        /// among the page's document's items of the item it draws, or
+        /// noItem: so that what an item drew can be found among them.
+        std::vector<std::size_t> operationItems;
+        static constexpr std::size_t noItem = static_cast<std::size_t>(-1);
+        /// Where among operationItems the symbols' background fills, the
+        /// symbols themselves, and the pins and fields of those that overlap,
+        /// drawn again, each end: what a symbol added after the page's other
+        /// items draws goes at these places.
+        std::size_t symbolBackgroundsEnd = 0;
+        std::size_t symbolsEnd = 0;
+        std::size_t symbolOverlaysEnd = 0;
+        /// The extent of everything drawn for each placed symbol, its DNP
+        /// cross too, by its index among the document's items, before the
+        /// drawing transform: two that overlap are drawn again.
+        std::vector<std::pair<std::size_t, geo::Box2d>> symbolBoxes;
 
         /// The extent of `symbol` and of `sheet`, or where that is not known its anchor and its box.
         [[nodiscard]] geo::Box2d extentOf(const schematic::SymbolInstanceItem& symbol) const;
@@ -216,12 +234,16 @@ namespace qicad::detail {
     /// added to it,
     /// in document order.
     ///
+    /// With `only`, the items at those indices alone are drawn, as they are
+    /// among the others (but that only those drawn count as overlapping).
+    ///
     /// Fails when a symbol cannot be resolved, an image decoded or text laid
     /// out.
     [[nodiscard]] Result<std::vector<DrawnPage::Operation>> drawSchematicItems(const std::vector<SchematicPage>& pages, std::size_t index,
                                                                              const Environment& environment, ImageSet& images,
                                                                              PageMarks* marks = nullptr,
-                                                                             const schematic::Connectivity* connectivity = nullptr);
+                                                                             const schematic::Connectivity* connectivity = nullptr,
+                                                                             const std::set<std::size_t>* only = nullptr);
 
     /// The wires and buses among `items` that `label`, a hierarchical or
     /// global one, lies along: those with a straight segment through its
@@ -261,8 +283,13 @@ namespace qicad::detail {
     ///
     /// Fails when a sheet cannot be read (rather than leaving its pages out),
     /// a paper size is unknown, or a page cannot be drawn.
+    ///
+    /// With `marks`, each page's marks (drawSchematicItems()) are given
+    /// there, in page order; a page's operationItems leave out its
+    /// worksheet's operations, which come first.
     [[nodiscard]] Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment,
-                                                const schematic::Connectivity* connectivity = nullptr);
+                                                const schematic::Connectivity* connectivity = nullptr,
+                                                std::vector<PageMarks>* marks = nullptr);
 
     /// The worksheet a schematic's pages are drawn on: none when
     /// `environment.stylesheet` draws none; else the project's schematic
