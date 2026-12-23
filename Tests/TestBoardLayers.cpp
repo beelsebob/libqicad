@@ -152,3 +152,23 @@ TEST_CASE("Board layers: a pad's *.Paste opens the paste as the two names do") {
     CHECK_EQ(paste(R"("*.Paste")"), std::string("11"));
     CHECK_EQ(paste(R"("F.Paste")"), std::string("10"));
 }
+
+TEST_CASE("Board layers: KiCad's defaults, for a board without a layer table") {
+    auto board = Board::parse("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\"))");
+    CHECK(board.has_value());
+    CHECK(board->layers().empty());
+    CHECK(board->transaction("Layers", [](qicad::Mutable<Board>& changing) { changing.setLayers(qicad::board::defaultLayers()); }).has_value());
+    CHECK_EQ(names(board->copperLayers()), std::string("F.Cu B.Cu"));
+    CHECK_EQ(board->layers().size(), std::size_t{24});
+    for (const LayerDefinition& layer : board->layers()) {
+        CHECK(layer.content() != KnownLayerContent::Other);
+        CHECK_EQ(layer.type == qicad::board::LayerType::Signal, layer.content() == KnownLayerContent::Copper);
+    }
+
+    // Written, they read back the same.
+    const auto text = board->serialize();
+    CHECK(text.has_value());
+    const auto read = Board::parse(*text);
+    CHECK(read.has_value());
+    CHECK(read->layers() == qicad::board::defaultLayers());
+}

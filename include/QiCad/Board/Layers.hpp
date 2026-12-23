@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace qicad::board {
 
@@ -70,5 +71,12 @@ namespace qicad::board {
 
         friend bool operator==(const LayerDefinition&, const LayerDefinition&) = default;
     };
+
+    /// The layers KiCad gives a board whose file has no `layers` record, as a
+    /// new project's has not: two of copper, the technical ones, and `User.1`
+    /// to `User.4`, in the order KiCad writes them.  Reading such a board
+    /// leaves Board::layers() empty; Mutable<Board>::setLayers() can give it
+    /// these.
+    [[nodiscard]] std::vector<LayerDefinition> defaultLayers();
 
 }  // namespace qicad::board

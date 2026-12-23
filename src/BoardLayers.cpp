@@ -85,6 +85,35 @@ namespace qicad {
         return {KnownLayerContent::Other, std::string(canonicalName)};
     }
 
+    std::vector<LayerDefinition> board::defaultLayers() {
+        return {
+            {.id = 0, .name = "F.Cu", .type = LayerType::Signal},
+            {.id = 2, .name = "B.Cu", .type = LayerType::Signal},
+            {.id = 9, .name = "F.Adhes", .type = LayerType::User, .displayName = "F.Adhesive"},
+            {.id = 11, .name = "B.Adhes", .type = LayerType::User, .displayName = "B.Adhesive"},
+            {.id = 13, .name = "F.Paste", .type = LayerType::User},
+            {.id = 15, .name = "B.Paste", .type = LayerType::User},
+            {.id = 5, .name = "F.SilkS", .type = LayerType::User, .displayName = "F.Silkscreen"},
+            {.id = 7, .name = "B.SilkS", .type = LayerType::User, .displayName = "B.Silkscreen"},
+            {.id = 1, .name = "F.Mask", .type = LayerType::User},
+            {.id = 3, .name = "B.Mask", .type = LayerType::User},
+            {.id = 17, .name = "Dwgs.User", .type = LayerType::User, .displayName = "User.Drawings"},
+            {.id = 19, .name = "Cmts.User", .type = LayerType::User, .displayName = "User.Comments"},
+            {.id = 21, .name = "Eco1.User", .type = LayerType::User, .displayName = "User.Eco1"},
+            {.id = 23, .name = "Eco2.User", .type = LayerType::User, .displayName = "User.Eco2"},
+            {.id = 25, .name = "Edge.Cuts", .type = LayerType::User},
+            {.id = 27, .name = "Margin", .type = LayerType::User},
+            {.id = 31, .name = "F.CrtYd", .type = LayerType::User, .displayName = "F.Courtyard"},
+            {.id = 29, .name = "B.CrtYd", .type = LayerType::User, .displayName = "B.Courtyard"},
+            {.id = 35, .name = "F.Fab", .type = LayerType::User},
+            {.id = 33, .name = "B.Fab", .type = LayerType::User},
+            {.id = 39, .name = "User.1", .type = LayerType::User},
+            {.id = 41, .name = "User.2", .type = LayerType::User},
+            {.id = 43, .name = "User.3", .type = LayerType::User},
+            {.id = 45, .name = "User.4", .type = LayerType::User},
+        };
+    }
+
     Result<board::LayerDefinition> Board::layer(const std::string& name) const {
         for (const auto& def : layers()) {
             if (def.name == name) {
