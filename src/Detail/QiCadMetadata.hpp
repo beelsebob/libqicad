@@ -29,13 +29,25 @@ namespace qicad::detail {
         [[nodiscard]] bool empty() const { return curves.curves.empty() && !thermalSpokeCount && furtherHatchGaps.empty(); }
     };
 
-    /// `files` with `zones` in their metadata file, which is added if there is none, and keeps
-    /// whatever else it holds.  As they are when no zone has any.
-    [[nodiscard]] std::vector<EmbeddedFileEntry> withZoneMetadata(std::vector<EmbeddedFileEntry> files, const std::vector<ZoneMetadata>& zones);
+    /// What the file holds of one polygon graphic.
+    struct PolygonMetadata {
+        std::string uuid;   ///< The polygon's.
+        ZoneCurves curves;  ///< Its outline's curves.
+    };
 
-    /// Takes what is of zones out of the metadata file of `files`, and the file too when it holds
+    /// What the file holds of a board.
+    struct BoardFileMetadata {
+        std::vector<ZoneMetadata> zones;        ///< Of its zones.
+        std::vector<PolygonMetadata> polygons;  ///< Of its own polygons.
+    };
+
+    /// `files` with `metadata` in their metadata file, which is added if there is none, and keeps
+    /// whatever else it holds.  As they are when there is none.
+    [[nodiscard]] std::vector<EmbeddedFileEntry> withMetadata(std::vector<EmbeddedFileEntry> files, const BoardFileMetadata& metadata);
+
+    /// Takes what is of zones and polygons out of the metadata file of `files`, and the file too when it holds
     /// nothing else.  A curve or setting that cannot be one is left out.  A file that cannot be read
     /// stays as it is.
-    [[nodiscard]] std::vector<ZoneMetadata> takeZoneMetadata(std::vector<EmbeddedFileEntry>& files);
+    [[nodiscard]] BoardFileMetadata takeMetadata(std::vector<EmbeddedFileEntry>& files);
 
 }  // namespace qicad::detail

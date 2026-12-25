@@ -174,7 +174,8 @@ namespace qicad::detail::pcb {
                             l.add(pointForm("mid", points.mid));
                             l.add(pointForm("end", points.end));
                         } else if constexpr (std::is_same_v<T, geo::BRep2d>) {
-                            l.add(points(shapePath(shape)));
+                            // Its curves are lines here; encodeBoard() writes the curves of a board's own.
+                            l.add(points(detail::writtenOutlines(shape, _maxError).paths.front()));
                         } else if constexpr (std::is_same_v<T, geo::Bezier2d>) {
                             l.add(points({shape.start, shape.control1, shape.control2, shape.end}));
                         } else {
@@ -1869,9 +1870,16 @@ namespace qicad::detail::pcb {
                 item);
         }
         Encoder::optBool(root, "embedded_fonts", board.embeddedFonts());
-        // What the format has no place for in a zone.
-        std::vector<detail::ZoneMetadata> metadata;
+        // What the format has no place for in a zone or a polygon.
+        detail::BoardFileMetadata metadata;
         for (const auto& item : board.items()) {
+            if (const auto* graphic = qicad::getIf<board::ShapeItem>(&item)) {
+                const auto* polygon = std::get_if<geo::BRep2d>(&graphic->shape);
+                if (polygon && graphic->uuid() && detail::hasCurves(*polygon)) {
+                    metadata.polygons.push_back({graphic->uuid()->str(), detail::writtenOutlines(*polygon, e.maxError()).curves});
+                }
+                continue;
+            }
             const auto* zone = qicad::getIf<board::ZoneItem>(&item);
             if (!zone || !zone->uuid()) {
                 continue;
@@ -1882,10 +1890,10 @@ namespace qicad::detail::pcb {
                 own.furtherHatchGaps = zone->fill->furtherHatchGaps;
             }
             if (!own.empty()) {
-                metadata.push_back(std::move(own));
+                metadata.zones.push_back(std::move(own));
             }
         }
-        if (const auto files = detail::withZoneMetadata(board.embeddedFiles(), metadata); !files.empty()) {
+        if (const auto files = detail::withMetadata(board.embeddedFiles(), metadata); !files.empty()) {
             root.add(e.embeddedFiles(files));
         }
         if (e.error()) {

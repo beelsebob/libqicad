@@ -4356,14 +4356,28 @@ namespace qicad::detail::pcb {
             }
             board.items.push_back(keptAs<board::Item>(n));  // forms this library does not type
         }
-        // What the format has no place for in a zone.
-        for (const auto& held : detail::takeZoneMetadata(board.embeddedFiles)) {
+        // What the format has no place for in a zone or a polygon.
+        const detail::BoardFileMetadata metadata = detail::takeMetadata(board.embeddedFiles);
+        for (const auto& held : metadata.polygons) {
+            for (auto& item : board.items) {
+                auto* graphic = qicad::getIf<board::ShapeItem>(&item);
+                auto* polygon = graphic ? std::get_if<geo::BRep2d>(&graphic->shape) : nullptr;
+                if (polygon && graphic->uuid() && graphic->uuid()->str() == held.uuid) {
+                    detail::restoreCurves({polygon}, held.curves);
+                }
+            }
+        }
+        for (const auto& held : metadata.zones) {
             for (auto& item : board.items) {
                 auto* zone = qicad::getIf<board::ZoneItem>(&item);
                 if (!zone || !zone->uuid() || zone->uuid()->str() != held.uuid) {
                     continue;
                 }
-                detail::restoreCurves(zone->polygons, held.curves);
+                std::vector<geo::BRep2d*> outlines;
+                for (auto& polygon : zone->polygons) {
+                    outlines.push_back(&polygon.shape);
+                }
+                detail::restoreCurves(outlines, held.curves);
                 if (held.thermalSpokeCount || !held.furtherHatchGaps.empty()) {
                     zone->fill = zone->fill.value_or(board::ZoneFill{});
                     zone->fill->thermalSpokeCount = held.thermalSpokeCount;

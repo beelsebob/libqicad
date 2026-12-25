@@ -1,5 +1,5 @@
 /// @file
-/// Internal: the Bézier curves of zones' outlines.  A `pts` list holds only points and arcs, so
+/// Internal: the Bézier curves of the outlines of zones and of polygon graphics.  A `pts` list holds only points and arcs, so
 /// a curve is written as lines through points on it, and the curve itself in the board's
 /// metadata (see QiCadMetadata.hpp).
 #pragma once
@@ -22,7 +22,7 @@ namespace qicad::detail {
     /// internal unit, twice over.
     inline constexpr double curveMatchTolerance = 2e-6;
 
-    /// The curves of a zone's outlines.
+    /// The curves of a zone's outlines, or of a polygon's, which is as one of a zone's.
     struct ZoneCurves {
         /// The side of the written outlines that is the first of each one's lines, counting from 0
         /// through the sides of each polygon in turn, the one that closes it included whether or
@@ -93,58 +93,72 @@ namespace qicad::detail {
         return edges.size() + (closed ? 0 : 1);
     }
 
-    /// The outlines of `zone` as they are written: curves as lines within `maxError` of them, their
-    /// vertices to the nanometre.  One without curves is as shapePath() gives it.
-    [[nodiscard]] inline WrittenOutlines writtenOutlines(const board::ZoneItem& zone, double maxError) {
+    /// The `pts` list `shape` is written as: curves as lines within `maxError` of them, their
+    /// vertices to the nanometre.  One without curves is as shapePath() gives it.  Its Béziers are
+    /// added to `curves`, their sides counted from `before`, which goes on past its own.
+    [[nodiscard]] inline std::vector<PathElement> writtenPath(const geo::BRep2d& shape, double maxError, std::size_t& before, ZoneCurves& curves) {
         const auto rounded = [](const Point2d& p) { return Point2d{std::round(p.x() * 1e6) / 1e6, std::round(p.y() * 1e6) / 1e6}; };
+        std::vector<PathElement> path;
+        if (!hasCurves(shape)) {
+            path = shapePath(shape);
+            before += vertexCount(pathLoop(path).edges);
+            return path;
+        }
+        std::optional<Point2d> last;
+        for (const auto& loop : shape.loops) {
+            for (const auto& edge : loop.edges) {
+                if (const auto* arc = std::get_if<geo::Arc2d>(&edge)) {
+                    const PathArc points = arcPoints(*arc);
+                    path.emplace_back(points);
+                    last = points.end;
+                    continue;
+                }
+                const Point2d start = rounded(geo::BRep2d::startPoint(edge));
+                if (!last || *last != start) {
+                    path.emplace_back(start);
+                }
+                if (const auto* line = std::get_if<geo::Line2d>(&edge)) {
+                    last = rounded(line->end);
+                    path.emplace_back(*last);
+                    continue;
+                }
+                if (const auto* curve = std::get_if<geo::Bezier2d>(&edge)) {
+                    curves.sides.push_back(before + pathLoop(path).edges.size());
+                    curves.curves.push_back(*curve);
+                }
+                for (const Point2d& point : curveVertices(edge, maxError)) {
+                    last = rounded(point);
+                    path.emplace_back(*last);
+                }
+            }
+        }
+        before += vertexCount(pathLoop(path).edges);
+        return path;
+    }
+
+    /// The outlines of `zone` as they are written, each as writtenPath() has it.
+    [[nodiscard]] inline WrittenOutlines writtenOutlines(const board::ZoneItem& zone, double maxError) {
         WrittenOutlines out;
         std::size_t before = 0;
         for (const auto& polygon : zone.polygons) {
-            if (!hasCurves(polygon.shape)) {
-                auto& path = out.paths.emplace_back(shapePath(polygon.shape));
-                before += vertexCount(pathLoop(path).edges);
-                continue;
-            }
-            std::vector<PathElement> path;
-            std::optional<Point2d> last;
-            for (const auto& loop : polygon.shape.loops) {
-                for (const auto& edge : loop.edges) {
-                    if (const auto* arc = std::get_if<geo::Arc2d>(&edge)) {
-                        const PathArc points = arcPoints(*arc);
-                        path.emplace_back(points);
-                        last = points.end;
-                        continue;
-                    }
-                    const Point2d start = rounded(geo::BRep2d::startPoint(edge));
-                    if (!last || *last != start) {
-                        path.emplace_back(start);
-                    }
-                    if (const auto* line = std::get_if<geo::Line2d>(&edge)) {
-                        last = rounded(line->end);
-                        path.emplace_back(*last);
-                        continue;
-                    }
-                    if (const auto* curve = std::get_if<geo::Bezier2d>(&edge)) {
-                        out.curves.sides.push_back(before + pathLoop(path).edges.size());
-                        out.curves.curves.push_back(*curve);
-                    }
-                    for (const Point2d& point : curveVertices(edge, maxError)) {
-                        last = rounded(point);
-                        path.emplace_back(*last);
-                    }
-                }
-            }
-            before += vertexCount(pathLoop(path).edges);
-            out.paths.push_back(std::move(path));
+            out.paths.push_back(writtenPath(polygon.shape, maxError, before, out.curves));
         }
         return out;
     }
 
-    /// Puts each of `curves` in `polygons`, as read from a file, in place of the lines that stand
+    /// The outline of a polygon graphic as it is written, likewise.
+    [[nodiscard]] inline WrittenOutlines writtenOutlines(const geo::BRep2d& polygon, double maxError) {
+        WrittenOutlines out;
+        std::size_t before = 0;
+        out.paths.push_back(writtenPath(polygon, maxError, before, out.curves));
+        return out;
+    }
+
+    /// Puts each of `curves` in `outlines`, as read from a file, in place of the lines that stand
     /// for it.  Those lines must go through exactly the points writtenOutlines() would put on the
     /// curve, for some number of them: one whose vertices were moved, added or taken away since is
     /// left as the lines there are, and its curve dropped.
-    inline void restoreCurves(std::vector<board::ZonePolygon>& polygons, const ZoneCurves& curves) {
+    inline void restoreCurves(const std::vector<geo::BRep2d*>& outlines, const ZoneCurves& curves) {
         std::vector<std::pair<std::size_t, const geo::Bezier2d*>> found;
         for (std::size_t i = 0; i < curves.sides.size(); ++i) {
             found.emplace_back(curves.sides[i], &curves.curves[i]);
@@ -153,11 +167,11 @@ namespace qicad::detail {
         const auto same = [](const Point2d& a, const Point2d& b) { return (a - b).magnitude() <= curveMatchTolerance; };
         std::size_t before = 0;
         auto next = found.begin();
-        for (auto& polygon : polygons) {
-            if (polygon.shape.loops.size() != 1) {
+        for (geo::BRep2d* outline : outlines) {
+            if (outline->loops.size() != 1) {
                 continue;
             }
-            auto& edges = polygon.shape.loops.front().edges;
+            auto& edges = outline->loops.front().edges;
             const std::size_t count = vertexCount(edges);
             const auto own = next;
             next = std::find_if(own, found.end(), [&](const auto& each) { return each.first >= before + count; });

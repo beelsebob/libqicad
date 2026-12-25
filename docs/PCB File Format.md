@@ -1904,11 +1904,11 @@ mirror `hatch_orientation`, `thieving.orientation`, or a `hatch_position`
 coordinate; those stored values are unchanged.  The same is true when moving
 or rotating a zone, or moving or rotating its parent footprint.
 
-#### Zone data held in an embedded file
+#### Zone and polygon data held in an embedded file
 
 *A convention of this library, not of KiCad.* A zone here may have Bézier
-curves in its outline, and two settings, that the format has no place for. A
-board's file holds them in a file embedded in the board (see "Embedded
+curves in its outline, and two settings, that the format has no place for; and a
+`gr_poly` may have such curves too. A board's file holds them in a file embedded in the board (see "Embedded
 resources"), named `qicad_metadata.json` and of type `other`. KiCad keeps it
 when it saves the board, though it replaces the board's properties with its
 project's text variables where it has a project. It holds:
@@ -1931,12 +1931,17 @@ project's text variables where it has a project. It holds:
       "thermal_spoke_count": 3,
       "further_hatch_gaps": [2.0, 0.75]
     }
+  },
+  "polygon_curves": {
+    "GR-POLY-UUID": [ ... ]
   }
 }
 ```
 
-Each member is there only when a zone has something for it. What is of a zone
-with no UUID, or in a footprint, is not written.
+Each member is there only when a zone or polygon has something for it. What is of
+one with no UUID, or in a footprint, is not written. `polygon_curves` holds the
+curves of each `gr_poly` just as `zone_curves` does those of a zone with one
+`polygon` record.
 
 `thermal_spoke_count` is how many spokes a thermal relief of the zone has,
 evenly round it from the pad's spoke angle: a positive integer, four when
@@ -1963,7 +1968,7 @@ place. If there is one, the curve replaces the lines. If not, the outline has
 been edited since: the curve is dropped and the lines are the outline. Curves
 are checked one by one, and one that lacks a member is dropped too.
 
-`zone_curves` and `zone_settings` are taken out of the file once read, and the
+`zone_curves`, `zone_settings` and `polygon_curves` are taken out of the file once read, and the
 file is then no embedded file of the board unless it holds other members, which
 are kept. The Zstandard frame this library writes holds the text in
 raw blocks, uncompressed, so that the same data always make the same file.

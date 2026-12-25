@@ -49,7 +49,9 @@ namespace qicad::board {
     ///     toward the end, so the end lies on the local x axis
     ///   `arc`: an Arc2d through its start, mid and end
     ///   `poly`: a BRep2d of one closed loop, of lines and the `arc` records of
-    ///     its `pts` (comments in `pts` are dropped)
+    ///     its `pts` (comments in `pts` are dropped).  In memory it may have curves of
+    ///     any kind: they are written, and a board's own polygons' Béziers kept,
+    ///     as ZonePolygon has it
     ///   `curve`: a Bezier2d
     ///   `ellipse`: an Ellipse2d, its radii the major and minor radius
     ///   `ellipse_arc`: an EllipseArc2d, swept from start_angle to end_angle

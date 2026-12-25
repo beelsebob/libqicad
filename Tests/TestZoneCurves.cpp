@@ -1,5 +1,5 @@
 /// @file
-/// Zones whose outlines have Bézier curves: written as lines with the curves in the board's embedded
+/// Zones and polygons whose outlines have Bézier curves: written as lines with the curves in the board's embedded
 /// metadata, and read back as curves while the lines are still theirs.
 #include <algorithm>
 #include <cmath>
@@ -17,6 +17,7 @@
 #include "Detail/ZoneCurves.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/ShapeItem.hpp"
 #include "QiCad/Board/ZoneItem.hpp"
 #include "QiCad/Geometry/Arc.hpp"
 #include "QiCad/Geometry/BRep.hpp"
@@ -241,7 +242,7 @@ TEST_CASE("zone curves: what is not one is dropped") {
     CHECK_EQ(left("\"point_1_x\":3.3", "\"point_1_x\":\"3.3\""), 1U);
     CHECK_EQ(left("\"point_1_x\":3.3", "\"other\":3.3"), 1U);
     CHECK_EQ(left(uuid, "a0000000-0000-4000-8000-000000000009"), 0U);
-    for (const std::string all : {std::string("{}"), std::string("{\"zone_curves\":[]}"), "{\"zone_curves\":{\"" + uuid + "\":3}}", "{\"zone_curves\":{\"" + uuid + "\":[3,{}]}}"}) {
+    for (const std::string& all : {std::string("{}"), std::string("{\"zone_curves\":[]}"), "{\"zone_curves\":{\"" + uuid + "\":3}}", "{\"zone_curves\":{\"" + uuid + "\":[3,{}]}}"}) {
         CHECK_EQ(curvesIn(parsed(withMetadata(text, all))), 0U);
     }
 }
@@ -292,4 +293,76 @@ TEST_CASE("zone curves: a footprint's are written as lines wherever it is") {
         CHECK(zone.polygons.front().shape.loops.front().edges.size() > 10);
         CHECK(std::abs(zone.polygons.front().shape.signedArea() - curved().signedArea()) < 0.1);
     }
+}
+
+namespace {
+
+    /// A board of one graphic polygon with the outline `shape`.
+    qicad::Board boardWithPolygon(const BRep2d& shape) {
+        auto board = parsed(file("(gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (stroke (width 0) (type solid)) (fill yes) (layer \"F.Cu\") (uuid \"" + uuid + "\"))"));
+        auto polygon = qicad::get<qicad::board::ShapeItem>(board.items().front());
+        polygon.shape = shape;
+        REQUIRE_OK(board.transaction("Edit", [&](auto& m) { return m.replaceItem(board.itemIds().front(), polygon); }));
+        return board;
+    }
+
+    const BRep2d& polygonOf(const qicad::Board& board) {
+        return std::get<BRep2d>(qicad::get<qicad::board::ShapeItem>(board.items().front()).shape);
+    }
+
+    std::size_t polygonCurvesIn(const qicad::Board& board) {
+        const auto& edges = polygonOf(board).loops.at(0).edges;
+        return static_cast<std::size_t>(std::ranges::count_if(edges, [](const auto& edge) { return std::holds_alternative<Bezier2d>(edge); }));
+    }
+
+}  // namespace
+
+TEST_CASE("polygon curves: are written as lines with the curves beside them, and read back") {
+    const auto board = boardWithPolygon(curved());
+    for (const double maxError : {0.001, 0.005, 1.0}) {
+        const std::string text = written(board, maxError);
+        const auto read = parsed(text);
+        CHECK(polygonOf(read) == curved());
+        CHECK(read.embeddedFiles().empty());
+        CHECK_EQ(written(read, maxError), text);
+    }
+    const auto json = nlohmann::json::parse(metadata(written(board)));
+    CHECK_EQ(json.size(), 1U);
+    CHECK_EQ(json.at("polygon_curves").at(uuid).size(), 2U);
+    const auto plain = boardWithPolygon(outline({Line2d{{0, 0}, {5, 0}}, Line2d{{5, 0}, {5, 5}}, Line2d{{5, 5}, {0, 0}}}));
+    CHECK(written(plain).find("qicad_metadata") == std::string::npos);
+}
+
+TEST_CASE("polygon curves: are dropped when the vertices are no longer theirs") {
+    const std::string text = written(boardWithPolygon(curved()));
+    const auto edited = parsed(replaced(text, vertex(text, 5), "(xy 1 12)"));
+    CHECK_EQ(polygonCurvesIn(edited), 1U);
+    CHECK_EQ(polygonCurvesIn(parsed(written(edited))), 1U);
+    // Without the vertex that closes it, as another program may write it.
+    const auto closing = text.rfind("(xy 0 0)");
+    REQUIRE(closing != text.find("(xy 0 0)"));
+    CHECK(polygonOf(parsed(std::string(text).erase(closing, 8))) == curved());
+}
+
+TEST_CASE("polygon curves: are kept beside a zone's") {
+    const auto zone = boardWith({curved()});
+    auto both = boardWithPolygon(curved());
+    auto other = zoneOf(zone);
+    other.uuid() = qicad::Uuid("a0000000-0000-4000-8000-000000000002");
+    REQUIRE_OK(both.transaction("Add", [&](auto& m) { m.addItem(other); }));
+    const auto read = parsed(written(both));
+    CHECK_EQ(polygonCurvesIn(read), 2U);
+    CHECK_EQ(curvesIn(read), 2U);
+}
+
+TEST_CASE("polygon curves: a footprint's are written as lines") {
+    auto board = parsed(file("(footprint \"P\" (layer \"F.Cu\") (at 20 30 90) (fp_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (fill yes) (layer \"F.Cu\")))"));
+    auto footprint = qicad::get<qicad::board::FootprintInstanceItem>(board.items().front());
+    qicad::get<qicad::board::ShapeItem>(footprint.footprint.items.front()).shape = curved();
+    REQUIRE_OK(board.transaction("Edit", [&](auto& m) { return m.replaceItem(board.itemIds().front(), footprint); }));
+    const auto read = parsed(written(board));
+    const auto& polygon = qicad::get<qicad::board::ShapeItem>(qicad::get<qicad::board::FootprintInstanceItem>(read.items().front()).footprint.items.front());
+    const auto& shape = std::get<BRep2d>(polygon.shape);
+    CHECK(shape.loops.front().edges.size() > 10);
+    CHECK(std::abs(shape.signedArea() - curved().signedArea()) < 0.1);
 }

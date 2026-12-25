@@ -23,6 +23,7 @@ namespace qicad::detail {
         using Json = nlohmann::ordered_json;
 
         constexpr const char* zoneCurves = "zone_curves";
+        constexpr const char* polygonCurves = "polygon_curves";
         constexpr const char* sideIndex = "side_index";
         constexpr const char* zoneSettings = "zone_settings";
         constexpr const char* spokeCount = "thermal_spoke_count";
@@ -131,10 +132,10 @@ namespace qicad::detail {
 
     }  // namespace
 
-    std::vector<EmbeddedFileEntry> withZoneMetadata(std::vector<EmbeddedFileEntry> files, const std::vector<ZoneMetadata>& zones) {
+    std::vector<EmbeddedFileEntry> withMetadata(std::vector<EmbeddedFileEntry> files, const BoardFileMetadata& metadata) {
         Json curves = Json::object();
         Json settings = Json::object();
-        for (const ZoneMetadata& zone : zones) {
+        for (const ZoneMetadata& zone : metadata.zones) {
             if (!zone.curves.curves.empty()) {
                 curves[zone.uuid] = jsonOf(zone.curves);
             }
@@ -149,7 +150,13 @@ namespace qicad::detail {
                 settings[zone.uuid] = std::move(own);
             }
         }
-        if (curves.empty() && settings.empty()) {
+        Json polygons = Json::object();
+        for (const PolygonMetadata& polygon : metadata.polygons) {
+            if (!polygon.curves.curves.empty()) {
+                polygons[polygon.uuid] = jsonOf(polygon.curves);
+            }
+        }
+        if (curves.empty() && settings.empty() && polygons.empty()) {
             return files;
         }
         const auto held = metadataFile(files);
@@ -163,6 +170,9 @@ namespace qicad::detail {
         if (!settings.empty()) {
             root[zoneSettings] = std::move(settings);
         }
+        if (!polygons.empty()) {
+            root[polygonCurves] = std::move(polygons);
+        }
         if (held != files.end()) {
             *held = fileOf(root);
         } else {
@@ -171,35 +181,37 @@ namespace qicad::detail {
         return files;
     }
 
-    std::vector<ZoneMetadata> takeZoneMetadata(std::vector<EmbeddedFileEntry>& files) {
-        std::vector<ZoneMetadata> out;
+    BoardFileMetadata takeMetadata(std::vector<EmbeddedFileEntry>& files) {
+        BoardFileMetadata out;
         const auto held = metadataFile(files);
         if (held == files.end()) {
             return out;
         }
         auto root = objectIn(std::get<EmbeddedFile>(*held));
-        if (!root || (!root->contains(zoneCurves) && !root->contains(zoneSettings))) {
+        if (!root || (!root->contains(zoneCurves) && !root->contains(zoneSettings) && !root->contains(polygonCurves))) {
             return out;
         }
-        // Each member of the object named `name`, with the zone it is for; then without the object.
-        const auto take = [&](const char* name, const auto& read) {
-            const auto zones = root->find(name);
-            if (zones == root->end()) {
+        // Each member of the object named `name`, with what it is for, of those in `all`; then without the object.
+        const auto take = [&](const char* name, auto& all, const auto& read) {
+            const auto members = root->find(name);
+            if (members == root->end()) {
                 return;
             }
-            if (zones->is_object()) {
-                for (const auto& [uuid, value] : zones->items()) {
-                    auto zone = std::ranges::find(out, uuid, &ZoneMetadata::uuid);
-                    if (zone == out.end()) {
-                        zone = out.insert(out.end(), ZoneMetadata{uuid, {}, {}, {}});
+            if (members->is_object()) {
+                for (const auto& [uuid, value] : members->items()) {
+                    auto own = std::ranges::find_if(all, [&](const auto& each) { return each.uuid == uuid; });
+                    if (own == all.end()) {
+                        own = all.emplace(all.end());
+                        own->uuid = uuid;
                     }
-                    read(value, *zone);
+                    read(value, *own);
                 }
             }
-            root->erase(zones);
+            root->erase(members);
         };
-        take(zoneCurves, [](const Json& value, ZoneMetadata& zone) { zone.curves = curvesIn(value); });
-        take(zoneSettings, readSettings);
+        take(zoneCurves, out.zones, [](const Json& value, ZoneMetadata& zone) { zone.curves = curvesIn(value); });
+        take(zoneSettings, out.zones, readSettings);
+        take(polygonCurves, out.polygons, [](const Json& value, PolygonMetadata& polygon) { polygon.curves = curvesIn(value); });
         if (root->empty()) {
             files.erase(held);
         } else {
