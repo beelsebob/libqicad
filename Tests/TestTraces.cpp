@@ -205,3 +205,30 @@ TEST_CASE("traces: a bus with only one trace left is none, and what a trace of o
     REQUIRE(left);
     CHECK(busSizes(*left).empty());
 }
+
+TEST_CASE("traces: what a bus's meanders are like is kept") {
+    auto board = bussed(stitched(parsed(two)));
+    const qicad::board::BusMeanders meanders{1.5, 3.25, qicad::board::BusMeanders::Sides::Left, qicad::board::BusMeanders::Style::SlantedRound};
+    auto items = board.items();
+    for (auto& item : items) {
+        if (auto* segment = qicad::getIf<qicad::board::SegmentItem>(&item)) {
+            segment->trace->meanders = meanders;
+        }
+    }
+    REQUIRE_OK(board.transaction("Meanders", [&](auto& m) -> qicad::Result<void> {
+        m.setItems(items);
+        return {};
+    }));
+    const std::string text = written(board);
+    auto again = qicad::Board::parse(text);
+    REQUIRE(again);
+    CHECK(again->embeddedFiles().empty());
+    CHECK(busSizes(*again) == Sizes({2}));
+    for (const auto& item : again->items()) {
+        if (const auto* segment = qicad::getIf<qicad::board::SegmentItem>(&item)) {
+            REQUIRE(segment->trace);
+            CHECK(segment->trace->meanders == meanders);
+        }
+    }
+    CHECK_EQ(written(*again), text);
+}

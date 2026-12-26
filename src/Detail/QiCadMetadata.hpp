@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "Detail/ZoneCurves.hpp"
+#include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Board/ViaArray.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
 
@@ -53,6 +55,8 @@ namespace qicad::detail {
         std::vector<std::vector<std::string>> traces;
         /// Of each bus, the UUID of a track of each of its traces.
         std::vector<std::vector<std::string>> buses;
+        /// The meanders of those that have their own, by the first UUID of each.
+        std::map<std::string, board::BusMeanders> busMeanders;
     };
 
     /// `files` with `metadata` in their metadata file, which is added if there is none, and keeps

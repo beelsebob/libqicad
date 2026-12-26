@@ -4071,7 +4071,9 @@ namespace qicad::detail::pcb {
 
         /// Makes buses of the traces of `items` that `lists` name, each by one of its tracks.  Those no longer there are left out,
         /// and one left with less than two is none.
-        void restoreBuses(std::vector<board::Item>& items, const std::vector<std::vector<std::string>>& lists) {
+        /// `meanders` are those of the buses, by the first of each list.
+        void restoreBuses(std::vector<board::Item>& items, const std::vector<std::vector<std::string>>& lists,
+                          const std::map<std::string, board::BusMeanders>& meanders) {
             if (lists.empty()) {
                 return;
             }
@@ -4106,6 +4108,7 @@ namespace qicad::detail::pcb {
                 }
                 taken.insert(bus.begin(), bus.end());
                 const Uuid own = newUuid();
+                const auto its = meanders.find(list.front());
                 for (const std::size_t trace : bus) {
                     for (const auto& piece : traces[trace].pieces) {
                         withTrack(piece.item, [&](auto& track) {
@@ -4114,6 +4117,9 @@ namespace qicad::detail::pcb {
                                 track.trace = board::TracePlace{newUuid()};
                             }
                             track.trace->bus = own;
+                            if (its != meanders.end()) {
+                                track.trace->meanders = its->second;
+                            }
                         });
                     }
                 }
@@ -4543,7 +4549,7 @@ namespace qicad::detail::pcb {
         const detail::BoardFileMetadata metadata = detail::takeMetadata(board.embeddedFiles);
         restoreViaArrays(board.items, metadata.viaArrays);
         restoreTraces(board.items, metadata.traces);
-        restoreBuses(board.items, metadata.buses);
+        restoreBuses(board.items, metadata.buses, metadata.busMeanders);
         for (const auto& held : metadata.polygons) {
             for (auto& item : board.items) {
                 auto* graphic = qicad::getIf<board::ShapeItem>(&item);

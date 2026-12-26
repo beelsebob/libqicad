@@ -20,6 +20,21 @@
 
 namespace qicad::board {
 
+    /// What the meanders that make the traces of a bus as long as each other are to be like.
+    struct BusMeanders {
+        /// Which sides of a trace they go to, as it goes along: `Either` is one side of each trace, whichever has room.
+        enum class Sides { Left, Right, Either, Both };
+        /// The angle they turn by, and whether on arcs.
+        enum class Style { Slanted, SlantedRound, Square, SquareRound };
+
+        double furthest = 4.0;  ///< How far from the line of the trace they go at the most, in millimetres.
+        double longest = 5.0;   ///< How far along it each goes at the most, from where it leaves that to where it is back.
+        Sides sides = Sides::Both;
+        Style style = Style::SquareRound;
+
+        friend bool operator==(const BusMeanders&, const BusMeanders&) = default;
+    };
+
     /// Which trace a track is a piece of, and where in it.  This library's own: the board format
     /// has only the tracks (see Traces.hpp).
     struct TracePlace {
@@ -27,6 +42,8 @@ namespace qicad::board {
         double order = 0.0;  ///< Pieces follow each other by this, lowest first.
         /// The bus the trace is of: the same for every piece of each of its traces, and not kept by files.
         std::optional<Uuid> bus = std::nullopt;
+        /// The meanders of that bus, if they aren't as usual: the same for every piece of each of its traces.
+        std::optional<BusMeanders> meanders = std::nullopt;
 
         friend bool operator==(const TracePlace&, const TracePlace&) = default;
     };

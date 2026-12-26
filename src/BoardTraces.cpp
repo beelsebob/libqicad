@@ -250,11 +250,17 @@ namespace qicad::board {
             }
             const Uuid trace = newUuid();
             std::optional<Uuid> bus;
+            std::optional<BusMeanders> meanders;
             for (const std::size_t index : run) {
-                withTrack(items[index], [&](const auto& track) { bus = bus || !track.trace ? bus : track.trace->bus; });
+                withTrack(items[index], [&](const auto& track) {
+                    if (!bus && track.trace && track.trace->bus) {
+                        bus = track.trace->bus;
+                        meanders = track.trace->meanders;
+                    }
+                });
             }
             for (std::size_t i = 0; i < run.size(); ++i) {
-                withTrack(items[run[i]], [&](auto& track) { track.trace = TracePlace{trace, static_cast<double>(i), bus}; });
+                withTrack(items[run[i]], [&](auto& track) { track.trace = TracePlace{trace, static_cast<double>(i), bus, meanders}; });
                 given.push_back(run[i]);
             }
         };

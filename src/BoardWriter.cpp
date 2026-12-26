@@ -1789,7 +1789,8 @@ namespace qicad::detail::pcb {
         }
 
         /// Of each bus among `items`, the UUID of the first track of each of its traces.
-        std::vector<std::vector<std::string>> busesOf(const std::vector<board::Item>& items) {
+        /// Of those with meanders of their own, those go in `meanders`.
+        std::vector<std::vector<std::string>> busesOf(const std::vector<board::Item>& items, std::map<std::string, board::BusMeanders>& meanders) {
             std::vector<std::vector<std::string>> out;
             const auto traces = board::traces(items);
             for (const auto& bus : board::buses(items, traces)) {
@@ -1802,6 +1803,11 @@ namespace qicad::detail::pcb {
                     }
                 }
                 if (uuids.size() > 1) {
+                    const auto& first = items[traces[bus.front()].pieces.front().item];
+                    const auto* segment = qicad::getIf<board::SegmentItem>(&first);
+                    if (const auto& place = segment ? segment->trace : qicad::get<board::TrackArcItem>(first).trace; place && place->meanders) {
+                        meanders[uuids.front()] = *place->meanders;
+                    }
                     out.push_back(std::move(uuids));
                 }
             }
@@ -1948,7 +1954,7 @@ namespace qicad::detail::pcb {
         detail::BoardFileMetadata metadata;
         metadata.viaArrays = viaArraysOf(board.items());
         metadata.traces = tracesOf(board.items());
-        metadata.buses = busesOf(board.items());
+        metadata.buses = busesOf(board.items(), metadata.busMeanders);
         for (const auto& item : board.items()) {
             if (const auto* graphic = qicad::getIf<board::ShapeItem>(&item)) {
                 const auto* polygon = std::get_if<geo::BRep2d>(&graphic->shape);
