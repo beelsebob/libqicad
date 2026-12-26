@@ -1380,7 +1380,12 @@ namespace qicad::detail::pcb {
                 static constexpr std::array<std::string_view, 4> levels = {"L", "M", "Q", "H"};
                 List l("barcode");
                 optBool(l, "locked", b.locked());
-                l.add(placement(b.position()));
+                // KiCad can't read one without its angle, even of zero.
+                List at("at");
+                num(at, b.position().position.x());
+                num(at, b.position().position.y());
+                num(at, b.position().angle.degrees());
+                l.add(std::move(at));
                 optString(l, "layer", b.layer());
                 l.add(pointForm("size", b.size));
                 optString(l, "text", b.text);

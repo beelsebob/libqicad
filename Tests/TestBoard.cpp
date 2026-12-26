@@ -920,6 +920,13 @@ TEST_CASE("board: barcodes, constraints, grid items, and drill charts and maps")
     expectError(board("(constraint (type coincident) (members (member \"a\" start 1)))", "20261018"), qicad::ErrorCode::InvalidValue, "vertex");
     expectError(board("(barcode (type ean))", "20261018"), qicad::ErrorCode::InvalidValue, "ean");
 
+    // One that isn't turned is written with its angle all the same: KiCad can't read it without.
+    const auto level = qicad::Board::parse(board(R"((barcode (at 5 6) (layer "F.SilkS") (size 4 3) (text "ABC") (text_height 1) (type qr) (uuid "b1")))"));
+    REQUIRE_OK(level);
+    const auto levelText = level->serialize();
+    REQUIRE(levelText.has_value());
+    CHECK(levelText->find("(at 5 6 0)") != std::string::npos);
+
     // Barcodes are in the written format and are written back as read.
     const auto current = qicad::Board::parse(board(R"((barcode (at 5 6 90) (layer "F.SilkS") (size 4 3) (text "ABC") (text_height 1) (type datamatrix)
         (hide no) (knockout no) (margins 0.5 0.25) (uuid "b1")))"));
