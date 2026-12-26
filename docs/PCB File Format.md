@@ -1952,7 +1952,7 @@ project's text variables where it has a project. It holds:
     ["SEGMENT-UUID", "SEGMENT-UUID"]
   ],
   "bus_meanders": {
-    "SEGMENT-UUID": { "furthest": 4.0, "longest": 5.0, "sides": "both", "style": "square_round" }
+    "SEGMENT-UUID": { "furthest": 4.0, "longest": 5.0, "shortest": 0.0, "sides": "both", "style": "square_round" }
   }
 }
 ```
@@ -1992,10 +1992,12 @@ earlier list, is left out, and a bus left with fewer than two is none.
 `bus_meanders` holds what the meanders that make the traces of a bus as long as
 each other are to be like, by the first UUID in the bus's list, for those where
 that has been set. They go no more than `furthest` from the line of the trace,
-and each no more than `longest` along it, in millimetres; to its `left` or
-`right`, to `either`, the same all along a trace, or to `both`; and turn by 45°,
-`slanted`, or 90°, `square`, on arcs if `_round`. What is missing or can't be is
-as above. The meanders themselves are ordinary tracks.
+and each no more than `longest` along it, in millimetres. Each goes no less than
+`shortest` along it, and nor does the trace itself between one and the next unless
+it crosses straight over; nought is as short as its width has them. They go to
+its `left` or `right`, to `either`, the same all along a trace, or to `both`; and
+turn by 45°, `slanted`, or 90°, `square`, on arcs if `_round`. What is missing or
+can't be is as above. The meanders themselves are ordinary tracks.
 
 `thermal_spoke_count` is how many spokes a thermal relief of the zone has,
 evenly round it from the pad's spoke angle: a positive integer, four when

@@ -375,6 +375,7 @@ namespace qicad::detail {
             for (const auto& [uuid, meanders] : metadata.busMeanders) {
                 all[uuid] = {{"furthest", meanders.furthest},
                              {"longest", meanders.longest},
+                             {"shortest", meanders.shortest},
                              {"sides", sideNames.at(static_cast<std::size_t>(meanders.sides))},
                              {"style", styleNames.at(static_cast<std::size_t>(meanders.style))}};
             }
@@ -459,6 +460,7 @@ namespace qicad::detail {
                     };
                     number("furthest", meanders.furthest);
                     number("longest", meanders.longest);
+                    number("shortest", meanders.shortest);
                     named("sides", sideNames, meanders.sides);
                     named("style", styleNames, meanders.style);
                     out.busMeanders[uuid] = meanders;

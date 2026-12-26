@@ -31,6 +31,7 @@ namespace qicad::board {
         double longest = 5.0;   ///< How far along it each goes at the most, from where it leaves that to where it is back.
         Sides sides = Sides::Both;
         Style style = Style::SquareRound;
+        double shortest = 0.0;  ///< How far along it each goes at the least, and the trace itself from one to the next; nought for as short as the trace's width has it.
 
         friend bool operator==(const BusMeanders&, const BusMeanders&) = default;
     };

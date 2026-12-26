@@ -208,7 +208,7 @@ TEST_CASE("traces: a bus with only one trace left is none, and what a trace of o
 
 TEST_CASE("traces: what a bus's meanders are like is kept") {
     auto board = bussed(stitched(parsed(two)));
-    const qicad::board::BusMeanders meanders{1.5, 3.25, qicad::board::BusMeanders::Sides::Left, qicad::board::BusMeanders::Style::SlantedRound};
+    const qicad::board::BusMeanders meanders{1.5, 3.25, qicad::board::BusMeanders::Sides::Left, qicad::board::BusMeanders::Style::SlantedRound, 1.25};
     auto items = board.items();
     for (auto& item : items) {
         if (auto* segment = qicad::getIf<qicad::board::SegmentItem>(&item)) {
