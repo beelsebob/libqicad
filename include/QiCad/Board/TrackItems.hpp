@@ -20,6 +20,15 @@
 
 namespace qicad::board {
 
+    /// Which trace a track is a piece of, and where in it.  This library's own: the board format
+    /// has only the tracks (see Traces.hpp).
+    struct TracePlace {
+        Uuid trace;          ///< The same for every piece of a trace; not kept by files.
+        double order = 0.0;  ///< Pieces follow each other by this, lowest first.
+
+        friend bool operator==(const TracePlace&, const TracePlace&) = default;
+    };
+
     /// `segment`: a straight track.  Its start is its position, and `end` is
     /// held relative to it.
     struct SegmentItem : PlacedItem, ParentedItem {
@@ -37,6 +46,7 @@ namespace qicad::board {
         std::optional<std::string> maskLayer;
         /// `(solder_mask_margin LENGTH)`: how far its opening in the mask grows beyond its copper.
         std::optional<double> solderMaskMargin;
+        std::optional<TracePlace> trace;  ///< The trace it is a piece of; none for a track no one has given one.
 
         /// Where the track starts, in the frame that holds it: its position.
         [[nodiscard]] Point2d startPoint() const;
@@ -82,6 +92,7 @@ namespace qicad::board {
         std::optional<std::string> maskLayer;
         /// `(solder_mask_margin LENGTH)`: how far its opening in the mask grows beyond its copper.
         std::optional<double> solderMaskMargin;
+        std::optional<TracePlace> trace;  ///< The trace it is a piece of; none for a track no one has given one.
 
         /// Where the track starts, in the frame that holds it.  An end within a
         /// thousandth of a nanometre of a whole one, as files give them, is

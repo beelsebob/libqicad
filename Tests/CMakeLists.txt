@@ -113,6 +113,7 @@ add_executable(qicad_tests
     TestQrCode.cpp
     TestDataMatrix.cpp
     TestZoneFillJob.cpp
+    TestTraces.cpp
     TestViaArrays.cpp
     TestZoneCurves.cpp
     TestZoneFilling.cpp)

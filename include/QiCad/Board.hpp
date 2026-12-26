@@ -62,6 +62,7 @@
 #include "QiCad/Board/Outline.hpp"
 #include "QiCad/Board/Scene3d.hpp"
 #include "QiCad/Board/SchematicUpdate.hpp"
+#include "QiCad/Board/Traces.hpp"
 #include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/StackupTableItem.hpp"

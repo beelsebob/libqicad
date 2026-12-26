@@ -31,6 +31,7 @@ namespace qicad::detail {
         constexpr const char* spokeCount = "thermal_spoke_count";
         constexpr const char* hatchGaps = "further_hatch_gaps";
         constexpr const char* viaArrays = "via_arrays";
+        constexpr const char* traces = "traces";
 
         /// What the patterns and types of an array of vias are called, in the order of their enums.
         constexpr std::array<const char*, 2> patternNames = {"rectangular", "hexagonal"};
@@ -337,7 +338,7 @@ namespace qicad::detail {
                 arrays[array.uuid] = jsonOf(array);
             }
         }
-        if (curves.empty() && settings.empty() && polygons.empty() && arrays.empty()) {
+        if (curves.empty() && settings.empty() && polygons.empty() && arrays.empty() && metadata.traces.empty()) {
             return files;
         }
         const auto held = metadataFile(files);
@@ -357,6 +358,9 @@ namespace qicad::detail {
         if (!arrays.empty()) {
             root[viaArrays] = std::move(arrays);
         }
+        if (!metadata.traces.empty()) {
+            root[traces] = metadata.traces;
+        }
         if (held != files.end()) {
             *held = fileOf(root);
         } else {
@@ -372,7 +376,7 @@ namespace qicad::detail {
             return out;
         }
         auto root = objectIn(std::get<EmbeddedFile>(*held));
-        if (!root || std::ranges::none_of(std::array{zoneCurves, zoneSettings, polygonCurves, viaArrays}, [&](const char* name) { return root->contains(name); })) {
+        if (!root || std::ranges::none_of(std::array{zoneCurves, zoneSettings, polygonCurves, viaArrays, traces}, [&](const char* name) { return root->contains(name); })) {
             return out;
         }
         // Each member of the object named `name`, with what it is for, of those in `all`; then without the object.
@@ -397,6 +401,16 @@ namespace qicad::detail {
         take(zoneSettings, out.zones, readSettings);
         take(polygonCurves, out.polygons, [](const Json& value, PolygonMetadata& polygon) { polygon.curves = curvesIn(value); });
         take(viaArrays, out.viaArrays, readViaArray);
+        if (const auto lists = root->find(traces); lists != root->end()) {
+            if (lists->is_array()) {
+                for (const Json& trace : *lists) {
+                    if (trace.is_array() && std::ranges::all_of(trace, [](const Json& uuid) { return uuid.is_string(); })) {
+                        out.traces.push_back(trace.get<std::vector<std::string>>());
+                    }
+                }
+            }
+            root->erase(lists);
+        }
         if (root->empty()) {
             files.erase(held);
         } else {

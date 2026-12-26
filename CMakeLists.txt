@@ -314,6 +314,7 @@ add_library(qicad
     src/BoardStandaloneRules.cpp
     src/BoardSvg.cpp
     src/BoardText.cpp
+    src/BoardTraces.cpp
     src/BoardWriter.cpp
     src/Bounds.cpp
     src/Calculator.cpp

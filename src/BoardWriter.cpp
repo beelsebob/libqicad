@@ -1766,6 +1766,28 @@ namespace qicad::detail::pcb {
             return out;
         }
 
+        /// The UUIDs of the tracks of each trace among `items` that has more than one, in order.
+        std::vector<std::vector<std::string>> tracesOf(const std::vector<board::Item>& items) {
+            std::vector<std::vector<std::string>> out;
+            for (const auto& trace : board::traces(items)) {
+                if (trace.pieces.size() < 2) {
+                    continue;
+                }
+                std::vector<std::string> uuids;
+                for (const auto& piece : trace.pieces) {
+                    const auto* segment = qicad::getIf<board::SegmentItem>(&items[piece.item]);
+                    const auto& uuid = segment ? segment->uuid() : qicad::get<board::TrackArcItem>(items[piece.item]).uuid();
+                    if (uuid) {
+                        uuids.push_back(uuid->str());
+                    }
+                }
+                if (uuids.size() == trace.pieces.size()) {
+                    out.push_back(std::move(uuids));
+                }
+            }
+            return out;
+        }
+
     }  // namespace
 
     Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData, double maxError) {
@@ -1902,9 +1924,10 @@ namespace qicad::detail::pcb {
                 item);
         }
         Encoder::optBool(root, "embedded_fonts", board.embeddedFonts());
-        // What the format has no place for in a zone, a polygon or a group.
+        // What the format has no place for in a zone, a polygon, a group or a track.
         detail::BoardFileMetadata metadata;
         metadata.viaArrays = viaArraysOf(board.items());
+        metadata.traces = tracesOf(board.items());
         for (const auto& item : board.items()) {
             if (const auto* graphic = qicad::getIf<board::ShapeItem>(&item)) {
                 const auto* polygon = std::get_if<geo::BRep2d>(&graphic->shape);

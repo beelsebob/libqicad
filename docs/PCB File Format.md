@@ -1904,7 +1904,7 @@ mirror `hatch_orientation`, `thieving.orientation`, or a `hatch_position`
 coordinate; those stored values are unchanged.  The same is true when moving
 or rotating a zone, or moving or rotating its parent footprint.
 
-#### Zone and polygon data held in an embedded file
+#### Zone, polygon, via and track data held in an embedded file
 
 *A convention of this library, not of KiCad.* A zone here may have Bézier
 curves in its outline, and two settings, that the format has no place for; and a
@@ -1944,7 +1944,10 @@ project's text variables where it has a project. It holds:
       "outline": [ [ {"line": [10.0, 20.0, 15.0, 20.0]}, ... ] ],
       "vias": { "VIA-UUID": [10.5, 20.5] }
     }
-  }
+  },
+  "traces": [
+    ["SEGMENT-UUID", "ARC-UUID", "SEGMENT-UUID"]
+  ]
 }
 ```
 
@@ -1966,6 +1969,14 @@ one would break the board's rules, and `vias` says where each was as the file
 was written. When they are read all moved alike, the array moves with them, and
 takes any other setting they have all been given; when their number, settings or
 places otherwise differ, the group is left as an ordinary one.
+
+`traces` lists the traces of more than one track: the `segment` and `arc` records
+that are edited as one polyline, by UUID, in the order they run on from each
+other, whichever way round each is written. The records themselves are as KiCad
+has them, and a track in no list is one by itself. A list applies only if every
+track in it is there, in no earlier list, on the one layer and net, and each has
+an end within 0.01 mm of the last one's; otherwise it is dropped, and which
+tracks make a trace is for the reader to find (`board::stitchTraces()`).
 
 `thermal_spoke_count` is how many spokes a thermal relief of the zone has,
 evenly round it from the pad's spoke angle: a positive integer, four when
