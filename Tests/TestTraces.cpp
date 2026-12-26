@@ -138,3 +138,70 @@ TEST_CASE("traces: a track with no trace joins the one it runs on from") {
     }));
     CHECK(sizes(stitched(std::move(board))) == Sizes({3}));
 }
+
+namespace {
+
+    /// `board` with all its traces made one bus, those of one track too.
+    qicad::Board bussed(qicad::Board board) {
+        auto items = board.items();
+        const qicad::Uuid bus = qicad::newUuid();
+        for (auto& item : items) {
+            if (auto* segment = qicad::getIf<qicad::board::SegmentItem>(&item)) {
+                if (!segment->trace) {
+                    segment->trace = qicad::board::TracePlace{qicad::newUuid()};
+                }
+                segment->trace->bus = bus;
+            }
+        }
+        REQUIRE_OK(board.transaction("Bus", [&](auto& m) -> qicad::Result<void> {
+            m.setItems(items);
+            return {};
+        }));
+        return board;
+    }
+
+    /// How many traces are in each bus.
+    Sizes busSizes(const qicad::Board& board) {
+        const auto traces = qicad::board::traces(board.items());
+        Sizes out;
+        for (const auto& bus : qicad::board::buses(board.items(), traces)) {
+            out.push_back(bus.size());
+        }
+        return out;
+    }
+
+    const std::string two = segment(1, "0 0", "10 0", "D0") + segment(2, "10 0", "10 9", "D0") + segment(3, "0 1", "9 1", "D1");
+
+}  // namespace
+
+TEST_CASE("traces: buses are read back from the metadata, those of one track too") {
+    const std::string text = written(bussed(stitched(parsed(two))));
+    CHECK(text.find("(start 0 1)") != std::string::npos);
+    auto board = qicad::Board::parse(text);
+    REQUIRE(board);
+    CHECK(board->embeddedFiles().empty());
+    CHECK(sizes(*board) == Sizes({2, 1}));
+    CHECK(busSizes(*board) == Sizes({2}));
+    CHECK_EQ(written(*board), text);
+    CHECK(busSizes(stitched(parsed(two))).empty());
+}
+
+TEST_CASE("traces: a bus with only one trace left is none, and what a trace of one is joined to is of it") {
+    auto board = bussed(stitched(parsed(two)));
+    REQUIRE_OK(board.transaction("Add", [&](auto& m) -> qicad::Result<void> {
+        m.addItem(parsed(segment(4, "9 1", "9 9", "D1")).items().front());
+        return {};
+    }));
+    board = stitched(std::move(board));
+    CHECK(sizes(board) == Sizes({2, 2}));
+    CHECK(busSizes(board) == Sizes({2}));
+    std::string text = written(board);
+    for (const int gone : {3, 4}) {
+        const auto at = text.find("(uuid \"" + uuid(gone) + "\")");
+        REQUIRE(at != std::string::npos);
+        text.replace(at + 7, 1, "c");
+    }
+    auto left = qicad::Board::parse(text);
+    REQUIRE(left);
+    CHECK(busSizes(*left).empty());
+}

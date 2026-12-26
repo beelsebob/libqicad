@@ -25,6 +25,8 @@ namespace qicad::board {
     struct TracePlace {
         Uuid trace;          ///< The same for every piece of a trace; not kept by files.
         double order = 0.0;  ///< Pieces follow each other by this, lowest first.
+        /// The bus the trace is of: the same for every piece of each of its traces, and not kept by files.
+        std::optional<Uuid> bus = std::nullopt;
 
         friend bool operator==(const TracePlace&, const TracePlace&) = default;
     };

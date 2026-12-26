@@ -1947,6 +1947,9 @@ project's text variables where it has a project. It holds:
   },
   "traces": [
     ["SEGMENT-UUID", "ARC-UUID", "SEGMENT-UUID"]
+  ],
+  "buses": [
+    ["SEGMENT-UUID", "SEGMENT-UUID"]
   ]
 }
 ```
@@ -1977,6 +1980,11 @@ has them, and a track in no list is one by itself. A list applies only if every
 track in it is there, in no earlier list, on the one layer and net, and each has
 an end within 0.01 mm of the last one's; otherwise it is dropped, and which
 tracks make a trace is for the reader to find (`board::stitchTraces()`).
+
+`buses` lists the buses: traces that are selected and laid out together, each
+given by the UUID of any one of its tracks, which can be in no list of `traces`
+if it is all there is of its trace. A trace no longer there, or already in an
+earlier list, is left out, and a bus left with fewer than two is none.
 
 `thermal_spoke_count` is how many spokes a thermal relief of the zone has,
 evenly round it from the pad's spoke angle: a positive integer, four when

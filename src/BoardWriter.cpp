@@ -1788,6 +1788,26 @@ namespace qicad::detail::pcb {
             return out;
         }
 
+        /// Of each bus among `items`, the UUID of the first track of each of its traces.
+        std::vector<std::vector<std::string>> busesOf(const std::vector<board::Item>& items) {
+            std::vector<std::vector<std::string>> out;
+            const auto traces = board::traces(items);
+            for (const auto& bus : board::buses(items, traces)) {
+                std::vector<std::string> uuids;
+                for (const std::size_t trace : bus) {
+                    const auto& first = items[traces[trace].pieces.front().item];
+                    const auto* segment = qicad::getIf<board::SegmentItem>(&first);
+                    if (const auto& uuid = segment ? segment->uuid() : qicad::get<board::TrackArcItem>(first).uuid()) {
+                        uuids.push_back(uuid->str());
+                    }
+                }
+                if (uuids.size() > 1) {
+                    out.push_back(std::move(uuids));
+                }
+            }
+            return out;
+        }
+
     }  // namespace
 
     Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData, double maxError) {
@@ -1928,6 +1948,7 @@ namespace qicad::detail::pcb {
         detail::BoardFileMetadata metadata;
         metadata.viaArrays = viaArraysOf(board.items());
         metadata.traces = tracesOf(board.items());
+        metadata.buses = busesOf(board.items());
         for (const auto& item : board.items()) {
             if (const auto* graphic = qicad::getIf<board::ShapeItem>(&item)) {
                 const auto* polygon = std::get_if<geo::BRep2d>(&graphic->shape);

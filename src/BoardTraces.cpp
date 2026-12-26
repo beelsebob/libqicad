@@ -134,6 +134,28 @@ namespace qicad::board {
         return out;
     }
 
+    std::vector<std::vector<std::size_t>> buses(std::span<const Item> items, std::span<const Trace> traces) {
+        std::vector<std::vector<std::size_t>> out;
+        std::map<std::string, std::size_t> found;
+        for (std::size_t i = 0; i < traces.size(); ++i) {
+            for (const auto& piece : traces[i].pieces) {
+                std::optional<Uuid> bus;
+                withTrack(items[piece.item], [&](const auto& track) { bus = track.trace ? track.trace->bus : std::nullopt; });
+                if (!bus) {
+                    continue;
+                }
+                const auto at = found.try_emplace(bus->str(), out.size()).first->second;
+                if (at == out.size()) {
+                    out.emplace_back();
+                }
+                out[at].push_back(i);
+                break;
+            }
+        }
+        std::erase_if(out, [](const auto& bus) { return bus.size() < 2; });
+        return out;
+    }
+
     std::vector<std::size_t> stitchTraces(std::span<Item> items) {
         std::vector<std::size_t> given;
         const auto untraced = [](const Item& item) {
@@ -227,8 +249,12 @@ namespace qicad::board {
                 return;
             }
             const Uuid trace = newUuid();
+            std::optional<Uuid> bus;
+            for (const std::size_t index : run) {
+                withTrack(items[index], [&](const auto& track) { bus = bus || !track.trace ? bus : track.trace->bus; });
+            }
             for (std::size_t i = 0; i < run.size(); ++i) {
-                withTrack(items[run[i]], [&](auto& track) { track.trace = TracePlace{trace, static_cast<double>(i)}; });
+                withTrack(items[run[i]], [&](auto& track) { track.trace = TracePlace{trace, static_cast<double>(i), bus}; });
                 given.push_back(run[i]);
             }
         };
