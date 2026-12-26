@@ -1,8 +1,10 @@
 # The public API
 
 This is the reference for programs that use the `qicad` library: everything its
-headers declare for them. `README.md`, at the top of the checkout, says how to
-build the library, and `docs/Using the Library.md` shows the API in use.
+headers declare for them. The [README](https://github.com/beelsebob/libqicad/blob/main/README.md)
+says how to build the library, and
+[Using the Library](https://github.com/beelsebob/libqicad/blob/main/docs/Using%20the%20Library.md)
+shows the API in use.
 
 `#include <QiCad/KiCad.hpp>` includes every header; a program that wants less can
 include the headers named below. Everything is in the namespace `qicad`.
