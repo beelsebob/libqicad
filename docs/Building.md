@@ -117,3 +117,7 @@ cmake --build --preset release --target docs
 ```
 
 They are made, not kept in the repository. `docs/doxygen` has their settings and front pages.
+
+The public API's is also published at <https://beelsebob.github.io/libqicad/>:
+[`.github/workflows/docs.yml`](../.github/workflows/docs.yml) makes it afresh whenever `main`
+changes.

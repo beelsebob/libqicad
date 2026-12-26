@@ -1,0 +1,62 @@
+# Makes the public API's reference with Doxygen, and publishes it on GitHub
+# Pages, whenever main changes.  The repository's Pages source must be set to
+# "GitHub Actions" (Settings > Pages).
+name: Documentation
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and let one that has started finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  DOXYGEN_VERSION: 1.18.0
+  DOXYGEN_SHA256: 14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Ubuntu's own package is another version, which makes different pages.
+      - name: Install Doxygen
+        run: |
+          archive="$RUNNER_TEMP/doxygen.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/doxygen/doxygen/releases/download/Release_${DOXYGEN_VERSION//./_}/doxygen-$DOXYGEN_VERSION.linux.bin.tar.gz"
+          echo "$DOXYGEN_SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/doxygen-$DOXYGEN_VERSION/bin" >> "$GITHUB_PATH"
+
+      # What the docs target does for docs/api, without configuring the library
+      # and all that it needs.
+      - name: Make the reference
+        run: |
+          version=$(sed -nE '/^project\(/,/\)/s/^ *VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          test -n "$version"
+          QICAD_VERSION="$version" doxygen docs/doxygen/PublicAPI.doxyfile
+          test -f docs/api/index.html
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/api
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
