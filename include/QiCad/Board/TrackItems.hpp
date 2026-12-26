@@ -10,6 +10,7 @@
 #include "QiCad/Board/PadItem.hpp"
 #include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Board/Setup.hpp"
+#include "QiCad/Board/ViaArray.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/Geometry/Arc.hpp"
@@ -106,22 +107,6 @@ namespace qicad::board {
         /// side by half the track width.
         [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
-    };
-
-    /// Which layers a via is made to join.
-    enum class ViaType {
-        Through,  ///< No type atom.
-        Blind,    ///< `blind`: from an outer layer to an inner one.
-        Buried,   ///< `buried`: between inner layers.
-        Micro,    ///< `micro`: a microvia, between neighbouring layers.
-    };
-
-    /// `(layers START END)`: the copper layers a via runs between.
-    struct ViaLayers {
-        std::string start;  ///< The layer it starts at.
-        std::string end;    ///< The layer it ends at.
-
-        friend bool operator==(const ViaLayers&, const ViaLayers&) = default;
     };
 
     /// `(layer NAME (size DIAMETER))` in a via's padstack: the via's diameter

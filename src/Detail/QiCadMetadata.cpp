@@ -9,8 +9,10 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -28,6 +30,11 @@ namespace qicad::detail {
         constexpr const char* zoneSettings = "zone_settings";
         constexpr const char* spokeCount = "thermal_spoke_count";
         constexpr const char* hatchGaps = "further_hatch_gaps";
+        constexpr const char* viaArrays = "via_arrays";
+
+        /// What the patterns and types of an array of vias are called, in the order of their enums.
+        constexpr std::array<const char*, 2> patternNames = {"rectangular", "hexagonal"};
+        constexpr std::array<const char*, 4> viaTypeNames = {"through", "blind", "buried", "micro"};
 
         /// A curve's four points, in order.
         constexpr std::array<Point2d geo::Bezier2d::*, 4> curvePoints = {&geo::Bezier2d::start, &geo::Bezier2d::control1, &geo::Bezier2d::control2,
@@ -130,6 +137,174 @@ namespace qicad::detail {
             }
         }
 
+        /// Each loop of `outline`, as a list of its edges.  One that is no line, arc or Bézier is followed by lines.
+        Json jsonOf(const geo::BRep2d& outline) {
+            Json loops = Json::array();
+            for (const auto& loop : outline.loops) {
+                Json edges = Json::array();
+                const auto add = [&](const geo::BRep2d::Edge& edge) {
+                    if (const auto* line = std::get_if<geo::Line2d>(&edge)) {
+                        edges.push_back({{"line", {line->start.x(), line->start.y(), line->end.x(), line->end.y()}}});
+                    } else if (const auto* arc = std::get_if<geo::Arc2d>(&edge)) {
+                        edges.push_back({{"arc", {arc->center.x(), arc->center.y(), arc->radius, arc->start.degrees(), arc->sweep.degrees()}}});
+                    } else if (const auto* curve = std::get_if<geo::Bezier2d>(&edge)) {
+                        Json points = Json::array();
+                        for (const auto point : curvePoints) {
+                            points.push_back((curve->*point).x());
+                            points.push_back((curve->*point).y());
+                        }
+                        edges.push_back({{"bezier", std::move(points)}});
+                    } else {
+                        return false;
+                    }
+                    return true;
+                };
+                for (const auto& edge : loop.edges) {
+                    if (!add(edge)) {
+                        geo::BRep2d single;
+                        single.loops.emplace_back().edges.push_back(edge);
+                        for (const auto& flat : single.flattened(0.001).loops) {
+                            for (const auto& piece : flat.edges) {
+                                add(piece);
+                            }
+                        }
+                    }
+                }
+                loops.push_back(std::move(edges));
+            }
+            return loops;
+        }
+
+        /// `list` as `count` finite numbers, if it is that.
+        std::optional<std::vector<double>> numbersIn(const Json& list, std::size_t count) {
+            const auto finite = [](const Json& number) { return number.is_number() && std::isfinite(number.get<double>()); };
+            if (!list.is_array() || list.size() != count || !std::ranges::all_of(list, finite)) {
+                return std::nullopt;
+            }
+            return list.get<std::vector<double>>();
+        }
+
+        /// The edge `held` holds, if it holds one.
+        std::optional<geo::BRep2d::Edge> edgeIn(const Json& held) {
+            if (!held.is_object() || held.size() != 1) {
+                return std::nullopt;
+            }
+            const std::string& kind = held.begin().key();
+            const Json& value = held.begin().value();
+            if (kind == "line") {
+                if (const auto n = numbersIn(value, 4)) {
+                    return geo::Line2d{{(*n)[0], (*n)[1]}, {(*n)[2], (*n)[3]}};
+                }
+            } else if (kind == "arc") {
+                if (const auto n = numbersIn(value, 5); n && (*n)[2] > 0.0) {
+                    return geo::Arc2d{{(*n)[0], (*n)[1]}, (*n)[2], geo::Angled::degrees((*n)[3]), geo::Angled::degrees((*n)[4])};
+                }
+            } else if (kind == "bezier") {
+                if (const auto n = numbersIn(value, 8)) {
+                    return geo::Bezier2d{{(*n)[0], (*n)[1]}, {(*n)[2], (*n)[3]}, {(*n)[4], (*n)[5]}, {(*n)[6], (*n)[7]}};
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// The outline `held` holds; none unless every edge is one, and every loop is closed.
+        std::optional<geo::BRep2d> outlineIn(const Json& held) {
+            if (!held.is_array() || held.empty()) {
+                return std::nullopt;
+            }
+            geo::BRep2d out;
+            for (const Json& loop : held) {
+                if (!loop.is_array() || loop.empty()) {
+                    return std::nullopt;
+                }
+                auto& edges = out.loops.emplace_back().edges;
+                for (const Json& each : loop) {
+                    auto edge = edgeIn(each);
+                    if (!edge) {
+                        return std::nullopt;
+                    }
+                    edges.push_back(std::move(*edge));
+                }
+            }
+            return out.closed(1e-3) ? std::optional(std::move(out)) : std::nullopt;
+        }
+
+        Json jsonOf(const ViaArrayMetadata& held) {
+            const board::ViaArray& array = *held.array;
+            Json out = {
+                {"pattern", patternNames.at(static_cast<std::size_t>(array.pattern))},
+                {"first", {array.first.x(), array.first.y()}},
+                {"offset", {array.offset.x(), array.offset.y()}},
+                {"rotation", array.rotation},
+                {"type", viaTypeNames.at(static_cast<std::size_t>(array.type))},
+                {"size", array.size},
+                {"drill", array.drill},
+            };
+            if (array.layers) {
+                out["layers"] = {array.layers->start, array.layers->end};
+            }
+            out["net"] = array.net;
+            out["outline"] = jsonOf(array.outline);
+            Json vias = Json::object();
+            for (const auto& [uuid, at] : held.vias) {
+                // To the nanometre the board's own file has them to.
+                vias[uuid] = {std::round(at.x() * 1e6) / 1e6, std::round(at.y() * 1e6) / 1e6};
+            }
+            out["vias"] = std::move(vias);
+            return out;
+        }
+
+        /// Gives `out` what `held` holds of an array, if it is all there.
+        void readViaArray(const Json& held, ViaArrayMetadata& out) {
+            if (!held.is_object()) {
+                return;
+            }
+            const auto member = [&](const char* name) {
+                const auto found = held.find(name);
+                return found == held.end() ? Json() : *found;
+            };
+            const auto named = [&]<typename Enum, std::size_t count>(const char* name, const std::array<const char*, count>& names, Enum& to) {
+                const Json value = member(name);
+                const auto at = std::ranges::find_if(names, [&](const char* each) { return value == each; });
+                to = static_cast<Enum>(at - names.begin());
+                return at != names.end();
+            };
+            board::ViaArray array;
+            const auto first = numbersIn(member("first"), 2);
+            const auto offset = numbersIn(member("offset"), 2);
+            const auto numbers = numbersIn(Json::array({member("rotation"), member("size"), member("drill")}), 3);
+            auto outline = outlineIn(member("outline"));
+            const Json net = member("net");
+            const Json vias = member("vias");
+            if (!named("pattern", patternNames, array.pattern) || !named("type", viaTypeNames, array.type) || !first || !offset || !numbers ||
+                !outline || !net.is_string() || !vias.is_object() || (*numbers)[1] <= 0.0 || (*numbers)[2] <= 0.0) {
+                return;
+            }
+            // One that is nothing would lay out vias without end.
+            const bool hexagonal = array.pattern == board::ViaArrayPattern::Hexagonal;
+            if ((*offset)[0] <= 0.0 || (!hexagonal && (*offset)[1] <= 0.0)) {
+                return;
+            }
+            array.first = {(*first)[0], (*first)[1]};
+            array.offset = {(*offset)[0], (*offset)[1]};
+            array.rotation = (*numbers)[0];
+            array.size = (*numbers)[1];
+            array.drill = (*numbers)[2];
+            array.outline = std::move(*outline);
+            array.net = net.get<std::string>();
+            if (const Json layers = member("layers"); layers.is_array() && layers.size() == 2 && layers[0].is_string() && layers[1].is_string()) {
+                array.layers = board::ViaLayers{layers[0].get<std::string>(), layers[1].get<std::string>()};
+            }
+            for (const auto& [uuid, at] : vias.items()) {
+                const auto place = numbersIn(at, 2);
+                if (!place) {
+                    return;
+                }
+                out.vias.emplace_back(uuid, Point2d{(*place)[0], (*place)[1]});
+            }
+            out.array = std::move(array);
+        }
+
     }  // namespace
 
     std::vector<EmbeddedFileEntry> withMetadata(std::vector<EmbeddedFileEntry> files, const BoardFileMetadata& metadata) {
@@ -156,7 +331,13 @@ namespace qicad::detail {
                 polygons[polygon.uuid] = jsonOf(polygon.curves);
             }
         }
-        if (curves.empty() && settings.empty() && polygons.empty()) {
+        Json arrays = Json::object();
+        for (const ViaArrayMetadata& array : metadata.viaArrays) {
+            if (array.array) {
+                arrays[array.uuid] = jsonOf(array);
+            }
+        }
+        if (curves.empty() && settings.empty() && polygons.empty() && arrays.empty()) {
             return files;
         }
         const auto held = metadataFile(files);
@@ -173,6 +354,9 @@ namespace qicad::detail {
         if (!polygons.empty()) {
             root[polygonCurves] = std::move(polygons);
         }
+        if (!arrays.empty()) {
+            root[viaArrays] = std::move(arrays);
+        }
         if (held != files.end()) {
             *held = fileOf(root);
         } else {
@@ -188,7 +372,7 @@ namespace qicad::detail {
             return out;
         }
         auto root = objectIn(std::get<EmbeddedFile>(*held));
-        if (!root || (!root->contains(zoneCurves) && !root->contains(zoneSettings) && !root->contains(polygonCurves))) {
+        if (!root || std::ranges::none_of(std::array{zoneCurves, zoneSettings, polygonCurves, viaArrays}, [&](const char* name) { return root->contains(name); })) {
             return out;
         }
         // Each member of the object named `name`, with what it is for, of those in `all`; then without the object.
@@ -212,6 +396,7 @@ namespace qicad::detail {
         take(zoneCurves, out.zones, [](const Json& value, ZoneMetadata& zone) { zone.curves = curvesIn(value); });
         take(zoneSettings, out.zones, readSettings);
         take(polygonCurves, out.polygons, [](const Json& value, PolygonMetadata& polygon) { polygon.curves = curvesIn(value); });
+        take(viaArrays, out.viaArrays, readViaArray);
         if (root->empty()) {
             files.erase(held);
         } else {

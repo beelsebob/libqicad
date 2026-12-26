@@ -1734,6 +1734,33 @@ namespace qicad::detail::pcb {
             return f;
         }
 
+        /// What lays out each array of vias among `items`, and where its vias are.
+        std::vector<detail::ViaArrayMetadata> viaArraysOf(const std::vector<board::Item>& items) {
+            std::vector<detail::ViaArrayMetadata> out;
+            std::map<std::string, Point2d> places;
+            for (const auto& item : items) {
+                const auto* group = qicad::getIf<GroupItem>(&item);
+                if (!group || !group->uuid || !group->viaArray) {
+                    continue;
+                }
+                if (places.empty()) {
+                    for (const auto& other : items) {
+                        if (const auto* via = qicad::getIf<board::ViaItem>(&other); via && via->uuid()) {
+                            const auto at = via->position().position;
+                            places.emplace(via->uuid()->str(), Point2d{at.x(), at.y()});
+                        }
+                    }
+                }
+                auto& own = out.emplace_back(detail::ViaArrayMetadata{group->uuid->str(), group->viaArray, {}});
+                for (const auto& member : group->members) {
+                    if (const auto place = places.find(member.str()); place != places.end()) {
+                        own.vias.emplace_back(*place);
+                    }
+                }
+            }
+            return out;
+        }
+
     }  // namespace
 
     Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData, double maxError) {
@@ -1870,8 +1897,9 @@ namespace qicad::detail::pcb {
                 item);
         }
         Encoder::optBool(root, "embedded_fonts", board.embeddedFonts());
-        // What the format has no place for in a zone or a polygon.
+        // What the format has no place for in a zone, a polygon or a group.
         detail::BoardFileMetadata metadata;
+        metadata.viaArrays = viaArraysOf(board.items());
         for (const auto& item : board.items()) {
             if (const auto* graphic = qicad::getIf<board::ShapeItem>(&item)) {
                 const auto* polygon = std::get_if<geo::BRep2d>(&graphic->shape);

@@ -1934,6 +1934,16 @@ project's text variables where it has a project. It holds:
   },
   "polygon_curves": {
     "GR-POLY-UUID": [ ... ]
+  },
+  "via_arrays": {
+    "GROUP-UUID": {
+      "pattern": "rectangular",
+      "first": [10.5, 20.5], "offset": [1.2, 1.2], "rotation": 0.0,
+      "type": "through", "size": 0.6, "drill": 0.3,
+      "layers": ["F.Cu", "B.Cu"], "net": "GND",
+      "outline": [ [ {"line": [10.0, 20.0, 15.0, 20.0]}, ... ] ],
+      "vias": { "VIA-UUID": [10.5, 20.5] }
+    }
   }
 }
 ```
@@ -1942,6 +1952,20 @@ Each member is there only when a zone or polygon has something for it. What is o
 one with no UUID, or in a footprint, is not written. `polygon_curves` holds the
 curves of each `gr_poly` just as `zone_curves` does those of a zone with one
 `polygon` record.
+
+`via_arrays` holds what lays out the vias of an array. To KiCad an array is a
+`group` whose members are its vias, each an ordinary `via` record. `pattern` is
+`rectangular` or `hexagonal`, starting from the point `first`, with its vias
+`offset` apart: in x and y; or in x alone, the same between all neighbours.
+`rotation` turns the pattern about `first`, in degrees. `type`, `size`, `drill`, `layers` and `net`
+are those of every via. `outline` is a list of closed loops of edges, each
+`{"line": [x0, y0, x1, y1]}`, `{"arc": [centre x, centre y, radius, start,
+sweep]}`, its angles in degrees, or `{"bezier": [...]}`, the four points' x and
+y. The vias are the places of the pattern within the outline, less those where
+one would break the board's rules, and `vias` says where each was as the file
+was written. When they are read all moved alike, the array moves with them, and
+takes any other setting they have all been given; when their number, settings or
+places otherwise differ, the group is left as an ordinary one.
 
 `thermal_spoke_count` is how many spokes a thermal relief of the zone has,
 evenly round it from the pad's spoke angle: a positive integer, four when

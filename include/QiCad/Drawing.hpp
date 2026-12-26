@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "QiCad/Board/ViaArray.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Geometry/BRep.hpp"
 #include "QiCad/Geometry/Box.hpp"
@@ -275,6 +276,9 @@ namespace qicad {
         std::optional<std::string> libraryId;  ///< Its `lib_id`, if it has one.
         UuidList members;                      ///< Object UUIDs; unresolved references are allowed.
         Extra extra;                           ///< Custom properties and other members.
+        /// For one whose members are the vias of an array, what lays them out:
+        /// not in KiCad's format, so held in a board's embedded metadata.
+        std::optional<board::ViaArray> viaArray = std::nullopt;
 
         friend bool operator==(const GroupItem&, const GroupItem&) = default;
     };

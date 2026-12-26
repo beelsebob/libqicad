@@ -4019,6 +4019,88 @@ namespace qicad::detail::pcb {
             }
         }
 
+        /// Gives the groups of `items` that `arrays` are of what lays their vias out.  One whose vias are no longer those it was
+        /// written with is a group like any other; one only moved is moved with them.
+        void restoreViaArrays(std::vector<board::Item>& items, const std::vector<detail::ViaArrayMetadata>& arrays) {
+            if (arrays.empty()) {
+                return;
+            }
+            std::map<std::string, const board::ViaItem*> vias;
+            for (const auto& item : items) {
+                if (const auto* via = qicad::getIf<board::ViaItem>(&item); via && via->uuid()) {
+                    vias[via->uuid()->str()] = via;
+                }
+            }
+            for (const auto& held : arrays) {
+                const auto group = std::ranges::find_if(items, [&](const auto& item) {
+                    const auto* each = qicad::getIf<GroupItem>(&item);
+                    return each && each->uuid && each->uuid->str() == held.uuid;
+                });
+                if (!held.array || group == items.end()) {
+                    continue;
+                }
+                auto& own = qicad::get<GroupItem>(*group);
+                std::set<std::string> members;
+                for (const auto& member : own.members) {
+                    members.insert(member.str());
+                }
+                board::ViaArray array = *held.array;
+                bool same = members.size() == held.vias.size();
+                const board::ViaItem* first = nullptr;
+                Vector2d moved;
+                for (const auto& [uuid, at] : held.vias) {
+                    const auto found = vias.find(uuid);
+                    if (!same || !members.contains(uuid) || found == vias.end()) {
+                        same = false;
+                        break;
+                    }
+                    const board::ViaItem& via = *found->second;
+                    const auto place = via.position().position;
+                    const Vector2d by{place.x() - at.x(), place.y() - at.y()};
+                    if (!first) {
+                        first = &via;
+                        moved = by;
+                    }
+                    // Further than two roundings to the nanometre can put them.
+                    if ((by - moved).magnitude() > 5e-6 || via.type != first->type || via.size != first->size || via.drill != first->drill ||
+                        via.layers != first->layers || via.net != first->net) {
+                        same = false;
+                        break;
+                    }
+                }
+                if (!same) {
+                    continue;
+                }
+                if (first) {
+                    if (moved.magnitude() > 5e-6) {
+                        array.first = {array.first.x() + moved.x(), array.first.y() + moved.y()};
+                        // Not transform(), which makes its arcs elliptical.
+                        for (auto& loop : array.outline.loops) {
+                            for (auto& edge : loop.edges) {
+                                if (auto* line = std::get_if<geo::Line2d>(&edge)) {
+                                    line->start = line->start + moved;
+                                    line->end = line->end + moved;
+                                } else if (auto* arc = std::get_if<geo::Arc2d>(&edge)) {
+                                    arc->center = arc->center + moved;
+                                } else if (auto* curve = std::get_if<geo::Bezier2d>(&edge)) {
+                                    for (auto* point : {&curve->start, &curve->control1, &curve->control2, &curve->end}) {
+                                        *point = *point + moved;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // What was changed of every via is so of the array.
+                    array.type = first->type;
+                    array.size = first->size.value_or(array.size);
+                    array.drill = first->drill.value_or(array.drill);
+                    array.layers = first->layers;
+                    array.net = first->net ? first->net->name : std::string();
+                }
+                own.viaArray = std::move(array);
+            }
+        }
+
     }  // namespace
 
     StringList zoneCopperLayers(const board::ZoneItem& zone, const std::vector<board::LayerDefinition>& layers) {
@@ -4356,8 +4438,9 @@ namespace qicad::detail::pcb {
             }
             board.items.push_back(keptAs<board::Item>(n));  // forms this library does not type
         }
-        // What the format has no place for in a zone or a polygon.
+        // What the format has no place for in a zone, a polygon or a group.
         const detail::BoardFileMetadata metadata = detail::takeMetadata(board.embeddedFiles);
+        restoreViaArrays(board.items, metadata.viaArrays);
         for (const auto& held : metadata.polygons) {
             for (auto& item : board.items) {
                 auto* graphic = qicad::getIf<board::ShapeItem>(&item);
