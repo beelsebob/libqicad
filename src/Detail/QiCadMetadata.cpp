@@ -35,9 +35,10 @@ namespace qicad::detail {
         constexpr const char* buses = "buses";
         constexpr const char* busMeanders = "bus_meanders";
 
-        /// What the sides and styles of a bus's meanders are called, in the order of their enums.
+        /// What the sides, styles and modes of a bus's meanders are called, in the order of their enums.
         constexpr std::array<const char*, 4> sideNames = {"left", "right", "either", "both"};
         constexpr std::array<const char*, 4> styleNames = {"slanted", "slanted_round", "square", "square_round"};
+        constexpr std::array<const char*, 5> modeNames = {"at_error", "from_start", "from_end", "centred", "interleaved"};
 
         /// What the patterns and types of an array of vias are called, in the order of their enums.
         constexpr std::array<const char*, 2> patternNames = {"rectangular", "hexagonal"};
@@ -377,7 +378,8 @@ namespace qicad::detail {
                              {"longest", meanders.longest},
                              {"shortest", meanders.shortest},
                              {"sides", sideNames.at(static_cast<std::size_t>(meanders.sides))},
-                             {"style", styleNames.at(static_cast<std::size_t>(meanders.style))}};
+                             {"style", styleNames.at(static_cast<std::size_t>(meanders.style))},
+                             {"mode", modeNames.at(static_cast<std::size_t>(meanders.mode))}};
             }
             root[busMeanders] = std::move(all);
         }
@@ -463,6 +465,7 @@ namespace qicad::detail {
                     number("shortest", meanders.shortest);
                     named("sides", sideNames, meanders.sides);
                     named("style", styleNames, meanders.style);
+                    named("mode", modeNames, meanders.mode);
                     out.busMeanders[uuid] = meanders;
                 }
             }

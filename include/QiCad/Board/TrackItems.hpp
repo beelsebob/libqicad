@@ -26,12 +26,16 @@ namespace qicad::board {
         enum class Sides { Left, Right, Either, Both };
         /// The angle they turn by, and whether on arcs.
         enum class Style { Slanted, SlantedRound, Square, SquareRound };
+        /// Where along the bus they go: near where each trace gets shorter than the longest; as near its start or its end, or the middle of each, as they can;
+        /// or those of traces next to each other in turn.
+        enum class Mode { AtError, FromStart, FromEnd, Centred, Interleaved };
 
         double furthest = 4.0;  ///< How far from the line of the trace they go at the most, in millimetres.
         double longest = 5.0;   ///< How far along it each goes at the most, from where it leaves that to where it is back.
         Sides sides = Sides::Both;
         Style style = Style::SquareRound;
         double shortest = 0.0;  ///< How far along it each goes at the least, and the trace itself from one to the next; nought for as short as the trace's width has it.
+        Mode mode = Mode::AtError;
 
         friend bool operator==(const BusMeanders&, const BusMeanders&) = default;
     };

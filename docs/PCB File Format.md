@@ -1952,7 +1952,7 @@ project's text variables where it has a project. It holds:
     ["SEGMENT-UUID", "SEGMENT-UUID"]
   ],
   "bus_meanders": {
-    "SEGMENT-UUID": { "furthest": 4.0, "longest": 5.0, "shortest": 0.0, "sides": "both", "style": "square_round" }
+    "SEGMENT-UUID": { "furthest": 4.0, "longest": 5.0, "shortest": 0.0, "sides": "both", "style": "square_round", "mode": "at_error" }
   }
 }
 ```
@@ -1996,7 +1996,11 @@ and each no more than `longest` along it, in millimetres. Each goes no less than
 `shortest` along it, and nor does the trace itself between one and the next unless
 it crosses straight over; nought is as short as its width has them. They go to
 its `left` or `right`, to `either`, the same all along a trace, or to `both`; and
-turn by 45°, `slanted`, or 90°, `square`, on arcs if `_round`. What is missing or
+turn by 45°, `slanted`, or 90°, `square`, on arcs if `_round`. `mode` is where
+along the bus they go: `at_error`, near where each trace gets shorter than the
+longest; `from_start` or `from_end` of the bus, as its first trace's tracks go
+in order; `centred` on the middle of each trace; or `interleaved`, those of
+traces next to each other in turn. What is missing or
 can't be is as above. The meanders themselves are ordinary tracks.
 
 `thermal_spoke_count` is how many spokes a thermal relief of the zone has,
