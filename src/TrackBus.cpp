@@ -1860,6 +1860,7 @@ namespace qicad::routing {
                     }
                 }
                 layout.radius = corners > same ? corners : others;
+                layout.stretches = std::move(stretches);
                 best = std::move(layout);
                 bestWorth = worth;
                 break;
@@ -2348,11 +2349,20 @@ namespace qicad::routing {
         return half * std::ranges::min(pitches) + (isSquare ? 0 : 0.2);
     }
 
-    bool straighten(CornerPath& path, double half, double least, double longest) {
+    bool straighten(CornerPath& path, double half, double least, double longest, const std::optional<Among>& among) {
         // Files have places to the nanometre.
         constexpr double nearby = 1e-4;
         // As long along its top as they are, or along all of it, with sides that lean by as much.
         const auto isPitch = [&](double size, double lean) {
+            if (among) {
+                // Its top is longer than that of the middle of them, or shorter, as it is outside or inside it.
+                const double more = 2 * std::abs(among->offset) * (lean > nearby ? std::numbers::sqrt2 - 1 : 1);
+                return std::ranges::any_of(std::array{size - more, size + more}, [&](double middle) {
+                    return std::ranges::any_of(pitches, [&](double each) { return std::abs(middle - each * among->reach) < 2 * nearby; }) ||
+                           (least > 0 && std::abs(middle + lean * 2 - least) < 2 * nearby) ||
+                           (longest > 0 && std::abs(middle + lean * 2 - longest) < 2 * nearby);
+                });
+            }
             return std::ranges::any_of(pitches, [&](double each) { return std::abs(size - each * half) < nearby; }) ||
                    (least > 0 && std::abs(size + lean * 2 - least) < nearby) || (longest > 0 && std::abs(size + lean * 2 - longest) < nearby);
         };
@@ -2811,17 +2821,24 @@ namespace qicad::routing {
 
     namespace {
 
+        /// How long each of `wires` is, with what more `to` says it has.
+        std::vector<double> lengthsOf(const std::vector<CornerPath>& wires, const BalanceTo& to) {
+            std::vector<double> lengths;
+            for (std::size_t i = 0; i < wires.size(); ++i) {
+                lengths.push_back(lengthOf(wires[i]) + (i < to.extra.size() ? to.extra[i] : 0));
+            }
+            return lengths;
+        }
+
         /// Of `balance`, that which leaves the wires where they are but for the meanders. When it `isQuick`, only the one way: as high as there is room for.
         /// If `isBest`, interleaved ones are then put where they are better than that.
-        bool balanceInPlace(std::vector<CornerPath>& wires, const std::vector<double>& half, const std::vector<std::vector<double>>& apart, double within,
+        bool balanceInPlace(std::vector<CornerPath>& wires, const std::vector<double>& half, const std::vector<std::vector<double>>& apart, const BalanceTo& to,
                             const MeanderShape& shape, const std::vector<char>& isBack, const std::vector<char>& isFromEnd,
                             const std::vector<std::shared_ptr<const TrackField>>& fields, const TrackField& whole, bool isQuick, bool isBest,
                             const std::function<bool()>& isMoot) {
-            std::vector<double> lengths;
-            for (const CornerPath& wire : wires) {
-                lengths.push_back(lengthOf(wire));
-            }
-            const double longest = std::ranges::max(lengths);
+            const double within = to.within;
+            const std::vector<double> lengths = lengthsOf(wires, to);
+            const double longest = std::max(to.length.value_or(0), std::ranges::max(lengths));
             // Nearer than this to as long as asked, one is: a meander for so little would be too small to be made out as one again.
             constexpr double nearEnough = 1e-3;
             std::vector<std::size_t> order;
@@ -2929,10 +2946,14 @@ namespace qicad::routing {
                         std::ranges::transform(sides, sides.begin(), std::negate());
                     }
                 }
+                std::vector<const TrackField*> inWay = {&others, fields[i].get(), &whole};
+                for (std::size_t n = 0; i < to.also.size() && n < to.also[i].size(); ++n) {
+                    inWay.push_back(to.also[i][n].get());
+                }
                 const auto isDoneWith = [&](CornerPath& own, double height, const std::vector<double>& sides, const MeanderPlaces& places,
                                             std::size_t longs = 0) {
-                    return lengthen(own, half[i], least, least + within, height, Meandering{shape, how.pitch, longs}, sides, isLow, isCrossing,
-                                    {&others, fields[i].get(), &whole}, places);
+                    return lengthen(own, half[i], least, least + to.over.value_or(within), height, Meandering{shape, how.pitch, longs}, sides, isLow, isCrossing,
+                                    inWay, places);
                 };
 
                 struct Try {
@@ -3361,7 +3382,13 @@ namespace qicad::routing {
     bool balance(std::vector<CornerPath>& wires, const std::vector<double>& half, const std::vector<std::vector<double>>& apart, double within,
                  const MeanderShape& shape, const std::vector<char>& isBack, const std::vector<char>& isFromEnd,
                  const std::vector<std::shared_ptr<const TrackField>>& fields, const TrackField& whole, bool canOpen, const std::function<bool()>& isMoot) {
-        if (balanceInPlace(wires, half, apart, within, shape, isBack, isFromEnd, fields, whole, false, true, isMoot)) {
+        return balance(wires, half, apart, BalanceTo{.within = within}, shape, isBack, isFromEnd, fields, whole, canOpen, isMoot);
+    }
+
+    bool balance(std::vector<CornerPath>& wires, const std::vector<double>& half, const std::vector<std::vector<double>>& apart, const BalanceTo& to,
+                 const MeanderShape& shape, const std::vector<char>& isBack, const std::vector<char>& isFromEnd,
+                 const std::vector<std::shared_ptr<const TrackField>>& fields, const TrackField& whole, bool canOpen, const std::function<bool()>& isMoot) {
+        if (balanceInPlace(wires, half, apart, to, shape, isBack, isFromEnd, fields, whole, false, true, isMoot)) {
             return true;
         }
         if (!canOpen || wires.size() < 2 || (isMoot && isMoot())) {
@@ -3371,13 +3398,10 @@ namespace qicad::routing {
         if (straights.empty()) {
             return false;
         }
-        std::vector<double> needs;
-        for (const CornerPath& wire : wires) {
-            needs.push_back(lengthOf(wire));
-        }
-        const double longest = std::ranges::max(needs);
+        std::vector<double> needs = lengthsOf(wires, to);
+        const double longest = std::max(to.length.value_or(0), std::ranges::max(needs));
         for (double& need : needs) {
-            need = std::max(0.0, longest - within - need);
+            need = std::max(0.0, longest - to.within - need);
         }
         const double most = std::ranges::max(needs);
         if (most <= 0) {
@@ -3429,7 +3453,9 @@ namespace qicad::routing {
                     }
                     const auto own = made[i].flattened(2e-3);
                     for (std::size_t k = 1; k < own.size() && isClear; ++k) {
-                        isClear = fields[i]->isClear(own[k - 1], own[k], half[i]) && whole.isClear(own[k - 1], own[k], half[i]);
+                        isClear = fields[i]->isClear(own[k - 1], own[k], half[i]) && whole.isClear(own[k - 1], own[k], half[i]) &&
+                                  (i >= to.also.size() ||
+                                   std::ranges::all_of(to.also[i], [&](const auto& field) { return field->isClear(own[k - 1], own[k], half[i]); }));
                     }
                     if (!isClear) {
                         break;
@@ -3487,7 +3513,7 @@ namespace qicad::routing {
                 return false;
             }
             plain[index] = made;
-            if (!balanceInPlace(made, half, apart, within, shape, isBack, isFromEnd, fields, whole, true, false, isPassed)) {
+            if (!balanceInPlace(made, half, apart, to, shape, isBack, isFromEnd, fields, whole, true, false, isPassed)) {
                 return false;
             }
             done[index] = std::move(made);
@@ -3500,7 +3526,7 @@ namespace qicad::routing {
         // Only this one is worth making better.
         if (shape.mode == MeanderMode::Interleaved) {
             std::vector<CornerPath>& best = plain[*first];
-            if (balanceInPlace(best, half, apart, within, shape, isBack, isFromEnd, fields, whole, true, true, isMoot)) {
+            if (balanceInPlace(best, half, apart, to, shape, isBack, isFromEnd, fields, whole, true, true, isMoot)) {
                 wires = std::move(best);
             }
         }

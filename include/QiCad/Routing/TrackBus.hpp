@@ -144,6 +144,8 @@ namespace qicad::routing {
         double radius = 0;
         /// Whether it goes only at right angles.
         bool isSquare = true;
+        /// Which stretch of each wire, as `reversed` has it, is along the first of `spine`: those after it are along the rest.
+        std::vector<std::size_t> stretches = {};
 
         /// How far apart they are, each from the next in `order`, from edge to edge.
         std::vector<double> gaps(const std::vector<double>& half) const;
@@ -167,9 +169,14 @@ namespace qicad::routing {
     /// If it `isAllTheWay`, also where it comes back past where it turned on to that, which it then doesn't at all.
     bool cutBack(CornerPath& path, double half, bool isAllTheWay = false);
 
+    /// Where a wire is among some that have meanders as if they were one: how far to the side of the middle of them, and how far they reach to each side of that.
+    struct Among {
+        double offset, reach;
+    };
+
     /// Takes the meanders that `balance` makes out of `path`, `half` wide to each side, with `least` that of their shape, and `longest` too if they are
-    /// `Interleaved`; nought if not. Whether it had any.
-    bool straighten(CornerPath& path, double half, double least, double longest = 0);
+    /// `Interleaved`; nought if not. With `among`, those that it has with others as one, instead of its own. Whether it had any.
+    bool straighten(CornerPath& path, double half, double least, double longest = 0, const std::optional<Among>& among = std::nullopt);
 
     /// Where a wire goes straight on again that had been moved aside.
     struct ClosedWire {
@@ -207,6 +214,20 @@ namespace qicad::routing {
         double shortest(double half) const;
     };
 
+    /// How long `balance` is to make wires, and what else is in their way.
+    struct BalanceTo {
+        /// How much shorter each can be than what they are to be as long as.
+        double within = 0;
+        /// That at the least; or as long as the longest of them, if that is longer.
+        std::optional<double> length = std::nullopt;
+        /// How much longer one made longer can be than it has to be; without, as much as `within`.
+        std::optional<double> over = std::nullopt;
+        /// How much longer each is than its path, as where that is only some of it; none for not at all.
+        std::vector<double> extra = {};
+        /// More that is in the way of each; none for nothing.
+        std::vector<std::vector<std::shared_ptr<const TrackField>>> also = {};
+    };
+
     /// Makes those of `wires` that are more than `within` shorter than the longest longer, with meanders of the `shape` asked for on their straight stretches,
     /// where those have room: `half` as wide to each side as they are, `apart` from each other, and clear of `fields`, what is in each one's way, and of `whole`,
     /// all that is there, their own pads too. They have none before. `isBack` is which of them come the other way from the bus, for its left and right, and `isFromEnd` which go
@@ -214,6 +235,12 @@ namespace qicad::routing {
     /// Where there isn't, and it `canOpen` the bus, its wires go further apart along the longest stretches that all of them are straight and side by side on, to
     /// make some, and together again at the end of those. Otherwise they stay as they are, and it is false; as it is soon after `isMoot`, asked from any thread, is true.
     bool balance(std::vector<CornerPath>& wires, const std::vector<double>& half, const std::vector<std::vector<double>>& apart, double within,
+                 const MeanderShape& shape, const std::vector<char>& isBack, const std::vector<char>& isFromEnd,
+                 const std::vector<std::shared_ptr<const TrackField>>& fields, const TrackField& whole, bool canOpen,
+                 const std::function<bool()>& isMoot = nullptr);
+
+    /// Likewise, as long as `to` says.
+    bool balance(std::vector<CornerPath>& wires, const std::vector<double>& half, const std::vector<std::vector<double>>& apart, const BalanceTo& to,
                  const MeanderShape& shape, const std::vector<char>& isBack, const std::vector<char>& isFromEnd,
                  const std::vector<std::shared_ptr<const TrackField>>& fields, const TrackField& whole, bool canOpen,
                  const std::function<bool()>& isMoot = nullptr);

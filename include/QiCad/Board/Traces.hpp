@@ -35,15 +35,26 @@ namespace qicad::board {
     /// where they do not meet, or are on another layer or net.
     [[nodiscard]] std::vector<Trace> traces(std::span<const Item> items);
 
-    /// The buses of `items`, each by which of `traces`, those of the same items, are of it, in order: only
-    /// those with more than one.
-    [[nodiscard]] std::vector<std::vector<std::size_t>> buses(std::span<const Item> items, std::span<const Trace> traces);
+    /// A group whose members are the tracks of traces, and other such groups: a bus, as KiCad has it.
+    struct TraceGroup {
+        std::size_t item = 0;                ///< Which of the items the group is.
+        std::optional<std::size_t> parent;   ///< Which of the groups found with it holds it, if one does.
+        std::vector<std::size_t> traces;     ///< Which of the traces it holds itself, in order.
+        std::vector<std::size_t> groups;     ///< Which of the groups found with it it holds itself, in order.
+
+        friend bool operator==(const TraceGroup&, const TraceGroup&) = default;
+    };
+
+    /// The groups of `items` that hold `traces`, those of the same items: each GroupItem that has LengthMatching, or no
+    /// members but tracks, vias and such groups, and holds at least two traces or groups of them itself.  A trace is in
+    /// the group that the first of its tracks to be in any is in.
+    [[nodiscard]] std::vector<TraceGroup> traceGroups(std::span<const Item> items, std::span<const Trace> traces);
 
     /// Gives a trace to each track of `items` that has none, joining those that meet end to end:
     /// where the ends of just two tracks are within traceTolerance of each other, on one layer and
     /// net, with neither a via nor the centre of a pad there.  Tracks that have a trace are joined
     /// only to ones that had none.  A trace may change its width on the way, but not whether it is
-    /// locked.  One joined to a trace of a bus is of that too.  The items it gave a trace, or another, in order.
+    /// locked.  Tracks of a trace that a group holds some of are made members of it.  The items it changed, in order.
     std::vector<std::size_t> stitchTraces(std::span<Item> items);
 
 }  // namespace qicad::board

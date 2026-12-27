@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/EmbeddedData.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Board/Traces.hpp"
@@ -141,94 +142,152 @@ TEST_CASE("traces: a track with no trace joins the one it runs on from") {
 
 namespace {
 
-    /// `board` with all its traces made one bus, those of one track too.
-    qicad::Board bussed(qicad::Board board) {
-        auto items = board.items();
-        const qicad::Uuid bus = qicad::newUuid();
-        for (auto& item : items) {
-            if (auto* segment = qicad::getIf<qicad::board::SegmentItem>(&item)) {
-                if (!segment->trace) {
-                    segment->trace = qicad::board::TracePlace{qicad::newUuid()};
-                }
-                segment->trace->bus = bus;
-            }
+    using qicad::GroupItem;
+    using qicad::board::LengthMatching;
+
+    qicad::Uuid uuidOf(int n) {
+        return qicad::Uuid(uuid(n));
+    }
+
+    GroupItem group(int n, const std::vector<int>& members, std::optional<LengthMatching> matching = std::nullopt) {
+        GroupItem made;
+        made.uuid = uuidOf(n);
+        for (const int member : members) {
+            made.members.push_back(uuidOf(member));
         }
-        REQUIRE_OK(board.transaction("Bus", [&](auto& m) -> qicad::Result<void> {
-            m.setItems(items);
+        made.matching = std::move(matching);
+        return made;
+    }
+
+    /// `board` with `groups` on it too.
+    qicad::Board grouped(qicad::Board board, const std::vector<GroupItem>& groups) {
+        REQUIRE_OK(board.transaction("Group", [&](auto& m) -> qicad::Result<void> {
+            for (const GroupItem& each : groups) {
+                m.addItem(each);
+            }
             return {};
         }));
         return board;
     }
 
-    /// How many traces are in each bus.
-    Sizes busSizes(const qicad::Board& board) {
-        const auto traces = qicad::board::traces(board.items());
+    std::vector<qicad::board::TraceGroup> groupsOf(const qicad::Board& board) {
+        return qicad::board::traceGroups(board.items(), qicad::board::traces(board.items()));
+    }
+
+    /// How many traces are in each group itself.
+    Sizes groupSizes(const qicad::Board& board) {
         Sizes out;
-        for (const auto& bus : qicad::board::buses(board.items(), traces)) {
-            out.push_back(bus.size());
+        for (const auto& each : groupsOf(board)) {
+            out.push_back(each.traces.size());
         }
         return out;
     }
 
     const std::string two = segment(1, "0 0", "10 0", "D0") + segment(2, "10 0", "10 9", "D0") + segment(3, "0 1", "9 1", "D1");
+    const std::string four = two + segment(4, "0 2", "8 2", "D2") + segment(5, "0 3", "7 3", "D3");
+
+    LengthMatching someMatching() {
+        using qicad::board::BusMeanders;
+        return {.within = 0.5,
+                .meanders = {1.5, 3.25, BusMeanders::Sides::Left, BusMeanders::Style::SlantedRound, 1.25, BusMeanders::Mode::Interleaved},
+                .leastSeparation = 0.8,
+                .mostSeparation = 1.5};
+    }
 
 }  // namespace
 
-TEST_CASE("traces: buses are read back from the metadata, those of one track too") {
-    const std::string text = written(bussed(stitched(parsed(two))));
-    CHECK(text.find("(start 0 1)") != std::string::npos);
-    auto board = qicad::Board::parse(text);
-    REQUIRE(board);
-    CHECK(board->embeddedFiles().empty());
-    CHECK(sizes(*board) == Sizes({2, 1}));
-    CHECK(busSizes(*board) == Sizes({2}));
-    CHECK_EQ(written(*board), text);
-    CHECK(busSizes(stitched(parsed(two))).empty());
+TEST_CASE("traces: groups of traces are KiCad's, with how they are matched in the metadata") {
+    const auto board = grouped(stitched(parsed(four)), {group(6, {1, 2, 7, 5}, someMatching()), group(7, {3, 4}, LengthMatching{.within = 0.0})});
+    const auto found = groupsOf(board);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].traces == Sizes({0, 3}));
+    CHECK(found[0].groups == Sizes({1}));
+    CHECK(!found[0].parent);
+    CHECK(found[1].traces == Sizes({1, 2}));
+    CHECK(found[1].parent == std::optional<std::size_t>(0));
+
+    const std::string text = written(board);
+    CHECK(text.find("(group") != std::string::npos);
+    auto again = qicad::Board::parse(text);
+    REQUIRE(again);
+    CHECK(again->embeddedFiles().empty());
+    CHECK(groupsOf(*again) == found);
+    CHECK(qicad::getIf<GroupItem>(&again->items()[found[0].item])->matching == someMatching());
+    CHECK(qicad::getIf<GroupItem>(&again->items()[found[1].item])->matching == LengthMatching{.within = 0.0});
+    CHECK_EQ(written(*again), text);
 }
 
-TEST_CASE("traces: a bus with only one trace left is none, and what a trace of one is joined to is of it") {
-    auto board = bussed(stitched(parsed(two)));
+TEST_CASE("traces: a group is only of traces if all that it holds is, unless it says how they are matched") {
+    const std::string text = "(gr_line (start 0 5) (end 9 5) (stroke (width 0.1) (type default)) (layer \"F.SilkS\") (uuid \"" + uuid(8) + "\"))";
+    CHECK(groupSizes(grouped(parsed(four), {group(6, {1, 3})})) == Sizes({2}));
+    CHECK(groupSizes(grouped(parsed(four + text), {group(6, {1, 3, 8})})).empty());
+    CHECK(groupSizes(grouped(parsed(four + text), {group(6, {1, 3, 8}, LengthMatching{})})) == Sizes({2}));
+    CHECK(groupSizes(grouped(parsed(four), {group(6, {1})})).empty());
+    // One round in itself is no matter.
+    CHECK(groupSizes(grouped(parsed(four), {group(6, {1, 3, 7}), group(7, {4, 5, 6})})).size() == 2);
+}
+
+TEST_CASE("traces: what a trace of a group is joined to is of that, and a group with only one left is none") {
+    auto board = grouped(stitched(parsed(two)), {group(6, {1, 2, 3}, LengthMatching{})});
     REQUIRE_OK(board.transaction("Add", [&](auto& m) -> qicad::Result<void> {
         m.addItem(parsed(segment(4, "9 1", "9 9", "D1")).items().front());
         return {};
     }));
     board = stitched(std::move(board));
     CHECK(sizes(board) == Sizes({2, 2}));
-    CHECK(busSizes(board) == Sizes({2}));
-    std::string text = written(board);
-    for (const int gone : {3, 4}) {
-        const auto at = text.find("(uuid \"" + uuid(gone) + "\")");
-        REQUIRE(at != std::string::npos);
-        text.replace(at + 7, 1, "c");
-    }
-    auto left = qicad::Board::parse(text);
-    REQUIRE(left);
-    CHECK(busSizes(*left).empty());
+    CHECK(groupSizes(board) == Sizes({2}));
+    CHECK(qicad::getIf<GroupItem>(&board.items()[groupsOf(board)[0].item])->members.size() == 4);
+    auto items = board.items();
+    std::erase_if(items, [](const auto& item) {
+        const auto* segment = qicad::getIf<qicad::board::SegmentItem>(&item);
+        return segment && segment->net && segment->net->name == "D1";
+    });
+    CHECK(qicad::board::traceGroups(items, qicad::board::traces(items)).empty());
 }
 
-TEST_CASE("traces: what a bus's meanders are like is kept") {
-    auto board = bussed(stitched(parsed(two)));
-    const qicad::board::BusMeanders meanders{1.5, 3.25, qicad::board::BusMeanders::Sides::Left, qicad::board::BusMeanders::Style::SlantedRound, 1.25,
-                                              qicad::board::BusMeanders::Mode::Interleaved};
+TEST_CASE("traces: buses of files from before those were groups become groups") {
+    const std::string json = "{\"traces\": [[\"" + uuid(1) + "\", \"" + uuid(2) + "\"]], \"buses\": [[\"" + uuid(1) + "\", \"" + uuid(3) +
+                             "\"]], \"bus_meanders\": {\"" + uuid(1) + "\": {\"furthest\": 1.5, \"mode\": \"centred\"}}}";
+    const auto file = qicad::detail::embeddedFile("qicad_metadata.json", qicad::EmbeddedFileType::Other, json);
+    std::string data;
+    for (const auto& chunk : *file.data) {
+        data += chunk + " ";
+    }
+    const auto read = parsed(two + "(embedded_files (file (name \"qicad_metadata.json\") (type other) (data |" + data + "|) (checksum \"" + *file.checksum + "\")))");
+    CHECK(sizes(read) == Sizes({2, 1}));
+    CHECK(groupSizes(read) == Sizes({2}));
+    const auto* made = qicad::getIf<GroupItem>(&read.items()[groupsOf(read)[0].item]);
+    REQUIRE(made->matching);
+    CHECK(made->matching->meanders.furthest == 1.5);
+    CHECK(made->matching->meanders.mode == qicad::board::BusMeanders::Mode::Centred);
+    CHECK(made->members.size() == 3);
+    CHECK(written(read).find("\"buses\"") == std::string::npos);
+}
+
+TEST_CASE("traces: how long a trace is to be is kept, for one of one track too") {
+    const LengthMatching wanted{.length = 25, .within = 0.25};
+    auto board = stitched(parsed(two));
     auto items = board.items();
     for (auto& item : items) {
         if (auto* segment = qicad::getIf<qicad::board::SegmentItem>(&item)) {
-            segment->trace->meanders = meanders;
+            if (!segment->trace) {
+                segment->trace = qicad::board::TracePlace{qicad::newUuid()};
+            }
+            segment->trace->length = wanted;
         }
     }
-    REQUIRE_OK(board.transaction("Meanders", [&](auto& m) -> qicad::Result<void> {
+    REQUIRE_OK(board.transaction("Length", [&](auto& m) -> qicad::Result<void> {
         m.setItems(items);
         return {};
     }));
     const std::string text = written(board);
     auto again = qicad::Board::parse(text);
     REQUIRE(again);
-    CHECK(again->embeddedFiles().empty());
-    CHECK(busSizes(*again) == Sizes({2}));
+    CHECK(sizes(*again) == Sizes({2, 1}));
     for (const auto& item : again->items()) {
         if (const auto* segment = qicad::getIf<qicad::board::SegmentItem>(&item)) {
             REQUIRE(segment->trace);
-            CHECK(segment->trace->meanders == meanders);
+            CHECK(segment->trace->length == wanted);
         }
     }
     CHECK_EQ(written(*again), text);

@@ -1948,11 +1948,14 @@ project's text variables where it has a project. It holds:
   "traces": [
     ["SEGMENT-UUID", "ARC-UUID", "SEGMENT-UUID"]
   ],
-  "buses": [
-    ["SEGMENT-UUID", "SEGMENT-UUID"]
-  ],
-  "bus_meanders": {
-    "SEGMENT-UUID": { "furthest": 4.0, "longest": 5.0, "shortest": 0.0, "sides": "both", "style": "square_round", "mode": "at_error" }
+  "trace_groups": {
+    "GROUP-UUID": {
+      "within": 0.5, "least_separation": 0.8, "most_separation": 1.5,
+      "meanders": { "furthest": 4.0, "longest": 5.0, "shortest": 0.0, "sides": "both", "style": "square_round", "mode": "interleaved" }
+    }
+  },
+  "trace_lengths": {
+    "SEGMENT-UUID": { "length": 50.0, "within": 0.1 }
   }
 }
 ```
@@ -1984,24 +1987,41 @@ track in it is there, in no earlier list, on the one layer and net, and each has
 an end within 0.01 mm of the last one's; otherwise it is dropped, and which
 tracks make a trace is for the reader to find (`board::stitchTraces()`).
 
-`buses` lists the buses: traces that are selected and laid out together, each
-given by the UUID of any one of its tracks, which can be in no list of `traces`
-if it is all there is of its trace. A trace no longer there, or already in an
-earlier list, is left out, and a bus left with fewer than two is none.
+`trace_groups` holds how the traces of groups are matched. To KiCad such a group
+is a `group` whose members are the `segment` and `arc` records of traces, all of
+each, and other such groups. A bus is one. `within` is how much longer than the
+shortest of all the traces in it, those of the groups in it too, the longest can
+be, in millimetres; without it, they are as long as they are. Those of a group in
+it can have a smaller `within` of their own. `least_separation` and
+`most_separation` are how far apart, from edge to edge, those next to each other
+in it can be where they run side by side, but for their meanders and where they
+go apart at the ends; two in the same group in it are as that says. A group whose
+members are only tracks, vias and such groups is one of traces without being
+here, with none of these said. A trace is in the group that the first of its
+tracks to be in any is in, and one with fewer than two traces or groups in it is
+not one of traces.
 
-`bus_meanders` holds what the meanders that make the traces of a bus as long as
-each other are to be like, by the first UUID in the bus's list, for those where
-that has been set. They go no more than `furthest` from the line of the trace,
+`trace_lengths` holds how long traces are to be by themselves, by the UUID of any
+one of the trace's tracks: `length`, give or take `within`.
+
+`meanders`, of either, is what the meanders that make traces longer are to be
+like. They go no more than `furthest` from the line of the trace,
 and each no more than `longest` along it, in millimetres. Each goes no less than
 `shortest` along it, and nor does the trace itself between one and the next unless
 it crosses straight over; nought is as short as its width has them. They go to
 its `left` or `right`, to `either`, the same all along a trace, or to `both`; and
 turn by 45°, `slanted`, or 90°, `square`, on arcs if `_round`. `mode` is where
-along the bus they go: `at_error`, near where each trace gets shorter than the
-longest; `from_start` or `from_end` of the bus, as its first trace's tracks go
+along the trace they go: `at_error`, near where each trace gets shorter than the
+longest; `from_start` or `from_end` of the group, as its first trace's tracks go
 in order; `centred` on the middle of each trace; or `interleaved`, those of
-traces next to each other in turn. What is missing or
-can't be is as above. The meanders themselves are ordinary tracks.
+traces next to each other in turn. What is missing or can't be is as above. The
+meanders themselves are ordinary tracks. Those that a group gives a group in it
+go along all of its traces together, side by side, where there is room.
+
+Files written before buses were groups have `buses` instead, a list of them each
+as a list of the UUID of a track of each trace, and `bus_meanders`, the
+`meanders` of each by the first UUID in its list. They are read as groups, and
+not written.
 
 `thermal_spoke_count` is how many spokes a thermal relief of the zone has,
 evenly round it from the pad's spoke angle: a positive integer, four when

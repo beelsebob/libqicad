@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <tuple>
@@ -134,27 +135,173 @@ namespace qicad::board {
         return out;
     }
 
-    std::vector<std::vector<std::size_t>> buses(std::span<const Item> items, std::span<const Trace> traces) {
-        std::vector<std::vector<std::size_t>> out;
-        std::map<std::string, std::size_t> found;
-        for (std::size_t i = 0; i < traces.size(); ++i) {
-            for (const auto& piece : traces[i].pieces) {
-                std::optional<Uuid> bus;
-                withTrack(items[piece.item], [&](const auto& track) { bus = track.trace ? track.trace->bus : std::nullopt; });
-                if (!bus) {
-                    continue;
+    std::vector<TraceGroup> traceGroups(std::span<const Item> items, std::span<const Trace> traces) {
+        // The groups that could be, and what their members are.
+        std::vector<std::size_t> candidates;
+        std::map<Uuid, std::size_t> candidateOf;
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            const auto* group = qicad::getIf<GroupItem>(&items[index]);
+            if (group && !group->viaArray && !group->members.empty()) {
+                if (group->uuid) {
+                    candidateOf.emplace(*group->uuid, candidates.size());
                 }
-                const auto at = found.try_emplace(bus->str(), out.size()).first->second;
-                if (at == out.size()) {
-                    out.emplace_back();
-                }
-                out[at].push_back(i);
-                break;
+                candidates.push_back(index);
             }
         }
-        std::erase_if(out, [](const auto& bus) { return bus.size() < 2; });
+        if (candidates.empty()) {
+            return {};
+        }
+
+        struct Held {
+            std::vector<std::size_t> traces, groups;
+            bool isOther = false;
+        };
+
+        std::vector<Held> held(candidates.size());
+        std::vector<std::optional<std::size_t>> parents(candidates.size());
+        std::map<Uuid, std::size_t> traceOf;
+        for (std::size_t i = 0; i < traces.size(); ++i) {
+            for (const auto& piece : traces[i].pieces) {
+                withTrack(items[piece.item], [&](const auto& track) {
+                    if (track.uuid()) {
+                        traceOf.emplace(*track.uuid(), i);
+                    }
+                });
+            }
+        }
+        // Those of anything else but vias; one of nothing that is there is no matter.
+        std::set<Uuid> others;
+        for (const Item& item : items) {
+            if (qicad::getIf<ViaItem>(&item) || qicad::getIf<SegmentItem>(&item) || qicad::getIf<TrackArcItem>(&item)) {
+                continue;
+            }
+            qicad::visit(
+                [&](const auto& held) {
+                    std::optional<Uuid> uuid;
+                    if constexpr (requires { uuid = held.uuid(); }) {
+                        uuid = held.uuid();
+                    } else if constexpr (requires { uuid = held.uuid; }) {
+                        uuid = held.uuid;
+                    } else if constexpr (requires { uuid = held.attributes.uuid; }) {
+                        uuid = held.attributes.uuid;
+                    }
+                    if (uuid) {
+                        others.insert(*uuid);
+                    }
+                },
+                item);
+        }
+        std::map<Uuid, std::size_t> holderOf;
+        for (std::size_t n = 0; n < candidates.size(); ++n) {
+            for (const Uuid& member : qicad::getIf<GroupItem>(&items[candidates[n]])->members) {
+                if (traceOf.contains(member)) {
+                    holderOf.emplace(member, n);
+                } else if (const auto group = candidateOf.find(member); group != candidateOf.end()) {
+                    // None can be in itself, however far down.
+                    bool isInside = false;
+                    for (std::optional<std::size_t> at = n; at && !isInside; at = parents[*at]) {
+                        isInside = *at == group->second;
+                    }
+                    if (!isInside && !parents[group->second]) {
+                        parents[group->second] = n;
+                        held[n].groups.push_back(group->second);
+                    }
+                } else if (others.contains(member)) {
+                    held[n].isOther = true;
+                }
+            }
+        }
+        for (std::size_t i = 0; i < traces.size(); ++i) {
+            for (const auto& piece : traces[i].pieces) {
+                std::optional<std::size_t> holder;
+                withTrack(items[piece.item], [&](const auto& track) {
+                    const auto found = track.uuid() ? holderOf.find(*track.uuid()) : holderOf.end();
+                    holder = found == holderOf.end() ? std::nullopt : std::optional(found->second);
+                });
+                if (holder) {
+                    held[*holder].traces.push_back(i);
+                    break;
+                }
+            }
+        }
+        // Each after those in it: what isn't one isn't there for the one that holds it.
+        std::vector<char> isOne(candidates.size(), 0), isKnown(candidates.size(), 0);
+        const auto find = [&](const auto& self, std::size_t n) -> void {
+            if (isKnown[n]) {
+                return;
+            }
+            isKnown[n] = 1;
+            for (const std::size_t inner : held[n].groups) {
+                self(self, inner);
+            }
+            const bool hasOther = held[n].isOther || std::ranges::any_of(held[n].groups, [&](std::size_t inner) { return !isOne[inner]; });
+            std::erase_if(held[n].groups, [&](std::size_t inner) { return !isOne[inner]; });
+            isOne[n] = held[n].traces.size() + held[n].groups.size() > 1 && (!hasOther || qicad::getIf<GroupItem>(&items[candidates[n]])->matching);
+        };
+        std::vector<TraceGroup> out;
+        std::vector<std::size_t> placeOf(candidates.size(), 0);
+        for (std::size_t n = 0; n < candidates.size(); ++n) {
+            find(find, n);
+            if (isOne[n]) {
+                placeOf[n] = out.size();
+                out.push_back({candidates[n], std::nullopt, held[n].traces, {}});
+            }
+        }
+        for (std::size_t n = 0; n < candidates.size(); ++n) {
+            if (!isOne[n]) {
+                continue;
+            }
+            for (const std::size_t inner : held[n].groups) {
+                out[placeOf[n]].groups.push_back(placeOf[inner]);
+                out[placeOf[inner]].parent = placeOf[n];
+            }
+        }
         return out;
     }
+
+    namespace {
+
+        /// Has each group of `items` that holds some of the tracks of a trace hold the rest: those of them that changed.
+        std::vector<std::size_t> completeGroups(std::span<Item> items) {
+            std::map<Uuid, std::size_t> holders;
+            for (std::size_t index = 0; index < items.size(); ++index) {
+                if (const auto* group = qicad::getIf<GroupItem>(&items[index]); group && !group->viaArray) {
+                    for (const Uuid& member : group->members) {
+                        holders.emplace(member, index);
+                    }
+                }
+            }
+            std::vector<std::size_t> changed;
+            if (holders.empty()) {
+                return changed;
+            }
+            for (const Trace& trace : traces(std::span<const Item>(items.data(), items.size()))) {
+                std::optional<std::size_t> holder;
+                std::vector<Uuid> missing;
+                for (const auto& piece : trace.pieces) {
+                    withTrack(items[piece.item], [&](const auto& track) {
+                        if (!track.uuid()) {
+                            return;
+                        }
+                        const auto found = holders.find(*track.uuid());
+                        if (found == holders.end()) {
+                            missing.push_back(*track.uuid());
+                        } else if (!holder) {
+                            holder = found->second;
+                        }
+                    });
+                }
+                if (!holder || missing.empty()) {
+                    continue;
+                }
+                auto& members = qicad::getIf<GroupItem>(&items[*holder])->members;
+                members.insert(members.end(), missing.begin(), missing.end());
+                changed.push_back(*holder);
+            }
+            return changed;
+        }
+
+    }  // namespace
 
     std::vector<std::size_t> stitchTraces(std::span<Item> items) {
         std::vector<std::size_t> given;
@@ -249,18 +396,16 @@ namespace qicad::board {
                 return;
             }
             const Uuid trace = newUuid();
-            std::optional<Uuid> bus;
-            std::optional<BusMeanders> meanders;
+            std::optional<LengthMatching> length;
             for (const std::size_t index : run) {
                 withTrack(items[index], [&](const auto& track) {
-                    if (!bus && track.trace && track.trace->bus) {
-                        bus = track.trace->bus;
-                        meanders = track.trace->meanders;
+                    if (!length && track.trace) {
+                        length = track.trace->length;
                     }
                 });
             }
             for (std::size_t i = 0; i < run.size(); ++i) {
-                withTrack(items[run[i]], [&](auto& track) { track.trace = TracePlace{trace, static_cast<double>(i), bus, meanders}; });
+                withTrack(items[run[i]], [&](auto& track) { track.trace = TracePlace{trace, static_cast<double>(i), length}; });
                 given.push_back(run[i]);
             }
         };
@@ -276,7 +421,10 @@ namespace qicad::board {
                 }
             }
         }
+        const auto groups = completeGroups(items);
+        given.insert(given.end(), groups.begin(), groups.end());
         std::ranges::sort(given);
+        given.erase(std::ranges::unique(given).begin(), given.end());
         return given;
     }
 

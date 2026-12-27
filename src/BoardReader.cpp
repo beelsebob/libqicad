@@ -4069,12 +4069,20 @@ namespace qicad::detail::pcb {
             }
         }
 
-        /// Makes buses of the traces of `items` that `lists` name, each by one of its tracks.  Those no longer there are left out,
-        /// and one left with less than two is none.
-        /// `meanders` are those of the buses, by the first of each list.
-        void restoreBuses(std::vector<board::Item>& items, const std::vector<std::vector<std::string>>& lists,
-                          const std::map<std::string, board::BusMeanders>& meanders) {
-            if (lists.empty()) {
+        /// Says how long the traces of `items` that `lengths` are of are to be, each by one of its tracks; and how those of the groups that `groups` are of are
+        /// matched.
+        void restoreMatching(std::vector<board::Item>& items, const std::map<std::string, board::LengthMatching>& lengths,
+                             const std::map<std::string, board::LengthMatching>& groups) {
+            if (!groups.empty()) {
+                for (auto& item : items) {
+                    if (auto* group = qicad::getIf<GroupItem>(&item); group && group->uuid) {
+                        if (const auto found = groups.find(group->uuid->str()); found != groups.end()) {
+                            group->matching = found->second;
+                        }
+                    }
+                }
+            }
+            if (lengths.empty()) {
                 return;
             }
             const auto withTrack = [&](std::size_t index, const auto& use) {
@@ -4084,18 +4092,62 @@ namespace qicad::detail::pcb {
                     use(*arc);
                 }
             };
-            const auto traces = board::traces(items);
-            std::map<std::string, std::size_t> traceOf;
-            for (std::size_t i = 0; i < traces.size(); ++i) {
-                for (const auto& piece : traces[i].pieces) {
+            for (const auto& trace : board::traces(items)) {
+                std::optional<board::LengthMatching> length;
+                for (const auto& piece : trace.pieces) {
                     withTrack(piece.item, [&](const auto& track) {
-                        if (track.uuid()) {
-                            traceOf[track.uuid()->str()] = i;
+                        const auto found = track.uuid() && !length ? lengths.find(track.uuid()->str()) : lengths.end();
+                        if (found != lengths.end()) {
+                            length = found->second;
+                        }
+                    });
+                }
+                const Uuid own = newUuid();
+                for (const auto& piece : trace.pieces) {
+                    withTrack(piece.item, [&](auto& track) {
+                        // One that is all of its trace has none of its own yet.
+                        if (length && !track.trace) {
+                            track.trace = board::TracePlace{own};
+                        }
+                        if (length) {
+                            track.trace->length = length;
                         }
                     });
                 }
             }
+        }
+
+        /// Makes groups of the traces of `items` that `lists` name, each by one of its tracks, as files had buses before those were groups.  Those no longer
+        /// there, or in a group, are left out, and one left with less than two is none.
+        /// `meanders` are those of the buses, by the first of each list.
+        void restoreBuses(std::vector<board::Item>& items, const std::vector<std::vector<std::string>>& lists,
+                          const std::map<std::string, board::BusMeanders>& meanders) {
+            if (lists.empty()) {
+                return;
+            }
+            const auto uuidOf = [&](std::size_t index) -> std::optional<Uuid> {
+                const auto* segment = qicad::getIf<board::SegmentItem>(&items[index]);
+                return segment ? segment->uuid() : qicad::get<board::TrackArcItem>(items[index]).uuid();
+            };
+            const auto traces = board::traces(items);
+            std::map<std::string, std::size_t> traceOf;
+            for (std::size_t i = 0; i < traces.size(); ++i) {
+                for (const auto& piece : traces[i].pieces) {
+                    if (const auto uuid = uuidOf(piece.item)) {
+                        traceOf[uuid->str()] = i;
+                    }
+                }
+            }
             std::set<std::size_t> taken;
+            for (const auto& item : items) {
+                if (const auto* group = qicad::getIf<GroupItem>(&item)) {
+                    for (const auto& member : group->members) {
+                        if (const auto found = traceOf.find(member.str()); found != traceOf.end()) {
+                            taken.insert(found->second);
+                        }
+                    }
+                }
+            }
             for (const auto& list : lists) {
                 std::set<std::size_t> bus;
                 for (const auto& uuid : list) {
@@ -4107,22 +4159,21 @@ namespace qicad::detail::pcb {
                     continue;
                 }
                 taken.insert(bus.begin(), bus.end());
-                const Uuid own = newUuid();
-                const auto its = meanders.find(list.front());
+                GroupItem group;
+                group.name = "Bus";
+                group.uuid = newUuid();
                 for (const std::size_t trace : bus) {
                     for (const auto& piece : traces[trace].pieces) {
-                        withTrack(piece.item, [&](auto& track) {
-                            // One that is all of its trace has none of its own yet.
-                            if (!track.trace) {
-                                track.trace = board::TracePlace{newUuid()};
-                            }
-                            track.trace->bus = own;
-                            if (its != meanders.end()) {
-                                track.trace->meanders = its->second;
-                            }
-                        });
+                        if (const auto uuid = uuidOf(piece.item)) {
+                            group.members.push_back(*uuid);
+                        }
                     }
                 }
+                group.matching.emplace();
+                if (const auto its = meanders.find(list.front()); its != meanders.end()) {
+                    group.matching->meanders = its->second;
+                }
+                items.emplace_back(std::move(group));
             }
         }
 
@@ -4549,6 +4600,7 @@ namespace qicad::detail::pcb {
         const detail::BoardFileMetadata metadata = detail::takeMetadata(board.embeddedFiles);
         restoreViaArrays(board.items, metadata.viaArrays);
         restoreTraces(board.items, metadata.traces);
+        restoreMatching(board.items, metadata.lengths, metadata.groups);
         restoreBuses(board.items, metadata.buses, metadata.busMeanders);
         for (const auto& held : metadata.polygons) {
             for (auto& item : board.items) {

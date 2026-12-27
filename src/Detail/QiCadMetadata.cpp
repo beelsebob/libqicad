@@ -34,8 +34,10 @@ namespace qicad::detail {
         constexpr const char* traces = "traces";
         constexpr const char* buses = "buses";
         constexpr const char* busMeanders = "bus_meanders";
+        constexpr const char* traceGroups = "trace_groups";
+        constexpr const char* traceLengths = "trace_lengths";
 
-        /// What the sides, styles and modes of a bus's meanders are called, in the order of their enums.
+        /// What the sides, styles and modes of meanders are called, in the order of their enums.
         constexpr std::array<const char*, 4> sideNames = {"left", "right", "either", "both"};
         constexpr std::array<const char*, 4> styleNames = {"slanted", "slanted_round", "square", "square_round"};
         constexpr std::array<const char*, 5> modeNames = {"at_error", "from_start", "from_end", "centred", "interleaved"};
@@ -313,6 +315,77 @@ namespace qicad::detail {
             out.array = std::move(array);
         }
 
+        Json jsonOf(const board::BusMeanders& meanders) {
+            return {{"furthest", meanders.furthest},
+                    {"longest", meanders.longest},
+                    {"shortest", meanders.shortest},
+                    {"sides", sideNames.at(static_cast<std::size_t>(meanders.sides))},
+                    {"style", styleNames.at(static_cast<std::size_t>(meanders.style))},
+                    {"mode", modeNames.at(static_cast<std::size_t>(meanders.mode))}};
+        }
+
+        /// What `held`, an object, has of meanders, the rest as usual.
+        board::BusMeanders meandersIn(const Json& held) {
+            board::BusMeanders meanders;
+            const auto number = [&](const char* name, double& into) {
+                if (const auto found = held.find(name); found != held.end() && found->is_number()) {
+                    if (const double given = found->get<double>(); std::isfinite(given) && given > 0) {
+                        into = given;
+                    }
+                }
+            };
+            const auto named = [&](const char* name, const auto& names, auto& into) {
+                if (const auto found = held.find(name); found != held.end() && found->is_string()) {
+                    if (const auto at = std::ranges::find(names, found->get<std::string>()); at != names.end()) {
+                        into = static_cast<std::remove_reference_t<decltype(into)>>(at - names.begin());
+                    }
+                }
+            };
+            number("furthest", meanders.furthest);
+            number("longest", meanders.longest);
+            number("shortest", meanders.shortest);
+            named("sides", sideNames, meanders.sides);
+            named("style", styleNames, meanders.style);
+            named("mode", modeNames, meanders.mode);
+            return meanders;
+        }
+
+        /// The numbers of how traces are matched that may be missing, by what each is called.
+        constexpr std::array<std::pair<const char*, std::optional<double> board::LengthMatching::*>, 4> matchingNumbers = {{
+            {"length", &board::LengthMatching::length},
+            {"within", &board::LengthMatching::within},
+            {"least_separation", &board::LengthMatching::leastSeparation},
+            {"most_separation", &board::LengthMatching::mostSeparation},
+        }};
+
+        Json jsonOf(const board::LengthMatching& matching) {
+            Json out = Json::object();
+            for (const auto& [name, number] : matchingNumbers) {
+                if (matching.*number) {
+                    out[name] = *(matching.*number);
+                }
+            }
+            if (matching.meanders != board::BusMeanders{}) {
+                out["meanders"] = jsonOf(matching.meanders);
+            }
+            return out;
+        }
+
+        board::LengthMatching matchingIn(const Json& held) {
+            board::LengthMatching matching;
+            for (const auto& [name, number] : matchingNumbers) {
+                if (const auto found = held.find(name); found != held.end() && found->is_number()) {
+                    if (const double given = found->get<double>(); std::isfinite(given) && given >= 0) {
+                        matching.*number = given;
+                    }
+                }
+            }
+            if (const auto meanders = held.find("meanders"); meanders != held.end() && meanders->is_object()) {
+                matching.meanders = meandersIn(*meanders);
+            }
+            return matching;
+        }
+
     }  // namespace
 
     std::vector<EmbeddedFileEntry> withMetadata(std::vector<EmbeddedFileEntry> files, const BoardFileMetadata& metadata) {
@@ -345,7 +418,8 @@ namespace qicad::detail {
                 arrays[array.uuid] = jsonOf(array);
             }
         }
-        if (curves.empty() && settings.empty() && polygons.empty() && arrays.empty() && metadata.traces.empty() && metadata.buses.empty()) {
+        if (curves.empty() && settings.empty() && polygons.empty() && arrays.empty() && metadata.traces.empty() && metadata.groups.empty() &&
+            metadata.lengths.empty()) {
             return files;
         }
         const auto held = metadataFile(files);
@@ -368,20 +442,10 @@ namespace qicad::detail {
         if (!metadata.traces.empty()) {
             root[traces] = metadata.traces;
         }
-        if (!metadata.buses.empty()) {
-            root[buses] = metadata.buses;
-        }
-        if (!metadata.busMeanders.empty()) {
-            Json all = Json::object();
-            for (const auto& [uuid, meanders] : metadata.busMeanders) {
-                all[uuid] = {{"furthest", meanders.furthest},
-                             {"longest", meanders.longest},
-                             {"shortest", meanders.shortest},
-                             {"sides", sideNames.at(static_cast<std::size_t>(meanders.sides))},
-                             {"style", styleNames.at(static_cast<std::size_t>(meanders.style))},
-                             {"mode", modeNames.at(static_cast<std::size_t>(meanders.mode))}};
+        for (const auto& [name, all] : {std::pair(traceGroups, &metadata.groups), std::pair(traceLengths, &metadata.lengths)}) {
+            for (const auto& [uuid, matching] : *all) {
+                root[name][uuid] = jsonOf(matching);
             }
-            root[busMeanders] = std::move(all);
         }
         if (held != files.end()) {
             *held = fileOf(root);
@@ -398,7 +462,8 @@ namespace qicad::detail {
             return out;
         }
         auto root = objectIn(std::get<EmbeddedFile>(*held));
-        if (!root || std::ranges::none_of(std::array{zoneCurves, zoneSettings, polygonCurves, viaArrays, traces, buses, busMeanders}, [&](const char* name) { return root->contains(name); })) {
+        if (!root || std::ranges::none_of(std::array{zoneCurves, zoneSettings, polygonCurves, viaArrays, traces, buses, busMeanders, traceGroups, traceLengths},
+                                         [&](const char* name) { return root->contains(name); })) {
             return out;
         }
         // Each member of the object named `name`, with what it is for, of those in `all`; then without the object.
@@ -439,38 +504,23 @@ namespace qicad::detail {
         };
         takeLists(traces, out.traces);
         takeLists(buses, out.buses);
-        if (const auto all = root->find(busMeanders); all != root->end()) {
+        const auto takeEach = [&](const char* name, auto& into, const auto& read) {
+            const auto all = root->find(name);
+            if (all == root->end()) {
+                return;
+            }
             if (all->is_object()) {
                 for (const auto& [uuid, value] : all->items()) {
-                    if (!value.is_object()) {
-                        continue;
+                    if (value.is_object()) {
+                        into[uuid] = read(value);
                     }
-                    board::BusMeanders meanders;
-                    const auto number = [&](const char* name, double& into) {
-                        if (const auto found = value.find(name); found != value.end() && found->is_number()) {
-                            if (const double given = found->get<double>(); std::isfinite(given) && given > 0) {
-                                into = given;
-                            }
-                        }
-                    };
-                    const auto named = [&](const char* name, const auto& names, auto& into) {
-                        if (const auto found = value.find(name); found != value.end() && found->is_string()) {
-                            if (const auto at = std::ranges::find(names, found->get<std::string>()); at != names.end()) {
-                                into = static_cast<std::remove_reference_t<decltype(into)>>(at - names.begin());
-                            }
-                        }
-                    };
-                    number("furthest", meanders.furthest);
-                    number("longest", meanders.longest);
-                    number("shortest", meanders.shortest);
-                    named("sides", sideNames, meanders.sides);
-                    named("style", styleNames, meanders.style);
-                    named("mode", modeNames, meanders.mode);
-                    out.busMeanders[uuid] = meanders;
                 }
             }
             root->erase(all);
-        }
+        };
+        takeEach(busMeanders, out.busMeanders, meandersIn);
+        takeEach(traceGroups, out.groups, matchingIn);
+        takeEach(traceLengths, out.lengths, matchingIn);
         if (root->empty()) {
             files.erase(held);
         } else {

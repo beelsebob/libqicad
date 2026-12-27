@@ -1788,27 +1788,31 @@ namespace qicad::detail::pcb {
             return out;
         }
 
-        /// Of each bus among `items`, the UUID of the first track of each of its traces.
-        /// Of those with meanders of their own, those go in `meanders`.
-        std::vector<std::vector<std::string>> busesOf(const std::vector<board::Item>& items, std::map<std::string, board::BusMeanders>& meanders) {
-            std::vector<std::vector<std::string>> out;
-            const auto traces = board::traces(items);
-            for (const auto& bus : board::buses(items, traces)) {
-                std::vector<std::string> uuids;
-                for (const std::size_t trace : bus) {
-                    const auto& first = items[traces[trace].pieces.front().item];
-                    const auto* segment = qicad::getIf<board::SegmentItem>(&first);
-                    if (const auto& uuid = segment ? segment->uuid() : qicad::get<board::TrackArcItem>(first).uuid()) {
-                        uuids.push_back(uuid->str());
-                    }
+        /// How each group of `items` that says how its traces are matched has them, by its UUID.
+        std::map<std::string, board::LengthMatching> groupsOf(const std::vector<board::Item>& items) {
+            std::map<std::string, board::LengthMatching> out;
+            for (const auto& item : items) {
+                if (const auto* group = qicad::getIf<GroupItem>(&item); group && group->uuid && group->matching) {
+                    out.emplace(group->uuid->str(), *group->matching);
                 }
-                if (uuids.size() > 1) {
-                    const auto& first = items[traces[bus.front()].pieces.front().item];
-                    const auto* segment = qicad::getIf<board::SegmentItem>(&first);
-                    if (const auto& place = segment ? segment->trace : qicad::get<board::TrackArcItem>(first).trace; place && place->meanders) {
-                        meanders[uuids.front()] = *place->meanders;
+            }
+            return out;
+        }
+
+        /// How long each trace of `items` is to be, where that has been said, by the UUID of its first track.
+        std::map<std::string, board::LengthMatching> lengthsOf(const std::vector<board::Item>& items) {
+            std::map<std::string, board::LengthMatching> out;
+            for (const auto& trace : board::traces(items)) {
+                const auto keep = [&](const auto& track) {
+                    if (track.trace && track.trace->length && track.uuid()) {
+                        out.emplace(track.uuid()->str(), *track.trace->length);
                     }
-                    out.push_back(std::move(uuids));
+                };
+                const auto& first = items[trace.pieces.front().item];
+                if (const auto* segment = qicad::getIf<board::SegmentItem>(&first)) {
+                    keep(*segment);
+                } else {
+                    keep(qicad::get<board::TrackArcItem>(first));
                 }
             }
             return out;
@@ -1954,7 +1958,8 @@ namespace qicad::detail::pcb {
         detail::BoardFileMetadata metadata;
         metadata.viaArrays = viaArraysOf(board.items());
         metadata.traces = tracesOf(board.items());
-        metadata.buses = busesOf(board.items(), metadata.busMeanders);
+        metadata.groups = groupsOf(board.items());
+        metadata.lengths = lengthsOf(board.items());
         for (const auto& item : board.items()) {
             if (const auto* graphic = qicad::getIf<board::ShapeItem>(&item)) {
                 const auto* polygon = std::get_if<geo::BRep2d>(&graphic->shape);

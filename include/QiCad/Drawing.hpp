@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "QiCad/Board/LengthMatching.hpp"
 #include "QiCad/Board/ViaArray.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Geometry/BRep.hpp"
@@ -279,6 +280,10 @@ namespace qicad {
         /// For one whose members are the vias of an array, what lays them out:
         /// not in KiCad's format, so held in a board's embedded metadata.
         std::optional<board::ViaArray> viaArray = std::nullopt;
+        /// For one whose members are tracks, or groups of those, how nearly as
+        /// long as each other their traces are to be, and how far apart: held
+        /// likewise.  See board::traceGroups().
+        std::optional<board::LengthMatching> matching = std::nullopt;
 
         friend bool operator==(const GroupItem&, const GroupItem&) = default;
     };

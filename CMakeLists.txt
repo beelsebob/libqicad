@@ -318,6 +318,7 @@ add_library(qicad
     src/BoardTraces.cpp
     src/BoardWriter.cpp
     src/BusEditing.cpp
+    src/BusGroups.cpp
     src/BusPath.cpp
     src/BusVias.cpp
     src/Bounds.cpp
@@ -446,7 +447,7 @@ add_library(qicad
 # Routing is done as a pointer moves, which unoptimised it is far too slow for:
 # a debug build has it optimised all the same.
 if(NOT MSVC)
-    set_source_files_properties(src/BusEditing.cpp src/BusPath.cpp src/BusVias.cpp src/TrackBus.cpp src/TrackRouting.cpp src/WireField.cpp src/WireRouter.cpp
+    set_source_files_properties(src/BusEditing.cpp src/BusGroups.cpp src/BusPath.cpp src/BusVias.cpp src/TrackBus.cpp src/TrackRouting.cpp src/WireField.cpp src/WireRouter.cpp
         PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 endif()
 

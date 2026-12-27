@@ -85,7 +85,8 @@ namespace {
     std::shared_ptr<const RoutedBoard> withBus(const ProjectContext& context, const RoutedBoard& before, const std::vector<CornerPath>& wires,
                                                const std::vector<std::string>& nets, const std::vector<double>& half) {
         auto items = before.board->items();
-        const auto bus = qicad::newUuid();
+        qicad::GroupItem bus;
+        bus.uuid = qicad::newUuid();
         for (std::size_t i = 0; i < wires.size(); ++i) {
             const auto trace = qicad::newUuid();
             const auto& points = wires[i].points;
@@ -94,10 +95,13 @@ namespace {
                 track.end = points[k] - points[k - 1];
                 track.width = half[i] * 2;
                 track.net = qicad::NetName{nets[i]};
-                track.trace = qicad::board::TracePlace{.trace = trace, .order = static_cast<double>(k), .bus = bus};
+                track.trace = qicad::board::TracePlace{.trace = trace, .order = static_cast<double>(k)};
+                track.uuid() = qicad::newUuid();
+                bus.members.push_back(*track.uuid());
                 items.push_back(std::move(track));
             }
         }
+        items.push_back(std::move(bus));
         qicad::Board after(*before.board);
         REQUIRE_OK(after.transaction("Draw", [&](auto& m) -> qicad::Result<void> {
             m.setItems(items);
@@ -196,7 +200,7 @@ namespace {
         std::vector<qicad::board::Trace> traces() const { return qicad::board::traces(board->board->items()); }
 
         std::expected<LaidOutBus, BusFailure> with(const BusChange& change) const {
-            return layOutBus(traces(), board->board->items(), change, [this](const std::string& layer, const std::vector<std::string>& of) {
+            return layOutBus(traces(), board->board->items(), BusGroup::of(8), change, [this](const std::string& layer, const std::vector<std::string>& of) {
                 return std::make_shared<const BusGround>(layer, of, context, [this] { return empty; });
             });
         }
@@ -601,7 +605,7 @@ TEST_CASE("bus router: a bus that goes along the rows it leaves and comes to is 
     const auto board = withBus(*context, *empty, ways, nets, std::vector<double>(8, 0.1));
     const auto& items = board->board->items();
     const auto with = [&](const BusChange& change) {
-        return layOutBus(qicad::board::traces(items), items, change, [&](const std::string& layer, const std::vector<std::string>& of) {
+        return layOutBus(qicad::board::traces(items), items, BusGroup::of(8), change, [&](const std::string& layer, const std::vector<std::string>& of) {
             return std::make_shared<const BusGround>(layer, of, context, [&] { return empty; });
         });
     };
@@ -648,15 +652,15 @@ TEST_CASE("bus router: a bus that some wires leave is laid out again") {
     REQUIRE(traces.size() == 6);
     for (const double gap : {0.25, 0.3}) {
         const auto laid =
-            layOutBus(traces, items, {.what = BusChange::What::Spacing, .value = gap}, [&](const std::string& layer, const std::vector<std::string>& of) {
+            layOutBus(traces, items, BusGroup::of(6), {.what = BusChange::What::Spacing, .value = gap}, [&](const std::string& layer, const std::vector<std::string>& of) {
                 return std::make_shared<const BusGround>(layer, of, context, [&] { return empty; });
             });
         REQUIRE(laid);
         REQUIRE(laid->ways.size() == 6);
         // Those that leave, and the others, are each side by side; there may be more room between the two.
         const auto middle = laid->ways.begin() + 3;
-        checkApart({.ways = {laid->ways.begin(), middle}, .reversed = {}, .half = {0.1, 0.1, 0.1}, .meanders = {}}, gap);
-        checkApart({.ways = {middle, laid->ways.end()}, .reversed = {}, .half = {0.1, 0.1, 0.1}, .meanders = {}}, gap);
+        checkApart({.ways = {laid->ways.begin(), middle}, .reversed = {}, .half = {0.1, 0.1, 0.1}, .matching = {}}, gap);
+        checkApart({.ways = {middle, laid->ways.end()}, .reversed = {}, .half = {0.1, 0.1, 0.1}, .matching = {}}, gap);
         CHECK(leastApart(flat(*laid), 0.2) > 0.2 - 3e-3);
         for (std::size_t i = 0; i < 6; ++i) {
             const auto& points = laid->ways[i].points;
@@ -690,12 +694,12 @@ TEST_CASE("bus router: the lengths of a bus are balanced, or how near they can b
     }
 
     // Only the settings of one that isn't balanced change with its meanders.
-    qicad::board::BusMeanders meanders = meandersOf(drawn.traces().front(), drawn.board->board->items());
+    qicad::board::BusMeanders meanders;
     meanders.sides = qicad::board::BusMeanders::Sides::Left;
     const auto only = drawn.with({.what = BusChange::What::Meanders, .meanders = meanders});
     REQUIRE(only);
-    REQUIRE(only->meanders);
-    CHECK(only->meanders->sides == qicad::board::BusMeanders::Sides::Left);
+    CHECK(only->ways.empty());
+    CHECK(only->matching.meanders.sides == qicad::board::BusMeanders::Sides::Left);
 }
 
 TEST_CASE("bus router: what was prepared for a bus changes nothing about it") {
@@ -705,8 +709,8 @@ TEST_CASE("bus router: what was prepared for a bus changes nothing about it") {
     const BusChange change{.what = BusChange::What::LengthSpread, .value = 0.5};
     const auto plain = drawn.with(change);
     const auto ground = std::make_shared<const BusGround>("F.Cu", drawn.nets, drawn.context, [&] { return drawn.empty; });
-    prepareBus(traces, items, 0.2, ground, [] { return false; });
-    const auto prepared = layOutBus(traces, items, change, [&](const auto&, const auto&) { return ground; });
+    prepareBus(traces, items, BusGroup::of(8), ground, [] { return false; });
+    const auto prepared = layOutBus(traces, items, BusGroup::of(8), change, [&](const auto&, const auto&) { return ground; });
     REQUIRE(plain.has_value() == prepared.has_value());
     if (plain) {
         REQUIRE(plain->ways.size() == prepared->ways.size());
@@ -715,6 +719,228 @@ TEST_CASE("bus router: what was prepared for a bus changes nothing about it") {
             CHECK(plain->ways[i].radii == prepared->ways[i].radii);
         }
     }
+}
+
+namespace {
+
+    /// Wires that turn twice, on nothing at either end: one, a pair, and another, `gap` apart but for the pair.
+    struct Nested {
+        std::shared_ptr<const ProjectContext> context = rules();
+        std::vector<std::string> nets{"A", "B", "C", "D"};
+        std::vector<double> half = std::vector<double>(4, 0.1);
+        std::shared_ptr<const RoutedBoard> empty = boardWith(*context, "");
+        std::vector<CornerPath> ways;
+
+        explicit Nested(double gap = 1) {
+            for (const double off : {0.0, gap + 0.2, gap + 0.6, gap * 2 + 0.8}) {
+                ways.push_back({{Point2d(105, 110 + off), Point2d(140 - off, 110 + off), Point2d(140 - off, 150)}, {0, 0, 0}});
+            }
+        }
+
+        /// The one, the pair and the other, as `outer` and `inner` say.
+        static BusGroup group(const qicad::board::LengthMatching& outer, const qicad::board::LengthMatching& inner, bool isInner = false) {
+            return {.wires = {0, 3}, .groups = {{.wires = {1, 2}, .matching = inner, .isChosen = isInner}}, .matching = outer, .isChosen = !isInner};
+        }
+
+        std::expected<LaidOutBus, BusFailure> with(const std::vector<CornerPath>& from, const BusGroup& group, const BusChange& change) const {
+            const auto board = withBus(*context, *empty, from, nets, half);
+            const auto& items = board->board->items();
+            return layOutBus(qicad::board::traces(items), items, group, change, [this](const std::string& layer, const std::vector<std::string>& of) {
+                return std::make_shared<const BusGround>(layer, of, context, [this] { return empty; });
+            });
+        }
+    };
+
+    /// How far any of `a` is from `b`, at the most.
+    double furthestFrom(const std::vector<Point2d>& a, const std::vector<Point2d>& b) {
+        double most = 0;
+        for (const Point2d& point : a) {
+            double least = std::numeric_limits<double>::infinity();
+            for (std::size_t k = 1; k < b.size(); ++k) {
+                least = std::min(least, leastBetween(point, b[k - 1], b[k]));
+            }
+            most = std::max(most, least);
+        }
+        return most;
+    }
+
+    double lengthBetween(const std::vector<CornerPath>& ways, const std::vector<std::size_t>& some) {
+        std::vector<CornerPath> own;
+        for (const std::size_t i : some) {
+            own.push_back(ways[i]);
+        }
+        return BusWires{.paths = own}.spread();
+    }
+
+    constexpr auto slanted = qicad::board::BusMeanders::Style::Slanted;
+    constexpr auto square = qicad::board::BusMeanders::Style::Square;
+
+}  // namespace
+
+TEST_CASE("bus router: a pair in a group is as long as the rest of it by meanders that it has as one") {
+    using qicad::board::LengthMatching;
+    using Mode = qicad::board::BusMeanders::Mode;
+    const Nested nested;
+    for (const auto style : {slanted, square}) {
+        for (const Mode mode : {Mode::AtError, Mode::FromStart, Mode::Interleaved}) {
+            const LengthMatching outer{.meanders = {.furthest = 2, .longest = 6, .style = style, .mode = mode}};
+            const LengthMatching inner{.within = 0.1, .meanders = {.furthest = 1, .longest = 3, .style = style}};
+            const auto laid = nested.with(nested.ways, Nested::group(outer, inner), {.what = BusChange::What::LengthSpread, .value = 0.5});
+            REQUIRE(laid);
+            REQUIRE(laid->ways.size() == 4);
+            CHECK(laid->matching.within == 0.5);
+            CHECK(lengthBetween(laid->ways, {0, 1, 2, 3}) < 0.5 + 1e-3);
+            CHECK(lengthBetween(laid->ways, {1, 2}) < 0.1 + 1e-3);
+            const auto lines = flat(*laid);
+            CHECK(leastApart(lines, 0.2) > 0.2 - 3e-3);
+            // They go beside each other in those of the group, only as far off as their own have them.
+            CHECK(furthestFrom(lines[1], lines[2]) < 1.0 + 0.4 + 0.4);
+            CHECK(furthestFrom(lines[1], nested.ways[1].points) > 0.3);
+
+            // And without, they are as they were.
+            BusGroup made = Nested::group(laid->matching, inner);
+            made.groups[0].matching.within = std::nullopt;
+            const auto plain = nested.with(laid->ways, made, {.what = BusChange::What::NoLengthSpread});
+            REQUIRE(plain);
+            CHECK(!plain->matching.within);
+            for (std::size_t i = 0; i < 4; ++i) {
+                CHECK(furthestFrom(plain->ways[i].points, nested.ways[i].points) < 5e-3);
+                CHECK(plain->ways[i].points.size() == 3);
+            }
+        }
+    }
+}
+
+TEST_CASE("bus router: groups are matched through as many as they are in, and are as they were without") {
+    using qicad::board::LengthMatching;
+    const Nested nested;
+    const LengthMatching like{.within = 0.4, .meanders = {.furthest = 2, .longest = 6, .style = square}};
+    LengthMatching pair = like;
+    pair.within = 0.05;
+    BusGroup group{.wires = {0},
+                   .groups = {{.wires = {3}, .groups = {{.wires = {1, 2}, .matching = pair}}, .matching = like}},
+                   .matching = {.meanders = like.meanders},
+                   .isChosen = true};
+    const auto laid = nested.with(nested.ways, group, {.what = BusChange::What::LengthSpread, .value = 1});
+    REQUIRE(laid);
+    CHECK(lengthBetween(laid->ways, {0, 1, 2, 3}) < 1 + 1e-3);
+    CHECK(lengthBetween(laid->ways, {1, 2, 3}) < 0.4 + 1e-3);
+    CHECK(lengthBetween(laid->ways, {1, 2}) < 0.05 + 1e-3);
+    const auto lines = flat(*laid);
+    CHECK(leastApart(lines, 0.2) > 0.2 - 3e-3);
+    // The pair stays one all along.
+    CHECK(furthestFrom(lines[1], lines[2]) < 1);
+
+    group.groups[0].matching.within = std::nullopt;
+    group.groups[0].groups[0].matching.within = std::nullopt;
+    const auto plain = nested.with(laid->ways, group, {.what = BusChange::What::NoLengthSpread});
+    REQUIRE(plain);
+    for (std::size_t i = 0; i < 4; ++i) {
+        CHECK(furthestFrom(plain->ways[i].points, nested.ways[i].points) < 5e-3);
+        CHECK(plain->ways[i].points.size() == 3);
+    }
+}
+
+TEST_CASE("bus router: a group in another is matched by itself where only it is to be") {
+    const Nested nested;
+    const auto laid = nested.with(nested.ways, Nested::group({}, {}, true), {.what = BusChange::What::LengthSpread, .value = 0.05});
+    REQUIRE(laid);
+    CHECK(lengthBetween(laid->ways, {1, 2}) < 0.05 + 1e-3);
+    CHECK(laid->ways[0].points.size() == 3);
+    CHECK(laid->ways[3].points.size() == 3);
+}
+
+TEST_CASE("bus router: the wires of each group are as far apart as it lets them be") {
+    using qicad::board::LengthMatching;
+    const Nested nested;
+    const auto gapsOf = [&](const LaidOutBus& laid) {
+        const auto layout = layoutOf(laid.ways, laid.half);
+        REQUIRE(layout);
+        auto gaps = layout->gaps(laid.half);
+        std::ranges::sort(gaps);
+        return gaps;
+    };
+    const auto isNear = [](double a, double b) {
+        return std::abs(a - b) < 1e-3;
+    };
+    // As they are now.
+    const auto same = nested.with(nested.ways, Nested::group({}, {}), {.what = BusChange::What::Separations, .leastSeparation = 0.8, .mostSeparation = 1.5});
+    REQUIRE(same);
+    CHECK(same->ways.empty());
+    CHECK(same->matching.leastSeparation == 0.8);
+
+    const auto nearer = nested.with(nested.ways, Nested::group({}, {}), {.what = BusChange::What::Separations, .mostSeparation = 0.7});
+    REQUIRE(nearer);
+    auto gaps = gapsOf(*nearer);
+    CHECK((isNear(gaps[0], 0.2) && isNear(gaps[1], 0.7) && isNear(gaps[2], 0.7)));
+
+    const auto further = nested.with(nested.ways, Nested::group({}, {}, true), {.what = BusChange::What::Separations, .leastSeparation = 0.4});
+    REQUIRE(further);
+    gaps = gapsOf(*further);
+    CHECK((isNear(gaps[0], 0.4) && isNear(gaps[1], 1) && isNear(gaps[2], 1)));
+
+    const LengthMatching limits{.leastSeparation = 0.8, .mostSeparation = 1.5};
+    const auto spaced = nested.with(nested.ways, Nested::group(limits, {}), {.what = BusChange::What::Spacing, .value = 1.4});
+    REQUIRE(spaced);
+    gaps = gapsOf(*spaced);
+    CHECK((isNear(gaps[0], 0.2) && isNear(gaps[1], 1.4) && isNear(gaps[2], 1.4)));
+    CHECK(!nested.with(nested.ways, Nested::group(limits, {}), {.what = BusChange::What::Spacing, .value = 1.6}));
+    CHECK(!nested.with(nested.ways, Nested::group(limits, {}), {.what = BusChange::What::Spacing, .value = 0.5}));
+    CHECK(!nested.with(nested.ways, Nested::group({}, {}), {.what = BusChange::What::Separations, .leastSeparation = 2, .mostSeparation = 1}));
+    const auto tight = nested.with(nested.ways, Nested::group({}, {}), {.what = BusChange::What::Separations, .mostSeparation = 0.1});
+    REQUIRE(!tight);
+    CHECK(tight.error().message.find("by the design rules") != std::string::npos);
+
+    // Made as long as each other, they stay so.
+    const auto level = nested.with(nested.ways, Nested::group(limits, {.mostSeparation = 0.2}), {.what = BusChange::What::LengthSpread, .value = 0.5});
+    REQUIRE(level);
+    CHECK(lengthBetween(level->ways, {0, 1, 2, 3}) < 0.5 + 1e-3);
+    for (std::size_t i = 0; i < 4; ++i) {
+        CHECK(level->ways[i].points.front() == nested.ways[i].points.front());
+    }
+}
+
+TEST_CASE("bus router: a trace is made as long as it is to be, and as it was again") {
+    using qicad::board::BusMeanders;
+    using qicad::board::LengthMatching;
+    const auto context = rules();
+    const auto empty = boardWith(*context, "");
+    const CornerPath way{{Point2d(110, 130), Point2d(150, 130)}, {0, 0}};
+    const auto with = [&](const CornerPath& from, const LengthMatching& matching, const std::optional<LengthMatching>& made = std::nullopt) {
+        const auto board = withBus(*context, *empty, {from}, {"A"}, {0.1});
+        const auto& items = board->board->items();
+        return layOutTrace(qicad::board::traces(items).front(), items, matching, made, [&](const std::string& layer, const std::vector<std::string>& of) {
+            return std::make_shared<const BusGround>(layer, of, context, [&] { return empty; });
+        });
+    };
+    for (const auto style : {slanted, square}) {
+        for (const auto mode : {BusMeanders::Mode::FromStart, BusMeanders::Mode::FromEnd, BusMeanders::Mode::Centred, BusMeanders::Mode::AtError}) {
+            const LengthMatching matching{.length = 50.3, .within = 0.2, .meanders = {.style = style, .mode = mode}};
+            const auto laid = with(way, matching);
+            REQUIRE(laid);
+            REQUIRE(laid->ways.size() == 1);
+            CHECK(std::abs(lengthOf(laid->ways[0]) - 50.3) < 0.01);
+            CHECK(laid->matching == matching);
+            // Another length, and none.
+            LengthMatching other = matching;
+            other.length = 45;
+            const auto shorter = with(laid->ways[0], other, matching);
+            REQUIRE(shorter);
+            CHECK(std::abs(lengthOf(shorter->ways[0]) - 45) < 0.01);
+            const auto plain = with(laid->ways[0], {}, matching);
+            REQUIRE(plain);
+            CHECK(plain->ways[0].points.size() == 2);
+        }
+    }
+    const auto shorter = with(way, {.length = 30});
+    REQUIRE(!shorter);
+    CHECK(shorter.error().nearestLength == 40.0);
+    const auto endless = with(way, {.length = 5000});
+    REQUIRE(!endless);
+    REQUIRE(endless.error().nearestLength);
+    const auto longest = with(way, {.length = endless.error().nearestLength});
+    REQUIRE(longest);
+    CHECK(std::abs(lengthOf(longest->ways[0]) - *endless.error().nearestLength) < 0.1 + 1e-3);
 }
 
 TEST_CASE("bus router: a net put in a bus gets the wire that it has, or a new one") {

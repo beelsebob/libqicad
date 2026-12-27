@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "Detail/BusGroups.hpp"
 #include "Detail/BusPath.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Geometry/Parallel.hpp"
@@ -28,8 +29,10 @@ namespace qicad::routing {
 
     bool BusWires::straighten(bool closing) {
         bool isAny = false;
-        for (std::size_t i = 0; i < paths.size(); ++i) {
-            isAny = routing::straighten(paths[i], half[i], least, longest) || isAny;
+        // Again for as long as any turn out to have been under those of others.
+        constexpr int most = 4;
+        for (int n = 0; n < most && straightenGroup(paths, half, group); ++n) {
+            isAny = true;
         }
         if (isAny && closing) {
             closed = closeUp(paths);
@@ -65,8 +68,26 @@ namespace qicad::routing {
         return true;
     }
 
-    std::optional<BusWires> wiresOf(const std::vector<board::Trace>& traces, std::span<const board::Item> items) {
+    BusGroup busGroupOf(std::span<const board::TraceGroup> groups, std::size_t index, std::size_t chosen, std::span<const board::Item> items,
+                        std::vector<std::size_t>& traces) {
+        const board::TraceGroup& own = groups[index];
+        BusGroup group{.isChosen = index == chosen};
+        if (const auto* item = getIf<GroupItem>(&items[own.item]); item && item->matching) {
+            group.matching = *item->matching;
+        }
+        for (const std::size_t trace : own.traces) {
+            group.wires.push_back(traces.size());
+            traces.push_back(trace);
+        }
+        for (const std::size_t inner : own.groups) {
+            group.groups.push_back(busGroupOf(groups, inner, chosen, items, traces));
+        }
+        return group;
+    }
+
+    std::optional<BusWires> wiresOf(const std::vector<board::Trace>& traces, std::span<const board::Item> items, BusGroup group) {
         BusWires wires;
+        wires.group = std::move(group);
         for (const auto& trace : traces) {
             std::optional<Point2d> start;
             std::optional<double> width;
@@ -99,27 +120,8 @@ namespace qicad::routing {
             }
             wires.paths.push_back(std::move(*path));
             wires.half.push_back(*width / 2);
-            withTrack(items[trace.pieces.front().item], [&](const auto& track) {
-                if (!track.trace || !track.trace->meanders) {
-                    return;
-                }
-                wires.least = track.trace->meanders->shortest;
-                if (track.trace->meanders->mode == board::BusMeanders::Mode::Interleaved) {
-                    wires.longest = track.trace->meanders->longest;
-                }
-            });
         }
         return wires;
-    }
-
-    board::BusMeanders meandersOf(const board::Trace& trace, std::span<const board::Item> items) {
-        std::optional<board::BusMeanders> meanders;
-        withTrack(items[trace.pieces.front().item], [&](const auto& track) {
-            if (track.trace) {
-                meanders = track.trace->meanders;
-            }
-        });
-        return meanders.value_or(board::BusMeanders{});
     }
 
     std::vector<double> gapsBy(const std::vector<std::vector<double>>& rules, const std::optional<BusLayout>& layout) {
@@ -273,21 +275,6 @@ namespace qicad::routing {
         using What = BusChange::What;
         using Made = std::expected<LaidOutBus, BusFailure>;
 
-        MeanderShape shapeOf(const board::BusMeanders& meanders) {
-            using enum board::BusMeanders::Sides;
-            using enum board::BusMeanders::Style;
-            return {
-                .furthest = meanders.furthest,
-                .longest = meanders.longest,
-                .least = meanders.shortest,
-                .isLeft = meanders.sides != Right,
-                .isRight = meanders.sides != Left,
-                .isOneSided = meanders.sides != Both,
-                .isSquare = meanders.style == Square || meanders.style == SquareRound,
-                .isRound = meanders.style == SlantedRound || meanders.style == SquareRound,
-                .mode = static_cast<MeanderMode>(meanders.mode)};
-        }
-
         /// Which of `ways` go against the way that a bus of `wires` goes, for the left and right of it: from its left to its right, or if it is taller than wide, up.
         /// Or when `isDrawn`, the way that its first wire does, for its start and end.
         std::vector<char> againstBus(const std::vector<CornerPath>& ways, const std::vector<CornerPath>& wires, bool isDrawn = false) {
@@ -306,16 +293,18 @@ namespace qicad::routing {
 
         /// How the wires of a bus being laid out are to be as long as each other.
         struct BusBalance {
-            /// How much their lengths can differ by.
-            double within;
-            /// How far apart they are, where there is room, meanders and all: they themselves may be further, to make that.
-            double gap;
-            /// The least that there has been room for them to differ by.
+            /// How much their lengths can differ by, those of each group of them, and what the meanders that do that are like.
+            BusGroup aims;
+            /// How far apart each two are, where there is room, meanders and all: they themselves may be further, to make that.
+            Gaps kept;
+            /// The least that there has been room for those of the group that is measured to differ by.
             double best;
-            /// What the meanders that do that are like.
-            board::BusMeanders meanders;
+            /// How much further apart the wires that the outermost group has next to each other are to be; none for the bus as it is.
+            std::optional<double> further = std::nullopt;
             /// Whether there was a way to lay the bus out at all, whatever the lengths of its wires.
             bool isLaidOut = false;
+            /// Whether, as it is, there isn't room for it however much those of the group that is measured differ by.
+            bool isStuck = false;
             /// Whether it is no longer wanted, asked from any thread.
             std::function<bool()> isMoot = nullptr;
             /// Waits for what `best` is, where that is still being looked for at the same time.
@@ -331,16 +320,81 @@ namespace qicad::routing {
         /// How much further apart the wires of a bus are tried, where there isn't room for their meanders.
         constexpr std::array furtherApart = {0.4, 0.8, 1.5, 2.5};
 
-        /// What has wires that are `gap` apart that much further.
-        BusChange spreadBy(double gap, std::size_t n) {
-            return {.what = What::Spacing, .value = std::round((gap + furtherApart[n]) * 1e4) / 1e4};
+        /// The group whose wires are said to be as near to as long as each other as they can: the one chosen, if that says how near, or else the outermost that does.
+        BusGroup* measuredOf(BusGroup& aims) {
+            if (BusGroup* chosen = aims.chosen(); chosen && chosen->matching.within) {
+                return chosen;
+            }
+            if (aims.matching.within) {
+                return &aims;
+            }
+            for (BusGroup& each : aims.groups) {
+                if (BusGroup* found = measuredOf(each)) {
+                    return found;
+                }
+            }
+            return nullptr;
+        }
+
+        /// How much longer the longest of `paths` that `group` has is than the shortest.
+        double spreadOf(const std::vector<CornerPath>& paths, const BusGroup& group) {
+            double least = infinite, most = 0;
+            for (const std::size_t i : group.all()) {
+                const double length = routing::lengthOf(paths[i]);
+                least = std::min(least, length);
+                most = std::max(most, length);
+            }
+            return std::max(0.0, most - least);
+        }
+
+        /// `gap`, or as near to it as `matching` has wires.
+        double limited(double gap, const board::LengthMatching& matching) {
+            return std::max(std::min(gap, matching.mostSeparation.value_or(infinite)), matching.leastSeparation.value_or(-infinite));
+        }
+
+        bool isAnyLimited(const BusGroup& group) {
+            return group.matching.mostSeparation || std::ranges::any_of(group.groups, isAnyLimited);
+        }
+
+        /// Why the least and the most that wires of `group`, or any in it, can be apart can't be; none if they can.
+        std::optional<std::string> wrongLimits(const BusGroup& group) {
+            const auto &least = group.matching.leastSeparation, &most = group.matching.mostSeparation;
+            if (least && most && *least > *most + 1e-9) {
+                return "The least separation of the traces of a group can't be more than the most";
+            }
+            for (const BusGroup& each : group.groups) {
+                if (auto wrong = wrongLimits(each)) {
+                    return wrong;
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// Whether the meanders that any group of `aims` is to have are shorter than wires as wide as its can have; how long those have to be.
+        std::optional<double> tooShort(const BusGroup& aims, const std::vector<double>& half) {
+            if (aims.matching.within) {
+                double widest = 0;
+                for (const std::size_t i : aims.all()) {
+                    widest = std::max(widest, half[i]);
+                }
+                const MeanderShape shape = shapeOf(aims.matching.meanders);
+                if (shape.longest < shape.shortest(widest) - 1e-6) {
+                    return shape.shortest(widest);
+                }
+            }
+            for (const BusGroup& each : aims.groups) {
+                if (const auto found = tooShort(each, half)) {
+                    return found;
+                }
+            }
+            return std::nullopt;
         }
 
         /// Finds the ways of `wires` again by `path`, which has their nets, widths and corners and what is in their way, as if they were being drawn: from what they
-        /// start on to what each ends on, and those that end on nothing to about where they do, at least `spacing` apart, or as `rules` have them if that is more.
+        /// start on to what each ends on, and those that end on nothing to about where they do, as far as `apart` has each two.
         /// In the order of `wires`, `reversed` saying which go the other way from it. None if there isn't room for all of them.
-        std::optional<WireRoutes> waysAgainOf(const BusWires& wires, const std::optional<BusLayout>& layout, double spacing, BusPath::Wires path,
-                                              const Gaps& rules, const std::function<bool(std::size_t, const Point2d&)>& isOn, std::vector<char>& reversed) {
+        std::optional<WireRoutes> waysAgainOf(const BusWires& wires, const std::optional<BusLayout>& layout, BusPath::Wires path,
+                                              const Gaps& apart, const std::function<bool(std::size_t, const Point2d&)>& isOn, std::vector<char>& reversed) {
             const std::size_t count = wires.paths.size();
             const auto endOf = [&](std::size_t i, bool isLast) {
                 return isLast == (reversed[i] != 0) ? wires.paths[i].points.front() : wires.paths[i].points.back();
@@ -384,12 +438,7 @@ namespace qicad::routing {
                 loose.clear();
             }
             path.start = path.joints[0];
-            path.lanes.apart = rules;
-            for (auto& some : path.lanes.apart) {
-                for (double& each : some) {
-                    each = std::max(each, spacing);
-                }
-            }
+            path.lanes.apart = apart;
             Point2d target;
             std::vector<Point2d> along;
             if (!loose.empty()) {
@@ -409,30 +458,58 @@ namespace qicad::routing {
             return BusPath(std::move(path)).wiresTo(ends, target, std::move(along), corners);
         }
 
-        /// As `layOutBus`. `given` is how the lengths of its wires are balanced; without, as they were. `closing` is whether those opened out for that go straight on
+        /// As `layOutBus`. `given` is how the lengths of its wires are balanced, and how much further apart they are, instead of `change`; without, as they were. `closing` is whether those opened out for that go straight on
         /// again. `ground` is null until it has been asked for.
-        Made layOut(const std::vector<board::Trace>& traces, std::span<const board::Item> items, const BusChange& change, BusBalance* given, bool closing,
-                    std::shared_ptr<const BusGround> ground, const GroundOf& groundOf) {
+        Made layOut(const std::vector<board::Trace>& traces, std::span<const board::Item> items, BusGroup group, const BusChange& change, BusBalance* given,
+                    bool closing, std::shared_ptr<const BusGround> ground, const GroundOf& groundOf) {
             using namespace board;
             const auto fail = [](std::string message) -> Made {
                 return std::unexpected(BusFailure{std::move(message)});
             };
+            const std::string stuck = "There isn't room for the wires of the groups in the bus to be as long as each other as they are to be";
             // Where they can't be balanced to within `within`, but can to within `best`.
             const auto failBalancing = [](const std::string& what, double within, double best) -> Made {
                 const double nearest = std::ceil(best * 10 - 1e-6) / 10;
                 return std::unexpected(BusFailure{
                     std::format("{} to within {:g} mm: {:.1f} mm is about as near as they can be", what, std::round(within * 1e3) / 1e3, nearest), nearest});
             };
-            auto wires = wiresOf(traces, items);
-            BusMeanders meanders = given ? given->meanders : meandersOf(traces.front(), items);
-            const bool isOfMeanders = change.what == What::Meanders;
-            if (isOfMeanders) {
-                meanders = change.meanders.value_or(meanders);
+            const BusGroup original = group;
+            const std::size_t count = traces.size();
+            BusGroup* const chosen = group.chosen();
+            if (!chosen || group.all().size() != count) {
+                return fail("The bus can't be laid out again");
             }
-            if (isOfMeanders && meanders.shortest > meanders.longest) {
-                return fail("The least serpentine length of a bus can't be more than the most that its deviations can take up");
+            LengthMatching& matching = chosen->matching;
+            const What what = given ? What::Spacing : change.what;
+            const bool isOfMeanders = what == What::Meanders;
+            if (!given) {
+                if (!std::isfinite(change.value) || change.value < 0) {
+                    return fail("The bus can't take that value");
+                }
+                // Those that it has are as it was until now.
+                chosen->made = matching.meanders;
+                if (change.lengthSpread) {
+                    matching.within = change.lengthSpread;
+                }
+                if (isOfMeanders) {
+                    matching.meanders = change.meanders.value_or(matching.meanders);
+                    if (matching.meanders.shortest > matching.meanders.longest) {
+                        return fail("The least serpentine length of a bus can't be more than the most that its deviations can take up");
+                    }
+                } else if (what == What::LengthSpread) {
+                    matching.within = change.value;
+                } else if (what == What::NoLengthSpread) {
+                    matching.within = std::nullopt;
+                } else if (what == What::Separations) {
+                    matching.leastSeparation = change.leastSeparation;
+                    matching.mostSeparation = change.mostSeparation;
+                }
+                if (const auto wrong = wrongLimits(group)) {
+                    return fail(*wrong);
+                }
             }
-            const std::optional<BusMeanders> kept = meanders == BusMeanders{} ? std::nullopt : std::optional(meanders);
+            const LengthMatching kept = matching;
+            auto wires = wiresOf(traces, items, group);
             if (isOfMeanders) {
                 // Without any, it is only for when it has.
                 auto plain = wires;
@@ -441,38 +518,46 @@ namespace qicad::routing {
                 }
             }
             // It is laid out without its meanders, and balanced again as it was.
-            const bool isBalancing = change.what == What::LengthSpread || isOfMeanders;
+            const bool isBalancing = what == What::LengthSpread || isOfMeanders;
             std::optional<BusBalance> own;
-            if (wires && traces.size() > 1) {
-                const double spread = wires->spread();
-                const bool wasBalanced = wires->straighten(closing);
-                if (!given && (wasBalanced || isBalancing)) {
-                    own = BusBalance{change.what == What::LengthSpread ? change.value : change.lengthSpread.value_or(spread), 0, wires->spread(), meanders};
+            const auto asTheyWere = wires;
+            bool wasBalanced = false;
+            if (wires && count > 1) {
+                wasBalanced = wires->straighten(closing);
+                if (!given && what != What::NoLengthSpread && wasBalanced && !isMatched(group)) {
+                    group.matching.within = spreadOf(asTheyWere->paths, group);
+                }
+                if (!given && isMatched(group)) {
+                    BusBalance balance{.aims = group, .kept = {}, .best = 0};
+                    balance.best = spreadOf(wires->paths, *measuredOf(balance.aims));
+                    own = std::move(balance);
                 }
             }
             BusBalance* balancing = given ? given : own ? &*own : nullptr;
             const auto layout = wires ? layoutOf(wires->paths, wires->half) : std::nullopt;
-            const std::size_t count = traces.size();
             if (!wires || count < 2) {
                 return fail("The wires of the bus aren't all on one layer, each as wide all along, so it can't be laid out again");
             }
             std::vector<double> gaps = layout ? layout->gaps(wires->half) : std::vector<double>(count - 1, leastGap(wires->paths, wires->half));
             std::vector<double> half = wires->half;
             double radius = layout ? layout->radius : wires->radius();
-            if (!std::isfinite(change.value) || change.value < 0) {
-                return fail("The bus can't take that value");
-            }
-            if (change.what == What::Spacing) {
-                std::ranges::fill(gaps, change.value);
-            }
-            if (change.what == What::CornerRadius) {
+            if (what == What::CornerRadius) {
                 radius = change.value;
             }
-            if (change.what == What::Width) {
+            if (what == What::Width) {
                 if (change.value <= 0) {
                     return fail("The bus can't take that value");
                 }
-                std::ranges::fill(half, change.value / 2);
+                for (const std::size_t i : chosen->all()) {
+                    half[i] = change.value / 2;
+                }
+            }
+            // Which group has each two next to each other in it.
+            std::vector<std::vector<const BusGroup*>> holders(count, std::vector<const BusGroup*>(count, nullptr));
+            for (std::size_t i = 0; i < count; ++i) {
+                for (std::size_t j = 0; j < i; ++j) {
+                    holders[i][j] = holders[j][i] = holderOf(group, i, j);
+                }
             }
 
             // The board without it, to find ways on.
@@ -491,27 +576,112 @@ namespace qicad::routing {
             if (!rules) {
                 return fail("The bus can't be laid out again");
             }
-            if (change.what == What::RuleSpacing) {
-                const auto& asked = ground->parts().rest().asked;
-                if (!asked) {
-                    return fail("The bus can't be laid out again");
-                }
-                gaps = gapsBy(*asked, layout);
+            const auto& asked = ground->parts().rest().asked;
+            if (what == What::RuleSpacing && !asked) {
+                return fail("The bus can't be laid out again");
             }
-            if (own) {
-                own->gap = std::ranges::min(gaps);
-            }
-            if (change.what == What::Spacing) {
-                double least = 0;
+            // How far apart those of each group are, as they are and as they are to be: next to each other, or if they aren't all side by side, how near any two of them come.
+            std::map<const BusGroup*, double> gapOf;
+            const auto forNeighbours = [&](const auto& use) {
                 for (std::size_t i = 1; layout && i < count; ++i) {
-                    least = std::max(least, (*rules)[layout->order[i - 1]][layout->order[i]]);
+                    const std::size_t a = layout->order[i - 1], b = layout->order[i];
+                    use(holders[a][b], a, b, &gaps[i - 1]);
                 }
                 for (std::size_t i = 0; !layout && i < count; ++i) {
-                    least = std::max(least, std::ranges::max((*rules)[i]));
+                    for (std::size_t j = 0; j < i; ++j) {
+                        double gap = leastGap({wires->paths[i], wires->paths[j]}, {wires->half[i], wires->half[j]});
+                        use(holders[i][j], i, j, &gap);
+                    }
                 }
-                if (change.value < least - 1e-6) {
-                    return fail(std::format("The wires of the bus have to be at least {:g} mm apart", least));
+            };
+            std::map<const BusGroup*, double> ruled, askedOf;
+            forNeighbours([&](const BusGroup* holder, std::size_t a, std::size_t b, const double*) {
+                double& least = ruled.try_emplace(holder, layout ? 0.0 : infinite).first->second;
+                least = layout ? std::max(least, (*rules)[a][b]) : std::min(least, (*rules)[a][b]);
+                if (asked) {
+                    double& usual = askedOf.try_emplace(holder, infinite).first->second;
+                    usual = std::min(usual, (*asked)[a][b]);
                 }
+            });
+            if (given && given->further && !ruled.contains(&group)) {
+                return fail({});
+            }
+            const auto rounded = [](double value) {
+                return std::round(value * 1e4) / 1e4;
+            };
+            // Before any is made further apart, that is from the nearest of them.
+            double nearest = infinite;
+            if (given && given->further) {
+                forNeighbours([&](const BusGroup* holder, std::size_t, std::size_t, const double* gap) {
+                    if (holder == &group) {
+                        nearest = std::min(nearest, limited(*gap, holder->matching));
+                    }
+                });
+            }
+            if (what == What::Spacing && !given) {
+                if (std::abs(limited(change.value, matching) - change.value) > 1e-6) {
+                    return fail(matching.leastSeparation && change.value < *matching.leastSeparation
+                                    ? std::format("The traces of the group are to be at least {:g} mm apart, by its least separation", *matching.leastSeparation)
+                                    : std::format("The traces of the group are to be at most {:g} mm apart, by its most separation", *matching.mostSeparation));
+                }
+                if (!ruled.contains(chosen)) {
+                    return fail("No two traces of the group are next to each other");
+                }
+            }
+            bool isTooNear = false, isTooFar = false, isMoved = false;
+            double leastThere = 0;
+            forNeighbours([&](const BusGroup* holder, std::size_t a, std::size_t b, double* gap) {
+                const double before = *gap;
+                if (given && given->further) {
+                    if (holder == &group) {
+                        *gap = rounded(nearest + *given->further);
+                    }
+                } else if (holder == chosen && what == What::Spacing) {
+                    *gap = change.value;
+                } else if (holder == chosen && what == What::RuleSpacing) {
+                    *gap = layout ? (*asked)[a][b] : askedOf[holder];
+                }
+                *gap = limited(*gap, holder->matching);
+                isMoved = isMoved || std::abs(*gap - before) > 1e-4;
+                const double least = layout ? (*rules)[a][b] : ruled[holder];
+                if (holder->matching.mostSeparation && *holder->matching.mostSeparation < least - 1e-6) {
+                    isTooFar = true;
+                    leastThere = std::max(leastThere, least);
+                } else if (*gap < least - 1e-6 && what == What::Spacing && holder == (given ? &group : chosen)) {
+                    isTooNear = true;
+                    leastThere = std::max(leastThere, least);
+                }
+                double& own = gapOf.try_emplace(holder, infinite).first->second;
+                own = std::min(own, *gap);
+            });
+            if (isTooFar) {
+                return fail(std::format("The wires of the bus have to be at least {:g} mm apart by the design rules, which is more than the most separation", leastThere));
+            }
+            if (isTooNear) {
+                return fail(std::format("The wires of the bus have to be at least {:g} mm apart", leastThere));
+            }
+            if (!layout) {
+                double least = infinite;
+                for (const auto& [holder, gap] : gapOf) {
+                    least = std::min(least, gap);
+                }
+                std::ranges::fill(gaps, least);
+            }
+            if (what == What::Separations && !isMoved) {
+                return LaidOutBus{{}, {}, {}, kept};
+            }
+            // Which each two are to be, wherever they are: as those of the group that holds both.
+            Gaps wanted = *rules;
+            for (std::size_t i = 0; i < count; ++i) {
+                for (std::size_t j = 0; j < count; ++j) {
+                    if (i != j) {
+                        const auto found = gapOf.find(holders[i][j]);
+                        wanted[i][j] = std::max(wanted[i][j], found == gapOf.end() ? std::ranges::min(gaps) : found->second);
+                    }
+                }
+            }
+            if (own) {
+                own->kept = wanted;
             }
 
             std::vector<WireField> fields = ground->parts().fields();
@@ -522,7 +692,7 @@ namespace qicad::routing {
             // Where something else has them go as they do, they aren't to go straight on.
             if (std::ranges::any_of(wires->closed,
                                     [&](const ClosedWire& each) { return !fields[each.wire].field->isClear(each.from, each.to, half[each.wire] - 1e-3); })) {
-                return layOut(traces, items, change, given, false, std::move(ground), groundOf);
+                return layOut(traces, items, original, change, given, false, std::move(ground), groundOf);
             }
 
             // What finds its ways, but for what they start on.
@@ -536,14 +706,17 @@ namespace qicad::routing {
             }
             const std::vector<std::shared_ptr<const TrackField>> clearings = BusPath(path).clearings();
 
-            const MeanderShape shape = shapeOf(meanders);
-            if (balancing && balancing->best > balancing->within && shape.longest < shape.shortest(std::ranges::max(half)) - 1e-6) {
-                return fail(std::format("Meanders of wires as wide as the bus's have to be at least {:g} mm long",
-                                        std::ceil(shape.shortest(std::ranges::max(half)) * 1e3 - 1e-6) / 1e3));
+            if (balancing && balancing->best > *measuredOf(balancing->aims)->matching.within) {
+                if (const auto needed = tooShort(balancing->aims, half)) {
+                    return fail(std::format("Meanders of wires as wide as the bus's have to be at least {:g} mm long", std::ceil(*needed * 1e3 - 1e-6) / 1e3));
+                }
             }
 
             // Its tracks go along the new ways, more added and those left over deleted.
             const auto along = [&](std::vector<CornerPath> ways, const std::vector<char>& reversed) -> Made {
+                if (balancing && balancing->isOnlyLaid) {
+                    return fail({});
+                }
                 // One that goes past where it is to turn off, and back beside itself, turns off there, if that is clear.
                 for (std::size_t i = 0; i < count; ++i) {
                     CornerPath shorter = ways[i];
@@ -564,33 +737,43 @@ namespace qicad::routing {
                 }
                 if (balancing) {
                     balancing->isLaidOut = true;
+                    const BusGroup& measured = *measuredOf(balancing->aims);
+                    const double within = *measured.matching.within;
                     // As they are laid out now, which without meanders needn't be how they were.
                     if (own && !isBalancing) {
-                        balancing->best = BusWires{.paths = ways}.spread();
+                        balancing->best = spreadOf(ways, measured);
                     }
-                    auto apart = *rules;
-                    for (auto& some : apart) {
-                        for (double& each : some) {
-                            each = std::max(each, balancing->gap);
-                        }
-                    }
+                    const Gaps& apart = balancing->kept;
                     const auto isBack = againstBus(ways, wires->paths), isFromEnd = againstBus(ways, wires->paths, true);
                     const auto plain = ways;
+                    // Two that are already only just as far apart as they have to be aren't in each other's way for that, as they would be with something to spare.
+                    const auto tightened = [&](Gaps by) {
+                        constexpr double toSpare = 2e-3, most = 5e-4;
+                        for (std::size_t i = 0; i < count; ++i) {
+                            for (std::size_t j = 0; j < i; ++j) {
+                                const double gap = leastGap({plain[i], plain[j]}, {half[i], half[j]});
+                                by[i][j] = by[j][i] = std::clamp(gap - toSpare - 1e-4, by[i][j] - toSpare - most, by[i][j]);
+                            }
+                        }
+                        return by;
+                    };
+                    const Gaps tightApart = tightened(apart), tightRules = tightened(*rules);
+                    // None is opened out past the most that they can be apart.
+                    const bool canOpen = !given && !isAnyLimited(balancing->aims);
                     const auto balanced = [&](double within, const std::function<bool()>& isMoot) -> std::optional<std::vector<CornerPath>> {
                         auto made = plain;
-                        const auto isDone = [&](const std::vector<std::vector<double>>& by, bool canOpen) {
-                            return balance(made, half, by, within, shape, isBack, isFromEnd, clearings, *path.spine, canOpen, isMoot);
+                        BusGroup aims = balancing->aims;
+                        measuredOf(aims)->matching.within = within;
+                        const auto isDone = [&](const Gaps& by, bool isOpening) {
+                            return balanceGroup(made, aims, {half, by, isBack, isFromEnd, clearings, *path.spine, isMoot}, isOpening);
                         };
                         // Those further apart than they have to be have room between them for meanders, before they need go any further for that.
-                        if (apart != *rules && (isDone(apart, false) || isDone(*rules, false))) {
-                            return made;
-                        }
-                        if ((apart == *rules || !given) && isDone(apart, !given)) {
+                        if (isDone(tightApart, false) || (apart != *rules && isDone(tightRules, false)) || (canOpen && isDone(apart, true))) {
                             return made;
                         }
                         return std::nullopt;
                     };
-                    if (auto made = balanced(balancing->within, balancing->isMoot)) {
+                    if (auto made = balanced(within, balancing->isMoot)) {
                         ways = std::move(*made);
                     } else {
                         // How near to that it can be.
@@ -602,7 +785,7 @@ namespace qicad::routing {
                             if (balancing->known) {
                                 balancing->best = balancing->known();
                             }
-                            double low = balancing->within, high = balancing->best;
+                            double low = within, high = balancing->best;
                             if (high - low > nearer && balanced(high - nearer, balancing->isMoot)) {
                                 high -= nearer;
                                 while (high - low > nearer && !(balancing->isMoot && balancing->isMoot())) {
@@ -650,8 +833,12 @@ namespace qicad::routing {
                         } else {
                             findNearest();
                         }
-                        return failBalancing("There isn't room to lay the bus out like that with its lengths still balanced", balancing->within,
-                                             balancing->best);
+                        // What stops it can be another group's.
+                        if (!balancing->aims.groups.empty() && !given && !balanced(std::ceil(balancing->best * 10 - 1e-6) / 10, nullptr)) {
+                            balancing->isStuck = true;
+                            return fail(stuck);
+                        }
+                        return failBalancing("There isn't room to lay the bus out like that with its lengths still balanced", within, balancing->best);
                     }
                 }
                 return LaidOutBus{std::move(ways), reversed, half, kept};
@@ -675,7 +862,10 @@ namespace qicad::routing {
                 const auto nearly = [](double at) {
                     return std::round(at * 1e4);
                 };
-                std::vector<double> key{std::ranges::min(gaps), radius};
+                std::vector<double> key{radius};
+                for (const auto& some : wanted) {
+                    key.insert(key.end(), some.begin(), some.end());
+                }
                 for (std::size_t i = 0; i < count; ++i) {
                     key.push_back(half[i]);
                     key.push_back(wires->half[i]);
@@ -686,7 +876,7 @@ namespace qicad::routing {
                 }
                 const auto laid = ground->parts().laid(key, path.isMoot, [&]() -> std::optional<BusGround::Parts::Laid> {
                     std::vector<char> reversed;
-                    const auto finished = waysAgainOf(*wires, layout, std::ranges::min(gaps), path, *rules, isOn, reversed);
+                    const auto finished = waysAgainOf(*wires, layout, path, wanted, isOn, reversed);
                     // One that was given up says nothing.
                     if (path.isMoot && path.isMoot()) {
                         return std::nullopt;
@@ -723,7 +913,7 @@ namespace qicad::routing {
                     const std::shared_future<double> known = nearest.get_future().share();
                     for (std::size_t n = 0; n < spreads.size(); ++n) {
                         BusBalance& own = spreads[n].balance;
-                        own = {.within = balancing->within, .gap = balancing->gap, .best = most, .meanders = balancing->meanders};
+                        own = {.aims = balancing->aims, .kept = balancing->kept, .best = most, .further = furtherApart[n]};
                         own.isMoot = [&last, n] {
                             return last.load(std::memory_order_relaxed) < n;
                         };
@@ -743,7 +933,7 @@ namespace qicad::routing {
                         }
                         const std::size_t n = index - 1;
                         Spread& trying = spreads[n];
-                        if (auto made = layOut(traces, items, spreadBy(trying.balance.gap, n), &trying.balance, closing, ground, groundOf)) {
+                        if (auto made = layOut(traces, items, group, {}, &trying.balance, closing, ground, groundOf)) {
                             trying.made = std::move(*made);
                         }
                         trying.isFound = trying.made.has_value();
@@ -765,7 +955,11 @@ namespace qicad::routing {
                     }
                     balancing->best = std::min(balancing->best, each.balance.best);
                 }
-                return failBalancing("There isn't room for the wires of the bus to be as long as each other", balancing->within, balancing->best);
+                if (balancing->isStuck && balancing->best >= most) {
+                    return fail(stuck);
+                }
+                return failBalancing("There isn't room for the wires of the bus to be as long as each other", *measuredOf(balancing->aims)->matching.within,
+                                     balancing->best);
             }
             if (!layout) {
                 return again();
@@ -884,22 +1078,92 @@ namespace qicad::routing {
 
     }  // namespace
 
-    std::expected<LaidOutBus, BusFailure> layOutBus(const std::vector<board::Trace>& traces, std::span<const board::Item> items, const BusChange& change,
-                                                    const GroundOf& groundOf) {
-        return layOut(traces, items, change, nullptr, true, nullptr, groundOf);
+    std::expected<LaidOutBus, BusFailure> layOutBus(const std::vector<board::Trace>& traces, std::span<const board::Item> items, const BusGroup& group,
+                                                    const BusChange& change, const GroundOf& groundOf) {
+        return layOut(traces, items, group, change, nullptr, true, nullptr, groundOf);
     }
 
-    void prepareBus(const std::vector<board::Trace>& traces, std::span<const board::Item> items, double gap, const std::shared_ptr<const BusGround>& ground,
+    std::expected<LaidOutBus, BusFailure> layOutTrace(const board::Trace& trace, std::span<const board::Item> items, const board::LengthMatching& matching,
+                                                      const std::optional<board::LengthMatching>& made, const GroundOf& groundOf) {
+        const auto fail = [](std::string message, std::optional<double> nearest = std::nullopt) {
+            return std::unexpected(BusFailure{.message = std::move(message), .nearestLength = nearest});
+        };
+        const double within = matching.within.value_or(usualTolerance);
+        if (!std::isfinite(within) || within < 0 || (matching.length && (!std::isfinite(*matching.length) || *matching.length <= 0))) {
+            return fail("The trace can't take that value");
+        }
+        if (matching.meanders.shortest > matching.meanders.longest) {
+            return fail("The least serpentine length of a trace can't be more than the most that its deviations can take up");
+        }
+        auto wires = wiresOf({trace}, items, BusGroup::of(1, made.value_or(matching)));
+        if (!wires) {
+            return fail("The trace isn't as wide all along, so its length can't be set");
+        }
+        // Only one that it was given meanders for has any to take out.
+        const bool hadAny = made && made->length && wires->straighten(false);
+        const LaidOutBus unchanged{{}, {}, {}, matching};
+        if (!matching.length) {
+            return hadAny ? LaidOutBus{wires->paths, {0}, wires->half, matching} : unchanged;
+        }
+        const double length = *matching.length, plain = lengthOf(wires->paths[0]);
+        if (plain > length + within + 1e-6) {
+            return fail(std::format("The trace is {:.2f} mm long without any serpentines, so it can't be {:g} mm", plain, length), std::ceil(plain * 10 - 1e-6) / 10);
+        }
+        const std::vector<double>& half = wires->half;
+        const MeanderShape shape = shapeOf(matching.meanders);
+        if (plain < length - within && shape.longest < shape.shortest(half[0]) - 1e-6) {
+            return fail(std::format("Meanders of a trace as wide as this have to be at least {:g} mm long", std::ceil(shape.shortest(half[0]) * 1e3 - 1e-6) / 1e3));
+        }
+        std::string net;
+        withTrack(items[trace.pieces.front().item], [&](const auto& track) { net = netName(track.net); });
+        const auto ground = groundOf(wires->layer, {net});
+        if (!ground || !ground->parts().rest().board || ground->parts().fields().empty()) {
+            return fail("The trace can't be laid out again");
+        }
+        const auto& fields = ground->parts().fields();
+        BusPath::Wires path{.layer = wires->layer, .net = net, .nets = {net}, .spine = fields.back().field, .openSpine = fields.back().open, .radius = 0};
+        path.fields = {fields.begin(), fields.end() - 1};
+        path.lanes.half = half;
+        const auto clearings = BusPath(path).clearings();
+        const Gaps apart{{0}};
+        const auto isBack = againstBus(wires->paths, wires->paths);
+        const auto madeTo = [&](double aim) -> std::optional<std::vector<CornerPath>> {
+            // As long as that if it can be, or else about as long.
+            for (const bool isExact : {true, false}) {
+                auto ways = wires->paths;
+                const BalanceTo to{.within = isExact ? 0 : within, .length = aim, .over = isExact ? std::max(within, 1e-3) : 2 * within};
+                if (balance(ways, half, apart, to, shape, isBack, {0}, clearings, *path.spine, false)) {
+                    return ways;
+                }
+            }
+            return std::nullopt;
+        };
+        if (auto ways = madeTo(length)) {
+            return LaidOutBus{std::move(*ways), {0}, half, matching};
+        }
+        // How long it can be.
+        double low = plain, high = length;
+        constexpr double nearer = 0.1;
+        while (high - low > nearer) {
+            const double middle = (low + high) / 2;
+            (madeTo(middle) ? low : high) = middle;
+        }
+        const double nearest = std::max(std::floor(low * 10 + 1e-6) / 10, std::ceil(plain * 10 - 1e-6) / 10);
+        return fail(std::format("There isn't room for the trace to be {:g} mm long: {:.1f} mm is about as long as it can be", length, nearest), nearest);
+    }
+
+    void prepareBus(const std::vector<board::Trace>& traces, std::span<const board::Item> items, const BusGroup& group, const std::shared_ptr<const BusGround>& ground,
                     const std::function<bool()>& isMoot) {
         if (ground->parts().fields().empty() || traces.size() < 2) {
             return;
         }
         geo::forEachIndex(furtherApart.size(), [&](std::size_t n) {
-            BusBalance only{.within = 0, .gap = gap, .best = 0, .meanders = meandersOf(traces.front(), items)};
+            BusBalance only{.aims = group, .kept = {}, .best = 0, .further = furtherApart[n]};
+            only.aims.matching.within = 0;
             only.isMoot = isMoot;
             only.isOnlyLaid = true;
             if (!isMoot()) {
-                (void)layOut(traces, items, spreadBy(gap, n), &only, true, ground, nullptr);
+                (void)layOut(traces, items, group, {}, &only, true, ground, nullptr);
             }
         });
     }
@@ -922,7 +1186,7 @@ namespace qicad::routing {
         if (std::ranges::any_of(traces, [&](const Trace& trace) { return netOf(trace) == net; })) {
             return fail(std::format("The bus already has a wire of {}", net));
         }
-        const auto wires = wiresOf(traces, items);
+        const auto wires = wiresOf(traces, items, BusGroup::of(traces.size()));
         if (!wires) {
             return fail("The wires of the bus aren't all on one layer, each as wide all along, so none can be added");
         }
@@ -934,15 +1198,15 @@ namespace qicad::routing {
         bool isOfOther = false;
         const std::vector<Trace> all = board::traces(items);
         std::set<std::size_t> taken;
-        for (const auto& bus : buses(items, all)) {
-            taken.insert(bus.begin(), bus.end());
+        for (const auto& group : traceGroups(items, all)) {
+            taken.insert(group.traces.begin(), group.traces.end());
         }
         for (std::size_t n = 0; n < all.size(); ++n) {
             const Trace& trace = all[n];
             if (netOf(trace) != net) {
                 continue;
             }
-            const auto own = wiresOf({trace}, items);
+            const auto own = wiresOf({trace}, items, BusGroup::of(1));
             if (!own || own->layer != wires->layer) {
                 continue;
             }

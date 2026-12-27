@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "QiCad/Board/LengthMatching.hpp"
 #include "QiCad/Board/PadItem.hpp"
 #include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Board/Setup.hpp"
@@ -20,35 +21,13 @@
 
 namespace qicad::board {
 
-    /// What the meanders that make the traces of a bus as long as each other are to be like.
-    struct BusMeanders {
-        /// Which sides of a trace they go to, as it goes along: `Either` is one side of each trace, whichever has room.
-        enum class Sides { Left, Right, Either, Both };
-        /// The angle they turn by, and whether on arcs.
-        enum class Style { Slanted, SlantedRound, Square, SquareRound };
-        /// Where along the bus they go: near where each trace gets shorter than the longest; as near its start or its end, or the middle of each, as they can;
-        /// or where they have the traces next to each other couple least.
-        enum class Mode { AtError, FromStart, FromEnd, Centred, Interleaved };
-
-        double furthest = 4.0;  ///< How far from the line of the trace they go at the most, in millimetres.
-        double longest = 5.0;   ///< How far along it each goes at the most, from where it leaves that to where it is back.
-        Sides sides = Sides::Both;
-        Style style = Style::SquareRound;
-        double shortest = 0.0;  ///< How far along it each goes at the least, and the trace itself from one to the next; nought for as short as the trace's width has it.
-        Mode mode = Mode::AtError;
-
-        friend bool operator==(const BusMeanders&, const BusMeanders&) = default;
-    };
-
     /// Which trace a track is a piece of, and where in it.  This library's own: the board format
     /// has only the tracks (see Traces.hpp).
     struct TracePlace {
         Uuid trace;          ///< The same for every piece of a trace; not kept by files.
         double order = 0.0;  ///< Pieces follow each other by this, lowest first.
-        /// The bus the trace is of: the same for every piece of each of its traces, and not kept by files.
-        std::optional<Uuid> bus = std::nullopt;
-        /// The meanders of that bus, if they aren't as usual: the same for every piece of each of its traces.
-        std::optional<BusMeanders> meanders = std::nullopt;
+        /// How long the trace is to be by itself, if that has been said: the same for every piece of it.
+        std::optional<LengthMatching> length = std::nullopt;
 
         friend bool operator==(const TracePlace&, const TracePlace&) = default;
     };
