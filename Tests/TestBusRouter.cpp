@@ -131,6 +131,44 @@ namespace {
         return std::hypot(point.x() - x, point.y() - y) < 1e-5;
     }
 
+    constexpr double viaPitch = 2.54;
+
+    /// A via for each of the nets of `data(count)`, the first at `at` and each `viaPitch` further down.
+    std::string viaColumn(const Point2d& at, std::size_t count) {
+        std::string vias;
+        for (std::size_t i = 0; i < count; ++i) {
+            vias += std::format("(via (at {} {}) (size 0.7) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"Data{}\") (uuid \"{}\"))\n", at.x(),
+                                at.y() + viaPitch * static_cast<double>(i), i, uuid());
+        }
+        return vias;
+    }
+
+    /// The wires of the bus of `count` drawn from what is at `from` by a click at each of `clicks`, which have to be clear of each other.
+    std::vector<std::vector<Point2d>> clickedAlong(const std::shared_ptr<const ProjectContext>& context, const std::shared_ptr<const RoutedBoard>& board,
+                                                   std::size_t count, const Point2d& from, const std::vector<Point2d>& clicks, WireCorners corners) {
+        const WireRouter router(context, board);
+        const auto joint = router.jointNear(from, 0.1, {"F.Cu"});
+        REQUIRE(joint);
+        const auto path = router.busPath(*joint, "F.Cu");
+        REQUIRE(path);
+        WireRoutes routes;
+        for (const Point2d& click : clicks) {
+            const WireRoutePtr after = routes.empty() ? nullptr : routes.back();
+            routes.push_back(
+                path->route({.start = after ? after->points.back() : joint->point, .after = after, .end = click, .tolerance = 0.5, .corners = corners}));
+            REQUIRE(routes.back()->arrives);
+        }
+        const auto wires = path->finished(routes);
+        REQUIRE(wires);
+        REQUIRE(wires->size() == count);
+        std::vector<std::vector<Point2d>> shown;
+        for (const auto& wire : *wires) {
+            shown.push_back(wire->shownPoints());
+        }
+        CHECK(leastApart(shown, 0.2) > 0.2 - 3e-3);
+        return shown;
+    }
+
     /// Eight wires from pads at x = 110 to nearer ones at 150, drawn as a bus.
     struct Drawn {
         std::shared_ptr<const ProjectContext> context = rules();
@@ -291,6 +329,72 @@ TEST_CASE("bus router: a bus goes from pads to pads, its wires side by side") {
             CHECK(isAt(shown[i].back(), 150, 132 + 0.8 * static_cast<double>(i)));
         }
         CHECK(leastApart(shown, 0.2) > 0.2 - 3e-3);
+    }
+}
+
+TEST_CASE("bus router: wires turn into a bus along the row that they leave, rather than coming together across it first") {
+    const std::size_t count = 8;
+    const auto context = rules();
+    const auto board = boardWith(*context, viaColumn({135, 122}, count));
+    for (const auto corners : {WireCorners::Slanted, WireCorners::Square, WireCorners::SlantedRound, WireCorners::SquareRound}) {
+        // To the left out of the row and then up past the top of it, or down past the bottom, and then right.
+        const double out = corners == WireCorners::Slanted || corners == WireCorners::SlantedRound ? 118 : 126;
+        for (const bool isUp : {true, false}) {
+            const double far = isUp ? 108 : 154;
+            const auto shown = clickedAlong(context, board, count, {135, 122 + viaPitch * 4}, {{out, 122 + viaPitch * 3.5}, {out, far}, {155, far}}, corners);
+            for (std::size_t i = 0; i < count; ++i) {
+                CHECK(isAt(shown[i].front(), 135, 122 + viaPitch * static_cast<double>(i)));
+                // None goes the other way first, nor further out than the lanes beside the row.
+                for (std::size_t j = 1; j < shown[i].size(); ++j) {
+                    CHECK((shown[i][j].y() - shown[i][j - 1].y()) * (isUp ? -1 : 1) > -1e-6);
+                }
+                CHECK(std::ranges::all_of(shown[i], [&](const Point2d& point) { return point.x() > 135 - 0.4 * static_cast<double>(count) - 0.5; }));
+            }
+            // The one furthest on goes straight that way, from within its via.
+            CHECK(std::ranges::all_of(shown[isUp ? 0 : count - 1], [&](const Point2d& point) { return point.x() > 135 - 0.35; }));
+        }
+    }
+}
+
+TEST_CASE("bus router: a bus that has yet to turn again goes where the pointer is, each wire turning into it by itself") {
+    const std::size_t count = 8;
+    const auto context = rules();
+    const auto board = boardWith(*context, viaColumn({135, 122}, count));
+    const auto shown = clickedAlong(context, board, count, {135, 122 + viaPitch * 4}, {{126, 122 + viaPitch * 3.5}, {126, 108}}, WireCorners::Square);
+    double sum = 0;
+    for (const auto& wire : shown) {
+        // Straight out, and up.
+        CHECK(wire.size() == 3);
+        CHECK(std::abs(wire.back().y() - 108) < 1e-5);
+        sum += wire.back().x();
+    }
+    CHECK(std::abs(sum / static_cast<double>(count) - 126) < 1e-5);
+}
+
+TEST_CASE("bus router: a bus turns along the row that it ends on, rather than going apart across it") {
+    const std::size_t count = 8;
+    const auto context = rules();
+
+    struct Clicked {
+        double row, turn;
+        WireCorners corners;
+    };
+
+    // Up from one row, over, and down beside another. In the last the start has no room until the end turns so.
+    for (const Clicked& each :
+         {Clicked{140, 155, WireCorners::Slanted}, Clicked{140, 150, WireCorners::Square}, Clicked{140, 155, WireCorners::SlantedRound},
+          Clicked{140, 150, WireCorners::SquareRound}, Clicked{150, 130, WireCorners::Square}}) {
+        const auto board = boardWith(*context, viaColumn({112, 130}, count) + viaColumn({each.row, 122}, count));
+        const auto shown =
+            clickedAlong(context, board, count, {112, 130 + viaPitch * 4}, {{109, 112}, {each.turn, 112}, {each.row, 122 + viaPitch * 3}}, each.corners);
+        for (std::size_t i = 0; i < count; ++i) {
+            const Point2d &from = shown[i].front(), &to = shown[i].back();
+            CHECK(isAt(from, 112, 130 + viaPitch * static_cast<double>(i)));
+            CHECK(isAt(to, each.row, 122 + viaPitch * static_cast<double>(i)));
+            // Neither end is gone past and come back to.
+            const double middle = (112 + each.row) / 2;
+            CHECK(std::ranges::none_of(shown[i], [&](const Point2d& point) { return point.y() > (point.x() < middle ? from : to).y() + 1e-6; }));
+        }
     }
 }
 

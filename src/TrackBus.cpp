@@ -506,8 +506,15 @@ namespace qicad::routing {
             double centre = 0, run = 0;
         };
 
+        /// How far on a wire goes as it turns into its lane beside a row, `over` to the side of what it is on: slanting all of the way to a lane near the row, but only
+        /// round the corner to one that is given.
+        double slantBeside(double over, const BusLanes& lanes, const Gathering& how) {
+            return how.isSquare ? 0 : how.line ? std::min(std::abs(over), lanes.reach()) : std::abs(over);
+        }
+
         /// The nearest that `lanes` can go beside a row of `joints` that the bus goes along, with nothing in the way of any as it leaves the row for its own; none if
-        /// they are in no such row, or their lanes in another order than they leave it in.
+        /// they are in no such row, or their lanes in another order than they leave it in. The one furthest on goes straight on out of the row, if the others
+        /// then have room to go by. With a line that they are to be about, only there.
         std::optional<BesideRow> besideRow(const std::vector<std::optional<Point2d>>& joints, const BusLanes& lanes, const Gathering& how,
                                            const std::vector<std::shared_ptr<const TrackField>>& fields, const std::function<double(const Point2d&)>& across,
                                            const std::function<double(const Point2d&)>& along, double furthest) {
@@ -538,16 +545,22 @@ namespace qicad::routing {
                 return Vector2d(across(Point2d(1, 0)) - across(none), across(Point2d(0, 1)) - across(none));
             }();
             const Vector2d on(along(Point2d(1, 0)), along(Point2d(0, 1)));
-            constexpr double step = 0.05, most = 5;
+            const double first = how.line ? across(*how.line) : across(*joints[order.back()]) - lanes.offsets[order.back()];
+            const double step = 0.05, most = how.line ? 0 : 5 + high - low;
             for (double off = 0; off <= most; off += step) {
-                BesideRow found{(to > 0 ? high : low) + to * (lanes.reach() + off), 0};
+                BesideRow found{first + to * off, 0};
                 bool isClear = true;
                 for (const std::size_t i : order) {
-                    const double lane = found.centre + lanes.offsets[i], over = lane - across(*joints[i]), turn = how.isSquare ? 0 : std::abs(over);
-                    const Point2d corner = *joints[i] + side * over + on * turn;
+                    const double lane = found.centre + lanes.offsets[i], over = lane - across(*joints[i]), turn = slantBeside(over, lanes, how);
+                    // None goes to its lane through the row.
+                    if (over * to < -same) {
+                        isClear = false;
+                        break;
+                    }
+                    const Point2d corner = *joints[i] + side * over + on * turn, before = *joints[i] + side * (over - to * turn);
                     found.run = std::max(found.run, along(corner) - furthest);
                     const double half = lanes.half[i] - same;
-                    if (!fields[i]->isClear(*joints[i], corner, half) ||
+                    if (!fields[i]->isClear(*joints[i], before, half) || !fields[i]->isClear(before, corner, half) ||
                         !fields[i]->isClear(corner, corner + on * std::max(furthest - along(corner), 0.0), half)) {
                         isClear = false;
                         break;
@@ -629,20 +642,27 @@ namespace qicad::routing {
         };
 
         // Out of the side of a row that the bus goes along, each to its lane beside the row and then along that.
-        if (const auto beside = besideRow(joints, lanes, how, fields, across, along, furthest); beside && !how.line && !how.isStraight) {
+        if (const auto beside = besideRow(joints, lanes, how, fields, across, along, furthest); beside && (how.isBesideRow || (!how.line && !how.isStraight))) {
             centre = beside->centre;
             if (endAt(beside->run + how.further + how.lead)) {
                 WireWays fans(lanes.count());
                 for (std::size_t i = 0; i < lanes.count(); ++i) {
                     if (joints[i]) {
-                        const double lane = centre + lanes.offsets[i], from = along(*joints[i]), over = std::abs(lane - across(*joints[i]));
-                        fans[i] = {*joints[i], placed(lane, from + (how.isSquare ? 0 : over)), laneAt(i, end.middle)};
+                        const double lane = centre + lanes.offsets[i], from = along(*joints[i]), over = lane - across(*joints[i]);
+                        const double turn = slantBeside(over, lanes, how);
+                        fans[i] = {*joints[i]};
+                        for (const Point2d& point : {placed(lane - std::copysign(turn, over), from), placed(lane, from + turn)}) {
+                            if (length(point - fans[i].back()) > same) {
+                                fans[i].push_back(point);
+                            }
+                        }
+                        fans[i].push_back(laneAt(i, end.middle));
                     }
                 }
                 const auto isFanClear = [&](std::size_t i) {
                     const TrackField field = fieldOf(i, fans);
-                    return fans[i].empty() ||
-                           (field.isClear(fans[i][0], fans[i][1], lanes.half[i] - same) && field.isClear(fans[i][1], fans[i][2], lanes.half[i] - same));
+                    return std::ranges::all_of(std::views::iota(std::size_t(1), std::max<std::size_t>(fans[i].size(), 1)),
+                                               [&](std::size_t j) { return field.isClear(fans[i][j - 1], fans[i][j], lanes.half[i] - same); });
                 };
                 if (std::ranges::all_of(std::views::iota(std::size_t(0), lanes.count()), isFanClear)) {
                     end.fans = std::move(fans);
@@ -650,6 +670,9 @@ namespace qicad::routing {
                 }
             }
             centre = middleOfAll;
+        }
+        if (how.isBesideRow) {
+            return std::nullopt;
         }
 
         // One jog each, as soon as what they are on leaves room.
