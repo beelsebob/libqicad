@@ -115,6 +115,7 @@ add_executable(qicad_tests
     TestZoneFillJob.cpp
     TestTraces.cpp
     TestTrackRouting.cpp
+    TestBusRouter.cpp
     TestViaArrays.cpp
     TestZoneCurves.cpp
     TestZoneFilling.cpp)
