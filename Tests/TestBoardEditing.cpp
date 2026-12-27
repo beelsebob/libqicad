@@ -179,6 +179,23 @@ TEST_CASE("board editing: a transaction that changes nothing is no step") {
     CHECK(!board.documentModificationState());
 }
 
+TEST_CASE("board editing: a copy without its history has the same items, and goes its own way") {
+    auto board = fixtureBoard();
+    REQUIRE_OK(board.transaction("Edit", [](auto& m) { (void)m.addItem(segment(1)); }));
+    const qicad::Board edited(board);
+
+    auto copy = board.copyWithoutHistory();
+    CHECK(copy == board);
+    CHECK(copy.itemIds() == board.itemIds());
+    CHECK(!copy.canUndo());
+    CHECK(board.canUndo());
+
+    REQUIRE_OK(copy.transaction("Edit", [](auto& m) { (void)m.addItem(segment(2)); }));
+    CHECK(copy.canUndo());
+    CHECK(copy != board);
+    CHECK(board == edited);
+}
+
 TEST_CASE("board editing: the saved point") {
     TempBoardPath file;
     auto board = fixtureBoard();
