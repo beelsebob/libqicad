@@ -151,6 +151,10 @@ namespace qicad::routing {
     /// How near any two of `wires`, `half` as wide to each side, come to each other, from edge to edge.
     double leastGap(const std::vector<CornerPath>& wires, const std::vector<double>& half);
 
+    /// How much `wires` couple to each other: for how long each two go the same way, each millimetre of that by one over the square of how far apart they are
+    /// there, from middle to middle, in millimetres. Three apart or more, they don't at all.
+    double coupling(const std::vector<CornerPath>& wires);
+
     /// How long `path` is, along its arcs.
     double lengthOf(const CornerPath& path);
 
@@ -172,8 +176,8 @@ namespace qicad::routing {
     std::vector<ClosedWire> closeUp(std::vector<CornerPath>& wires);
 
     /// Where along the bus the meanders of `balance` are to go, as far as there is room there: near where each wire gets shorter than the longest; as near the start
-    /// or the end of the bus, or the middle of the wire, as they can; or where they part wires that
-    /// would run straight on right beside each other, and not where the next wire has any.
+    /// or the end of the bus, or the middle of the wire, as they can; or where they have
+    /// the wires next to each other couple least.
     enum class MeanderMode {
         AtError,
         FromStart,

@@ -27,7 +27,7 @@ namespace qicad::board {
         /// The angle they turn by, and whether on arcs.
         enum class Style { Slanted, SlantedRound, Square, SquareRound };
         /// Where along the bus they go: near where each trace gets shorter than the longest; as near its start or its end, or the middle of each, as they can;
-        /// or where they part traces that would run straight on beside each other.
+        /// or where they have the traces next to each other couple least.
         enum class Mode { AtError, FromStart, FromEnd, Centred, Interleaved };
 
         double furthest = 4.0;  ///< How far from the line of the trace they go at the most, in millimetres.
