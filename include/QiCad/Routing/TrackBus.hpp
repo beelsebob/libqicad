@@ -171,7 +171,8 @@ namespace qicad::routing {
     std::vector<ClosedWire> closeUp(std::vector<CornerPath>& wires);
 
     /// Where along the bus the meanders of `balance` are to go, as far as there is room there: near where each wire gets shorter than the longest; as near the start
-    /// or the end of the bus, or the middle of the wire, as they can; or those of wires next to each other in turn.
+    /// or the end of the bus, or the middle of the wire, as they can; or where they part wires that
+    /// would run straight on right beside each other, and not where the next wire has any.
     enum class MeanderMode {
         AtError,
         FromStart,

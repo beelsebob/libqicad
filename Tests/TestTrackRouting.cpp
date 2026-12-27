@@ -327,3 +327,38 @@ TEST_CASE("track routing: the wires of a bus are made as long as each other, and
     CHECK(!balance(wires, half, apart, 0.1, shape, forwards, forwards, {open, open}, *open, false, [] { return true; }));
     CHECK(wires[0].points == plain[0].points);
 }
+
+TEST_CASE("track routing: interleaved meanders go where they keep the wires of a bus from running side by side") {
+    // Each needs less than the one before it, and the last none.
+    std::vector<CornerPath> wires;
+    for (int i = 0; i < 6; ++i) {
+        wires.push_back({{{0, i * 1.0}, {40.0 + i * 3, i * 1.0}}, {0, 0}});
+    }
+    const std::vector<double> half(6, 0.1);
+    const std::vector<std::vector<double>> apart(6, std::vector<double>(6, 0.2));
+    const auto open = std::make_shared<const TrackField>(std::vector<TrackObstacle>());
+    const std::vector<char> forwards(6, 0);
+    MeanderShape shape;
+    shape.mode = MeanderMode::Interleaved;
+    REQUIRE(balance(wires, half, apart, 0.1, shape, forwards, forwards, std::vector(6, open), *open, false));
+    CHECK(leastGap(wires, half) > 0.2 - 1e-6);
+
+    // Where each is off its line, by the millimetre.
+    std::vector<std::vector<char>> isOff(6, std::vector<char>(40, 0));
+    for (std::size_t i = 0; i < wires.size(); ++i) {
+        CHECK(std::abs(lengthOf(wires[i]) - 55) < 0.1 + 1e-6);
+        for (const Point2d& point : wires[i].flattened(0.01)) {
+            if (std::abs(point.y() - static_cast<double>(i)) > 0.1 && point.x() < 40) {
+                isOff[i][static_cast<std::size_t>(point.x())] = 1;
+            }
+        }
+    }
+    // How much of the bus each two that are next to each other are both straight along.
+    std::size_t both = 0;
+    for (std::size_t i = 0; i + 1 < wires.size(); ++i) {
+        for (std::size_t x = 0; x < 40; ++x) {
+            both += isOff[i][x] == 0 && isOff[i + 1][x] == 0;
+        }
+    }
+    CHECK(both < 75);
+}
