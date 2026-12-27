@@ -31,6 +31,14 @@ namespace qicad::detail {
         constexpr const char* spokeCount = "thermal_spoke_count";
         constexpr const char* hatchGaps = "further_hatch_gaps";
         constexpr const char* viaArrays = "via_arrays";
+        constexpr const char* traces = "traces";
+        constexpr const char* buses = "buses";
+        constexpr const char* busMeanders = "bus_meanders";
+
+        /// What the sides, styles and modes of a bus's meanders are called, in the order of their enums.
+        constexpr std::array<const char*, 4> sideNames = {"left", "right", "either", "both"};
+        constexpr std::array<const char*, 4> styleNames = {"slanted", "slanted_round", "square", "square_round"};
+        constexpr std::array<const char*, 5> modeNames = {"at_error", "from_start", "from_end", "centred", "interleaved"};
 
         /// What the patterns and types of an array of vias are called, in the order of their enums.
         constexpr std::array<const char*, 2> patternNames = {"rectangular", "hexagonal"};
@@ -337,7 +345,7 @@ namespace qicad::detail {
                 arrays[array.uuid] = jsonOf(array);
             }
         }
-        if (curves.empty() && settings.empty() && polygons.empty() && arrays.empty()) {
+        if (curves.empty() && settings.empty() && polygons.empty() && arrays.empty() && metadata.traces.empty() && metadata.buses.empty()) {
             return files;
         }
         const auto held = metadataFile(files);
@@ -357,6 +365,24 @@ namespace qicad::detail {
         if (!arrays.empty()) {
             root[viaArrays] = std::move(arrays);
         }
+        if (!metadata.traces.empty()) {
+            root[traces] = metadata.traces;
+        }
+        if (!metadata.buses.empty()) {
+            root[buses] = metadata.buses;
+        }
+        if (!metadata.busMeanders.empty()) {
+            Json all = Json::object();
+            for (const auto& [uuid, meanders] : metadata.busMeanders) {
+                all[uuid] = {{"furthest", meanders.furthest},
+                             {"longest", meanders.longest},
+                             {"shortest", meanders.shortest},
+                             {"sides", sideNames.at(static_cast<std::size_t>(meanders.sides))},
+                             {"style", styleNames.at(static_cast<std::size_t>(meanders.style))},
+                             {"mode", modeNames.at(static_cast<std::size_t>(meanders.mode))}};
+            }
+            root[busMeanders] = std::move(all);
+        }
         if (held != files.end()) {
             *held = fileOf(root);
         } else {
@@ -372,7 +398,7 @@ namespace qicad::detail {
             return out;
         }
         auto root = objectIn(std::get<EmbeddedFile>(*held));
-        if (!root || std::ranges::none_of(std::array{zoneCurves, zoneSettings, polygonCurves, viaArrays}, [&](const char* name) { return root->contains(name); })) {
+        if (!root || std::ranges::none_of(std::array{zoneCurves, zoneSettings, polygonCurves, viaArrays, traces, buses, busMeanders}, [&](const char* name) { return root->contains(name); })) {
             return out;
         }
         // Each member of the object named `name`, with what it is for, of those in `all`; then without the object.
@@ -397,6 +423,54 @@ namespace qicad::detail {
         take(zoneSettings, out.zones, readSettings);
         take(polygonCurves, out.polygons, [](const Json& value, PolygonMetadata& polygon) { polygon.curves = curvesIn(value); });
         take(viaArrays, out.viaArrays, readViaArray);
+        const auto takeLists = [&](const char* name, std::vector<std::vector<std::string>>& into) {
+            const auto lists = root->find(name);
+            if (lists == root->end()) {
+                return;
+            }
+            if (lists->is_array()) {
+                for (const Json& list : *lists) {
+                    if (list.is_array() && std::ranges::all_of(list, [](const Json& uuid) { return uuid.is_string(); })) {
+                        into.push_back(list.get<std::vector<std::string>>());
+                    }
+                }
+            }
+            root->erase(lists);
+        };
+        takeLists(traces, out.traces);
+        takeLists(buses, out.buses);
+        if (const auto all = root->find(busMeanders); all != root->end()) {
+            if (all->is_object()) {
+                for (const auto& [uuid, value] : all->items()) {
+                    if (!value.is_object()) {
+                        continue;
+                    }
+                    board::BusMeanders meanders;
+                    const auto number = [&](const char* name, double& into) {
+                        if (const auto found = value.find(name); found != value.end() && found->is_number()) {
+                            if (const double given = found->get<double>(); std::isfinite(given) && given > 0) {
+                                into = given;
+                            }
+                        }
+                    };
+                    const auto named = [&](const char* name, const auto& names, auto& into) {
+                        if (const auto found = value.find(name); found != value.end() && found->is_string()) {
+                            if (const auto at = std::ranges::find(names, found->get<std::string>()); at != names.end()) {
+                                into = static_cast<std::remove_reference_t<decltype(into)>>(at - names.begin());
+                            }
+                        }
+                    };
+                    number("furthest", meanders.furthest);
+                    number("longest", meanders.longest);
+                    number("shortest", meanders.shortest);
+                    named("sides", sideNames, meanders.sides);
+                    named("style", styleNames, meanders.style);
+                    named("mode", modeNames, meanders.mode);
+                    out.busMeanders[uuid] = meanders;
+                }
+            }
+            root->erase(all);
+        }
         if (root->empty()) {
             files.erase(held);
         } else {

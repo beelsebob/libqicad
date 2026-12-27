@@ -71,6 +71,9 @@
 /// @namespace qicad::geo
 /// Vectors, matrices, angles, curves and shapes.
 
+/// @namespace qicad::routing
+/// Finding ways for tracks and buses, and making the wires of a bus as long as each other.
+
 /// @namespace qicad::modification
 /// The language that chooses items by their fields and attributes, and changes them.
 

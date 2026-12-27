@@ -62,6 +62,7 @@
 #include "QiCad/Board/Outline.hpp"
 #include "QiCad/Board/Scene3d.hpp"
 #include "QiCad/Board/SchematicUpdate.hpp"
+#include "QiCad/Board/Traces.hpp"
 #include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/StackupTableItem.hpp"
@@ -260,6 +261,11 @@ namespace qicad {
         Board& operator=(const Board&) = delete;
         Board& operator=(Board&&) noexcept = default;
         ~Board() = default;
+
+        /// A copy with nothing to undo, and no saved point: far quicker to make
+        /// than one with the steps of a long history, each of which holds what
+        /// it changed.
+        [[nodiscard]] Board copyWithoutHistory() const { return Board(*this, WithoutHistory{}); }
 
         /// The format version the board was read from (informational: the
         /// content is held version-independently, and writing always declares
@@ -2834,6 +2840,9 @@ namespace qicad {
         struct ForJob {
             explicit ForJob() = default;
         };
+
+        /// See copyWithoutHistory().
+        Board(const Board& other, WithoutHistory tag) : Document(other, tag), _nets(other._nets), _copperIndex(other._copperIndex), _jobs(other._jobs) {}
 
         /// A copy of `other` with its content, identifiers and revision, every
         /// list numbered, for threads to read; no history, and no fills.

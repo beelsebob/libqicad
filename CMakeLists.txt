@@ -303,6 +303,7 @@ add_library(qicad
     src/BoardJobs.cpp
     src/BoardLengthRules.cpp
     src/BoardMaskRules.cpp
+    src/BoardObstacles.cpp
     src/BoardPdf.cpp
     src/BoardPng.cpp
     src/BoardPostScript.cpp
@@ -314,7 +315,10 @@ add_library(qicad
     src/BoardStandaloneRules.cpp
     src/BoardSvg.cpp
     src/BoardText.cpp
+    src/BoardTraces.cpp
     src/BoardWriter.cpp
+    src/BusEditing.cpp
+    src/BusPath.cpp
     src/Bounds.cpp
     src/Calculator.cpp
     src/Repository.cpp
@@ -428,11 +432,22 @@ add_library(qicad
     src/Unrecognized.cpp
     src/SymbolChecker.cpp
     src/SymbolLibraryDirectory.cpp
+    src/TrackBus.cpp
+    src/TrackRouting.cpp
     src/UUID.cpp
+    src/WireField.cpp
+    src/WireRouter.cpp
     src/Worksheet.cpp
     src/WorksheetDrawing.cpp
     src/ZoneFilling.cpp
     src/ZoneIterator.cpp)
+
+# Routing is done as a pointer moves, which unoptimised it is far too slow for:
+# a debug build has it optimised all the same.
+if(NOT MSVC)
+    set_source_files_properties(src/BusEditing.cpp src/BusPath.cpp src/TrackBus.cpp src/TrackRouting.cpp src/WireField.cpp src/WireRouter.cpp
+        PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+endif()
 
 # The fonts compiled into the library: FontR4, the default, and Inductance.
 if(QICAD_WITH_FONTS)

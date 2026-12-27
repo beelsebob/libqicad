@@ -4019,6 +4019,113 @@ namespace qicad::detail::pcb {
             }
         }
 
+        /// Gives the tracks of `items` that `lists` are of their traces.  One whose tracks are no longer all there, on one layer
+        /// and net and running on from each other, is none.
+        void restoreTraces(std::vector<board::Item>& items, const std::vector<std::vector<std::string>>& lists) {
+            if (lists.empty()) {
+                return;
+            }
+            std::map<std::string, std::size_t> tracks;
+            const auto withTrack = [&](std::size_t index, const auto& use) {
+                if (auto* segment = qicad::getIf<board::SegmentItem>(&items[index])) {
+                    use(*segment);
+                } else if (auto* arc = qicad::getIf<board::TrackArcItem>(&items[index])) {
+                    use(*arc);
+                }
+            };
+            for (std::size_t index = 0; index < items.size(); ++index) {
+                withTrack(index, [&](const auto& track) {
+                    if (track.uuid()) {
+                        tracks[track.uuid()->str()] = index;
+                    }
+                });
+            }
+            std::vector<board::Item> pieces;
+            std::vector<std::size_t> places;
+            for (const auto& list : lists) {
+                pieces.clear();
+                places.clear();
+                const Uuid trace = newUuid();
+                for (const auto& uuid : list) {
+                    const auto found = tracks.find(uuid);
+                    if (found == tracks.end()) {
+                        break;
+                    }
+                    withTrack(found->second, [&](auto track) {
+                        if (!track.trace) {
+                            track.trace = board::TracePlace{trace, static_cast<double>(places.size())};
+                            places.push_back(found->second);
+                            pieces.emplace_back(std::move(track));
+                        }
+                    });
+                }
+                if (places.size() != list.size() || std::set(places.begin(), places.end()).size() != places.size() ||
+                    board::traces(pieces).size() != 1) {
+                    continue;
+                }
+                for (std::size_t i = 0; i < places.size(); ++i) {
+                    items[places[i]] = std::move(pieces[i]);
+                }
+            }
+        }
+
+        /// Makes buses of the traces of `items` that `lists` name, each by one of its tracks.  Those no longer there are left out,
+        /// and one left with less than two is none.
+        /// `meanders` are those of the buses, by the first of each list.
+        void restoreBuses(std::vector<board::Item>& items, const std::vector<std::vector<std::string>>& lists,
+                          const std::map<std::string, board::BusMeanders>& meanders) {
+            if (lists.empty()) {
+                return;
+            }
+            const auto withTrack = [&](std::size_t index, const auto& use) {
+                if (auto* segment = qicad::getIf<board::SegmentItem>(&items[index])) {
+                    use(*segment);
+                } else if (auto* arc = qicad::getIf<board::TrackArcItem>(&items[index])) {
+                    use(*arc);
+                }
+            };
+            const auto traces = board::traces(items);
+            std::map<std::string, std::size_t> traceOf;
+            for (std::size_t i = 0; i < traces.size(); ++i) {
+                for (const auto& piece : traces[i].pieces) {
+                    withTrack(piece.item, [&](const auto& track) {
+                        if (track.uuid()) {
+                            traceOf[track.uuid()->str()] = i;
+                        }
+                    });
+                }
+            }
+            std::set<std::size_t> taken;
+            for (const auto& list : lists) {
+                std::set<std::size_t> bus;
+                for (const auto& uuid : list) {
+                    if (const auto found = traceOf.find(uuid); found != traceOf.end() && !taken.contains(found->second)) {
+                        bus.insert(found->second);
+                    }
+                }
+                if (bus.size() < 2) {
+                    continue;
+                }
+                taken.insert(bus.begin(), bus.end());
+                const Uuid own = newUuid();
+                const auto its = meanders.find(list.front());
+                for (const std::size_t trace : bus) {
+                    for (const auto& piece : traces[trace].pieces) {
+                        withTrack(piece.item, [&](auto& track) {
+                            // One that is all of its trace has none of its own yet.
+                            if (!track.trace) {
+                                track.trace = board::TracePlace{newUuid()};
+                            }
+                            track.trace->bus = own;
+                            if (its != meanders.end()) {
+                                track.trace->meanders = its->second;
+                            }
+                        });
+                    }
+                }
+            }
+        }
+
         /// Gives the groups of `items` that `arrays` are of what lays their vias out.  One whose vias are no longer those it was
         /// written with is a group like any other; one only moved is moved with them.
         void restoreViaArrays(std::vector<board::Item>& items, const std::vector<detail::ViaArrayMetadata>& arrays) {
@@ -4438,9 +4545,11 @@ namespace qicad::detail::pcb {
             }
             board.items.push_back(keptAs<board::Item>(n));  // forms this library does not type
         }
-        // What the format has no place for in a zone, a polygon or a group.
+        // What the format has no place for in a zone, a polygon, a group or a track.
         const detail::BoardFileMetadata metadata = detail::takeMetadata(board.embeddedFiles);
         restoreViaArrays(board.items, metadata.viaArrays);
+        restoreTraces(board.items, metadata.traces);
+        restoreBuses(board.items, metadata.buses, metadata.busMeanders);
         for (const auto& held : metadata.polygons) {
             for (auto& item : board.items) {
                 auto* graphic = qicad::getIf<board::ShapeItem>(&item);

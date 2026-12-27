@@ -1,0 +1,49 @@
+/// @file
+/// Traces: tracks that run on from one another, each drawn and edited as one polyline.  The
+/// board format has only the tracks, so which make a trace is this library's own to say (see
+/// SegmentItem::trace).
+#pragma once
+
+#include <cstddef>
+#include <span>
+#include <vector>
+
+#include "QiCad/Board/Item.hpp"
+
+namespace qicad::board {
+
+    /// How close two ends of tracks must be to meet, in millimetres.
+    inline constexpr double traceTolerance = 0.01;
+
+    /// One track of a trace.
+    struct TracePiece {
+        std::size_t item = 0;   ///< Which of the items it is.
+        bool reversed = false;  ///< Whether the trace runs along it from its end to its start.
+
+        friend bool operator==(const TracePiece&, const TracePiece&) = default;
+    };
+
+    /// Tracks that run on from one another.
+    struct Trace {
+        std::vector<TracePiece> pieces;  ///< In the order they follow each other; at least one.
+
+        friend bool operator==(const Trace&, const Trace&) = default;
+    };
+
+    /// The traces of `items`, in the order of the first item of each.  Every segment and arc is in
+    /// one: by itself if it has no TracePlace.  Tracks given the same trace are more than one
+    /// where they do not meet, or are on another layer or net.
+    [[nodiscard]] std::vector<Trace> traces(std::span<const Item> items);
+
+    /// The buses of `items`, each by which of `traces`, those of the same items, are of it, in order: only
+    /// those with more than one.
+    [[nodiscard]] std::vector<std::vector<std::size_t>> buses(std::span<const Item> items, std::span<const Trace> traces);
+
+    /// Gives a trace to each track of `items` that has none, joining those that meet end to end:
+    /// where the ends of just two tracks are within traceTolerance of each other, on one layer and
+    /// net, with neither a via nor the centre of a pad there.  Tracks that have a trace are joined
+    /// only to ones that had none.  A trace may change its width on the way, but not whether it is
+    /// locked.  One joined to a trace of a bus is of that too.  The items it gave a trace, or another, in order.
+    std::vector<std::size_t> stitchTraces(std::span<Item> items);
+
+}  // namespace qicad::board

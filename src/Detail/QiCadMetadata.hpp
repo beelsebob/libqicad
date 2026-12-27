@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "Detail/ZoneCurves.hpp"
+#include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Board/ViaArray.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
 
@@ -49,13 +51,19 @@ namespace qicad::detail {
         std::vector<ZoneMetadata> zones;        ///< Of its zones.
         std::vector<PolygonMetadata> polygons;  ///< Of its own polygons.
         std::vector<ViaArrayMetadata> viaArrays;  ///< Of its arrays of vias.
+        /// The UUIDs of the tracks of each trace of more than one, in order.
+        std::vector<std::vector<std::string>> traces;
+        /// Of each bus, the UUID of a track of each of its traces.
+        std::vector<std::vector<std::string>> buses;
+        /// The meanders of those that have their own, by the first UUID of each.
+        std::map<std::string, board::BusMeanders> busMeanders;
     };
 
     /// `files` with `metadata` in their metadata file, which is added if there is none, and keeps
     /// whatever else it holds.  As they are when there is none.
     [[nodiscard]] std::vector<EmbeddedFileEntry> withMetadata(std::vector<EmbeddedFileEntry> files, const BoardFileMetadata& metadata);
 
-    /// Takes what is of zones, polygons and arrays of vias out of the metadata file of `files`, and the file too when it holds
+    /// Takes what is of zones, polygons, arrays of vias, traces and buses out of the metadata file of `files`, and the file too when it holds
     /// nothing else.  A curve or setting that cannot be one is left out.  A file that cannot be read
     /// stays as it is.
     [[nodiscard]] BoardFileMetadata takeMetadata(std::vector<EmbeddedFileEntry>& files);

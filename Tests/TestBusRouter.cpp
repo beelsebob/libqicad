@@ -1,0 +1,464 @@
+/// @file
+/// Finding what wires on a board start from and the ways of those, one by one and as buses, and laying out again the buses that are on it.
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Traces.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/ProjectContext.hpp"
+#include "QiCad/Routing/BoardObstacles.hpp"
+#include "QiCad/Routing/BusEditing.hpp"
+#include "QiCad/Routing/WireRouter.hpp"
+#include "TestFramework.hpp"
+
+using qicad::Point2d;
+using qicad::ProjectContext;
+using qicad::Vector2d;
+using namespace qicad::routing;
+
+namespace {
+
+    std::string uuid() {
+        static int last = 0;
+        return std::format("b0000000-0000-4000-8000-{:012}", ++last);
+    }
+
+    /// A footprint with a pad 1 wide and 0.4 high for each of `nets`, the first at `at` and each `pitch` further down.
+    std::string column(const Point2d& at, double pitch, const std::vector<std::string>& nets) {
+        std::string pads;
+        for (std::size_t i = 0; i < nets.size(); ++i) {
+            pads += std::format("(pad \"{}\" smd rect (at 0 {}) (size 1 0.4) (layers \"F.Cu\") (net \"{}\") (uuid \"{}\"))", i + 1,
+                                static_cast<double>(i) * pitch, nets[i], uuid());
+        }
+        return std::format("(footprint \"T:P\" (layer \"F.Cu\") (uuid \"{}\") (at {} {}) (attr smd) {})\n", uuid(), at.x(), at.y(), pads);
+    }
+
+    std::vector<std::string> data(int count) {
+        std::vector<std::string> nets;
+        for (int i = 0; i < count; ++i) {
+            nets.push_back("Data" + std::to_string(i));
+        }
+        return nets;
+    }
+
+    /// Tracks 0.2 wide, 0.2 apart; those of a pair 0.15 wide, 0.25 apart.
+    std::shared_ptr<const ProjectContext> rules() {
+        auto project = qicad::Project::parse(
+            R"({"meta": {"filename": "p.kicad_pro", "version": 3}, "net_settings": {"meta": {"version": 4}, "classes": [{"name": "Default", "clearance": 0.2,)"
+            R"("track_width": 0.2, "diff_pair_width": 0.15, "diff_pair_gap": 0.25, "via_diameter": 0.6, "via_drill": 0.3}]}})");
+        REQUIRE(project);
+        auto context = std::make_shared<ProjectContext>();
+        context->project = std::make_unique<qicad::Project>(std::move(*project));
+        context->environment.project = context->project.get();
+        return context;
+    }
+
+    std::shared_ptr<const RoutedBoard> routed(const ProjectContext& context, std::shared_ptr<const qicad::Board> board) {
+        auto out = std::make_shared<RoutedBoard>();
+        out->environment = context.boardEnvironment(*board);
+        out->board = std::move(board);
+        return out;
+    }
+
+    /// A 60 mm square board from (100, 100) with `items` on it.
+    std::shared_ptr<const RoutedBoard> boardWith(const ProjectContext& context, const std::string& items) {
+        auto board = qicad::Board::parse(
+            "(kicad_pcb (version 20260206) (generator \"test\") (general (thickness 1.6))"
+            "(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n" +
+            items + "(gr_rect (start 100 100) (end 160 160) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"" + uuid() + "\")))");
+        REQUIRE(board);
+        return routed(context, std::make_shared<const qicad::Board>(std::move(*board)));
+    }
+
+    /// `before` with `wires`, which only turn at sharp corners, as the tracks of one bus.
+    std::shared_ptr<const RoutedBoard> withBus(const ProjectContext& context, const RoutedBoard& before, const std::vector<CornerPath>& wires,
+                                               const std::vector<std::string>& nets, const std::vector<double>& half) {
+        auto items = before.board->items();
+        const auto bus = qicad::newUuid();
+        for (std::size_t i = 0; i < wires.size(); ++i) {
+            const auto trace = qicad::newUuid();
+            const auto& points = wires[i].points;
+            for (std::size_t k = 1; k < points.size(); ++k) {
+                qicad::board::SegmentItem track(qicad::geo::RigidTransform(points[k - 1] - Point2d(0, 0)), "F.Cu");
+                track.end = points[k] - points[k - 1];
+                track.width = half[i] * 2;
+                track.net = qicad::NetName{nets[i]};
+                track.trace = qicad::board::TracePlace{.trace = trace, .order = static_cast<double>(k), .bus = bus};
+                items.push_back(std::move(track));
+            }
+        }
+        qicad::Board after(*before.board);
+        REQUIRE_OK(after.transaction("Draw", [&](auto& m) -> qicad::Result<void> {
+            m.setItems(items);
+            return {};
+        }));
+        return routed(context, std::make_shared<const qicad::Board>(std::move(after)));
+    }
+
+    double leastBetween(const Point2d& p, const Point2d& a, const Point2d& b) {
+        const Vector2d way = b - a;
+        const double square = way.dot(way);
+        const Vector2d off = p - (a + way * (square > 0 ? std::clamp((p - a).dot(way) / square, 0.0, 1.0) : 0));
+        return std::hypot(off.x(), off.y());
+    }
+
+    /// How near the edges of the two of `wires` that come nearest are.
+    double leastApart(const std::vector<std::vector<Point2d>>& wires, double width) {
+        double least = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < wires.size(); ++i) {
+            for (std::size_t j = 0; j < wires.size(); ++j) {
+                for (std::size_t k = 1; i != j && k < wires[j].size(); ++k) {
+                    for (const Point2d& point : wires[i]) {
+                        least = std::min(least, leastBetween(point, wires[j][k - 1], wires[j][k]));
+                    }
+                }
+            }
+        }
+        return least - width;
+    }
+
+    bool isAt(const Point2d& point, double x, double y) {
+        return std::hypot(point.x() - x, point.y() - y) < 1e-5;
+    }
+
+    /// Eight wires from pads at x = 110 to nearer ones at 150, drawn as a bus.
+    struct Drawn {
+        std::shared_ptr<const ProjectContext> context = rules();
+        std::vector<std::string> nets = data(8);
+        std::shared_ptr<const RoutedBoard> empty, board;
+
+        Drawn() {
+            empty = boardWith(*context, column({110, 120}, 1.27, nets) + column({150, 132}, 0.8, nets));
+            const WireRouter router(context, empty);
+            const auto joint = router.jointNear({110, 120}, 0.1, {"F.Cu"});
+            REQUIRE(joint);
+            const auto path = router.busPath(*joint, "F.Cu");
+            REQUIRE(path);
+            const auto wires = path->finished({path->route({.start = joint->point, .end = {150, 132}, .tolerance = 0.5})});
+            REQUIRE(wires);
+            REQUIRE(wires->size() == 8);
+            std::vector<CornerPath> ways;
+            for (const auto& wire : *wires) {
+                ways.push_back({wire->points, std::vector<double>(wire->points.size(), 0)});
+            }
+            board = withBus(*context, *empty, ways, nets, std::vector<double>(8, 0.1));
+        }
+
+        std::vector<qicad::board::Trace> traces() const { return qicad::board::traces(board->board->items()); }
+
+        std::expected<LaidOutBus, BusFailure> with(const BusChange& change) const {
+            return layOutBus(traces(), board->board->items(), change, [this](const std::string& layer, const std::vector<std::string>& of) {
+                return std::make_shared<const BusGround>(layer, of, context, [this] { return empty; });
+            });
+        }
+
+        /// That each of the wires of `laid` goes from its pad to its pad.
+        void checkJoined(const LaidOutBus& laid) const {
+            REQUIRE(laid.ways.size() == 8);
+            for (std::size_t i = 0; i < 8; ++i) {
+                Point2d first = laid.ways[i].points.front(), last = laid.ways[i].points.back();
+                if (laid.reversed[i]) {
+                    std::swap(first, last);
+                }
+                if (first.x() > last.x()) {
+                    std::swap(first, last);
+                }
+                CHECK(isAt(first, 110, 120 + 1.27 * static_cast<double>(i)));
+                CHECK(isAt(last, 150, 132 + 0.8 * static_cast<double>(i)));
+            }
+        }
+    };
+
+    /// That the wires of `laid` are all `gap` apart where they run side by side.
+    void checkApart(const LaidOutBus& laid, double gap) {
+        const auto layout = layoutOf(laid.ways, laid.half);
+        REQUIRE(layout);
+        CHECK(std::ranges::all_of(layout->gaps(laid.half), [&](double each) { return std::abs(each - gap) < 1e-3; }));
+    }
+
+    std::vector<std::vector<Point2d>> flat(const LaidOutBus& laid) {
+        std::vector<std::vector<Point2d>> all;
+        for (const CornerPath& way : laid.ways) {
+            all.push_back(way.flattened(1e-3));
+        }
+        return all;
+    }
+
+}  // namespace
+
+TEST_CASE("bus router: wires start from the nearest pad, via or track") {
+    const auto context = rules();
+    const auto board = boardWith(*context, column({110, 120}, 2, {"A", "B"}) +
+                                               std::format("(segment (start 120 120) (end 130 120) (width 0.2) (layer \"F.Cu\") (net \"A\") (uuid \"{}\"))\n"
+                                                           "(via (at 130 130) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"B\") (uuid \"{}\"))\n",
+                                                           uuid(), uuid()));
+    const WireRouter router(context, board);
+    const auto pad = router.jointNear({110.2, 120.1}, 0, {"F.Cu"});
+    REQUIRE(pad);
+    CHECK(isAt(pad->point, 110, 120));
+    CHECK(pad->net == "A");
+    CHECK(pad->isLand);
+    CHECK(!router.jointNear({110.2, 120.1}, 0, {"B.Cu"}));
+    CHECK(!router.jointNear({110.2, 120.1}, 0, {"F.Cu"}, "B"));
+    const auto track = router.jointNear({125, 120.3}, 0.5, {"F.Cu"});
+    REQUIRE(track);
+    CHECK(isAt(track->point, 125, 120));
+    CHECK(!track->isLand);
+    const auto via = router.jointNear({130, 130}, 0, {"B.Cu", "F.Cu"});
+    REQUIRE(via);
+    CHECK(via->layers == std::vector<std::string>({"B.Cu", "F.Cu"}));
+    CHECK(!router.jointNear({140, 140}, 1, {"F.Cu"}));
+}
+
+TEST_CASE("bus router: a wire goes round what is in its way") {
+    const auto context = rules();
+    const auto board =
+        boardWith(*context, column({110, 120}, 1, {"A"}) + column({150, 120}, 1, {"A"}) + column({130, 118}, 0.5, std::vector<std::string>(9, "X")));
+    const WireRouter router(context, board);
+    const auto joint = router.jointNear({110, 120}, 0.1, {"F.Cu"});
+    REQUIRE(joint);
+    CHECK(!router.path(*joint, "Nowhere"));
+    // It is the only net like itself.
+    CHECK(!router.busPath(*joint, "F.Cu"));
+    const auto path = router.path(*joint, "F.Cu");
+    REQUIRE(path);
+    CHECK(!path->isBus());
+    CHECK(path->nets() == std::vector<std::string>({"A"}));
+    CHECK(std::abs(path->width() - 0.2) < 1e-9);
+    for (const auto corners : {WireCorners::Slanted, WireCorners::Square, WireCorners::SlantedRound, WireCorners::SquareRound}) {
+        const auto route = path->route({.start = joint->point, .end = {150, 120}, .corners = corners});
+        CHECK(route->arrives);
+        CHECK(route->corners == corners);
+        REQUIRE(route->points.size() > 2);
+        const auto wires = path->finished({route});
+        REQUIRE(wires);
+        REQUIRE(wires->size() == 1);
+        const auto shown = wires->front()->shownPoints();
+        CHECK(isAt(shown.front(), 110, 120));
+        CHECK(isAt(shown.back(), 150, 120));
+        // The pads in the way are from 129.5 to 130.5, and 117.8 to 122.2.
+        for (std::size_t i = 1; i < shown.size(); ++i) {
+            for (int n = 0; n <= 100; ++n) {
+                const Point2d at = shown[i - 1] + (shown[i] - shown[i - 1]) * (n / 100.0);
+                const double x = std::max({0.0, 129.5 - at.x(), at.x() - 130.5}), y = std::max({0.0, 117.8 - at.y(), at.y() - 122.2});
+                CHECK(std::hypot(x, y) > 0.3 - 2e-3);
+            }
+        }
+    }
+}
+
+TEST_CASE("bus router: a bus goes from pads to pads, its wires side by side") {
+    const auto context = rules();
+    const auto nets = data(8);
+    const auto board =
+        boardWith(*context, column({110, 120}, 1.27, nets) + column({150, 132}, 0.8, nets) + column({130, 118}, 0.4, std::vector<std::string>(8, "X")));
+    const WireRouter router(context, board);
+    CHECK(router.busNets("Data3") == nets);
+    CHECK(router.busNets("X") == std::vector<std::string>({"X"}));
+    const auto joint = router.jointNear({110, 121.27}, 0.1, {"F.Cu"});
+    REQUIRE(joint);
+    const auto path = router.busPath(*joint, "F.Cu");
+    REQUIRE(path);
+    CHECK(path->isBus());
+    CHECK(path->nets() == nets);
+    for (const auto corners : {WireCorners::Slanted, WireCorners::Square, WireCorners::SlantedRound, WireCorners::SquareRound}) {
+        const auto first = path->route({.start = joint->point, .end = {122, 126}, .tolerance = 0.5, .corners = corners});
+        CHECK(first->arrives);
+        CHECK(!first->endsOnJoints());
+        CHECK(first->net == "Data1");
+        const auto second = path->route({.start = first->points.back(), .after = first, .end = {150, 133.6}, .tolerance = 0.5, .corners = corners});
+        CHECK(second->arrives);
+        CHECK(second->endsOnJoints());
+        const auto wires = path->finished({first, second});
+        REQUIRE(wires);
+        REQUIRE(wires->size() == 8);
+        std::vector<std::vector<Point2d>> shown;
+        for (std::size_t i = 0; i < 8; ++i) {
+            CHECK((*wires)[i]->net == nets[i]);
+            CHECK((*wires)[i]->isOfBus);
+            shown.push_back((*wires)[i]->shownPoints());
+            CHECK(isAt(shown[i].front(), 110, 120 + 1.27 * static_cast<double>(i)));
+            CHECK(isAt(shown[i].back(), 150, 132 + 0.8 * static_cast<double>(i)));
+        }
+        CHECK(leastApart(shown, 0.2) > 0.2 - 3e-3);
+    }
+}
+
+TEST_CASE("bus router: a differential pair is as wide and as far apart as those are") {
+    const auto context = rules();
+    const auto board = boardWith(*context, column({110, 120}, 1, {"USB+", "USB-"}));
+    const WireRouter router(context, board);
+    const auto joint = router.jointNear({110, 120}, 0.1, {"F.Cu"});
+    REQUIRE(joint);
+    const auto path = router.busPath(*joint, "F.Cu");
+    REQUIRE(path);
+    CHECK(std::abs(path->width() - 0.55) < 1e-6);
+}
+
+TEST_CASE("bus router: a bus is laid out again with a change made to it") {
+    const Drawn drawn;
+    const auto apart = drawn.with({.what = BusChange::What::Spacing, .value = 0.45});
+    REQUIRE(apart);
+    drawn.checkJoined(*apart);
+    checkApart(*apart, 0.45);
+    CHECK(leastApart(flat(*apart), 0.2) > 0.2 - 3e-3);
+
+    const auto wider = drawn.with({.what = BusChange::What::Width, .value = 0.3});
+    REQUIRE(wider);
+    drawn.checkJoined(*wider);
+    CHECK(std::ranges::all_of(wider->half, [](double half) { return std::abs(half - 0.15) < 1e-9; }));
+    CHECK(leastApart(flat(*wider), 0.3) > 0.2 - 3e-3);
+
+    const auto round = drawn.with({.what = BusChange::What::CornerRadius, .value = 1});
+    REQUIRE(round);
+    drawn.checkJoined(*round);
+    CHECK(std::ranges::any_of(round->ways, [](const CornerPath& way) { return std::ranges::any_of(way.radii, [](double radius) { return radius > 0.9; }); }));
+
+    const auto nearer = drawn.with({.what = BusChange::What::Spacing, .value = 0.1});
+    REQUIRE(!nearer);
+    CHECK(nearer.error().message == "The wires of the bus have to be at least 0.2 mm apart");
+    CHECK(!nearer.error().nearestSpread);
+    CHECK(!drawn.with({.what = BusChange::What::Spacing, .value = 9}));
+}
+
+TEST_CASE("bus router: a bus that some wires leave is laid out again") {
+    // Half of its wires end on a part, and the others go on past it and stop on nothing: their ways are found again as if they were being drawn, which looks for
+    // what is where they are to end.
+    const auto context = rules();
+    const auto nets = data(6);
+    const std::vector<std::string> some{nets.begin(), nets.begin() + 3};
+    const auto empty = boardWith(*context, column({110, 120}, 1.27, nets) + column({130, 120}, 1.27, some));
+    std::vector<CornerPath> ways;
+    for (int i = 0; i < 6; ++i) {
+        const double y = 120 + 1.27 * i, together = 122 + 0.4 * i, before = 113 + std::abs(y - together), after = 126 - std::abs(y - together);
+        std::vector<Point2d> points{{110, y}, {113, y}, {before, together}};
+        if (i < 3) {
+            points.insert(points.end(), {{after, together}, {126, y}, {130, y}});
+        } else {
+            points.push_back({140, together});
+        }
+        ways.push_back({points, std::vector<double>(points.size(), 0)});
+    }
+    const auto board = withBus(*context, *empty, ways, nets, std::vector<double>(6, 0.1));
+    const auto& items = board->board->items();
+    const auto traces = qicad::board::traces(items);
+    REQUIRE(traces.size() == 6);
+    for (const double gap : {0.25, 0.3}) {
+        const auto laid =
+            layOutBus(traces, items, {.what = BusChange::What::Spacing, .value = gap}, [&](const std::string& layer, const std::vector<std::string>& of) {
+                return std::make_shared<const BusGround>(layer, of, context, [&] { return empty; });
+            });
+        REQUIRE(laid);
+        REQUIRE(laid->ways.size() == 6);
+        // Those that leave, and the others, are each side by side; there may be more room between the two.
+        const auto middle = laid->ways.begin() + 3;
+        checkApart({.ways = {laid->ways.begin(), middle}, .reversed = {}, .half = {0.1, 0.1, 0.1}, .meanders = {}}, gap);
+        checkApart({.ways = {middle, laid->ways.end()}, .reversed = {}, .half = {0.1, 0.1, 0.1}, .meanders = {}}, gap);
+        CHECK(leastApart(flat(*laid), 0.2) > 0.2 - 3e-3);
+        for (std::size_t i = 0; i < 6; ++i) {
+            const auto& points = laid->ways[i].points;
+            const Point2d first = laid->reversed[i] ? points.back() : points.front(), last = laid->reversed[i] ? points.front() : points.back();
+            const Point2d from = first.x() < last.x() ? first : last, to = first.x() < last.x() ? last : first;
+            CHECK(isAt(from, 110, 120 + 1.27 * static_cast<double>(i)));
+            if (i < 3) {
+                CHECK(isAt(to, 130, 120 + 1.27 * static_cast<double>(i)));
+            } else {
+                CHECK(std::hypot(to.x() - 140, to.y() - 123.6) < 3);
+            }
+        }
+    }
+}
+
+TEST_CASE("bus router: the lengths of a bus are balanced, or how near they can be is said") {
+    const Drawn drawn;
+    const auto spreadOf = [](const LaidOutBus& laid) {
+        return BusWires{.paths = laid.ways}.spread();
+    };
+    const auto level = drawn.with({.what = BusChange::What::LengthSpread, .value = 0.1});
+    if (level) {
+        drawn.checkJoined(*level);
+        CHECK(spreadOf(*level) < 0.1 + 1e-3);
+        CHECK(leastApart(flat(*level), 0.2) > 0.2 - 3e-3);
+    } else {
+        REQUIRE(level.error().nearestSpread);
+        const auto nearest = drawn.with({.what = BusChange::What::LengthSpread, .value = *level.error().nearestSpread});
+        REQUIRE(nearest);
+        CHECK(spreadOf(*nearest) < *level.error().nearestSpread + 1e-3);
+    }
+
+    // Only the settings of one that isn't balanced change with its meanders.
+    qicad::board::BusMeanders meanders = meandersOf(drawn.traces().front(), drawn.board->board->items());
+    meanders.sides = qicad::board::BusMeanders::Sides::Left;
+    const auto only = drawn.with({.what = BusChange::What::Meanders, .meanders = meanders});
+    REQUIRE(only);
+    REQUIRE(only->meanders);
+    CHECK(only->meanders->sides == qicad::board::BusMeanders::Sides::Left);
+}
+
+TEST_CASE("bus router: what was prepared for a bus changes nothing about it") {
+    const Drawn drawn;
+    const auto& items = drawn.board->board->items();
+    const auto traces = drawn.traces();
+    const BusChange change{.what = BusChange::What::LengthSpread, .value = 0.5};
+    const auto plain = drawn.with(change);
+    const auto ground = std::make_shared<const BusGround>("F.Cu", drawn.nets, drawn.context, [&] { return drawn.empty; });
+    prepareBus(traces, items, 0.2, ground, [] { return false; });
+    const auto prepared = layOutBus(traces, items, change, [&](const auto&, const auto&) { return ground; });
+    REQUIRE(plain.has_value() == prepared.has_value());
+    if (plain) {
+        REQUIRE(plain->ways.size() == prepared->ways.size());
+        for (std::size_t i = 0; i < plain->ways.size(); ++i) {
+            CHECK(plain->ways[i].points == prepared->ways[i].points);
+            CHECK(plain->ways[i].radii == prepared->ways[i].radii);
+        }
+    }
+}
+
+TEST_CASE("bus router: a net put in a bus gets the wire that it has, or a new one") {
+    const auto context = rules();
+    const auto nets = data(4);
+    const std::vector<std::string> three{nets.begin(), nets.end() - 1};
+    const auto empty = boardWith(*context, column({110, 120}, 1.27, nets) + column({150, 120}, 1.27, nets));
+    std::vector<CornerPath> ways;
+    for (int i = 0; i < 3; ++i) {
+        ways.push_back({{Point2d(110, 120 + 1.27 * i), Point2d(150, 120 + 1.27 * i)}, {0, 0}});
+    }
+    const auto board = withBus(*context, *empty, ways, three, std::vector<double>(3, 0.1));
+    const auto traces = qicad::board::traces(board->board->items());
+    REQUIRE(traces.size() == 3);
+
+    const auto made = wireForBus("Data3", traces, board, context);
+    REQUIRE(made);
+    CHECK(!made->found);
+    REQUIRE(made->routes.size() == 1);
+    CHECK(made->routes[0]->net == "Data3");
+    CHECK(isAt(made->routes[0]->points.front(), 110, 123.81) || isAt(made->routes[0]->points.front(), 150, 123.81));
+
+    // One there already that is of no bus is put in it; but not one of another.
+    const auto taken = wireForBus("Data2", {traces[0], traces[1]}, board, context);
+    REQUIRE(!taken);
+    CHECK(taken.error() == "The wire of Data2 is of another bus");
+    const auto two = withBus(*context, *empty, {ways[0], ways[1]}, {"Data0", "Data1"}, {0.1, 0.1});
+    const auto apart = withBus(*context, *two, {ways[2]}, {"Data2"}, {0.1});
+    const auto all = qicad::board::traces(apart->board->items());
+    REQUIRE(all.size() == 3);
+    const auto found = wireForBus("Data2", {all[0], all[1]}, apart, context);
+    REQUIRE(found);
+    REQUIRE(found->found);
+    CHECK(*found->found == all[2]);
+
+    const auto twice = wireForBus("Data1", traces, board, context);
+    REQUIRE(!twice);
+    CHECK(twice.error() == "The bus already has a wire of Data1");
+    CHECK(!wireForBus("Nothing", traces, board, context));
+}
