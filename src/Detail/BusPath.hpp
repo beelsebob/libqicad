@@ -124,6 +124,8 @@ namespace qicad::routing::detail {
 
         NewRoute newRoute(std::vector<Point2d> points, bool arrives, std::size_t settled, WireCorners corners) const;
         double radiusFor(WireCorners corners) const;
+        std::optional<BusEnd> gatherPastVias(const std::vector<std::optional<Point2d>>& joints, const BusLanes& lanes, const Vector2d& way,
+                                             const Gathering& how, double further) const;
         bool stepAsideAt(BusEnd& end, const BusLanes& lanes, WireCorners corners) const;
         /// Where its wires come together to go `way`, that much further on than there is just room to, `lead` past what they are on; null if they can't.
         std::shared_ptr<const BusStart> startGoing(const Vector2d& way, int further, double lead, WireCorners corners);
@@ -154,6 +156,27 @@ namespace qicad::routing::detail {
         WireRoutePtr routeOf(const std::shared_ptr<const WireWays>& ways, const Point2d& target, WireCorners corners) const;
         WireRoutePtr routeOfAllFrom(const WireRequest& wanted);
         std::optional<WireRoutes> newlyFinished(const WireRoutes& routes);
+
+        /// Where a whole bus goes: its middle, which of the corners of that are to be round, and where its wires come together to it and go apart from it. Those of
+        /// the end are empty if it ends on nothing.
+        struct BusCourse {
+            CornerPath spine;
+            std::vector<char> curved;
+            WireWays startFans, endFans;
+            /// Whether the corners of the wires where they come together are to be round.
+            bool isStartRound = false;
+        };
+
+        /// Where a bus is to go beside a row that its wires leave or come to.
+        enum class Beside {
+            Forwards,
+            Backwards,
+            AsItGoes
+        };
+
+        std::optional<BusCourse> turnedAtOnce(const BusCourse& course, const BusStart& start, bool isLast, Beside where, bool isPast,
+                                              WireCorners corners) const;
+        std::optional<WireRoutes> laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room) const;
 
         /// What tells it from any other.
         std::uint64_t _id;
