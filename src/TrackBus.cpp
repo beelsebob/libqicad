@@ -492,45 +492,56 @@ namespace qicad::routing {
             }
         }
         std::ranges::stable_sort(order, {}, [&](std::size_t i) { return std::abs(moves[i]->first - moves[i]->second); });
+        const auto requestOf = [&](std::size_t i) {
+            return TrackRequest{
+                .start = laneAt(i, end.middle),
+                .end = *joints[i],
+                .half = lanes.half[i],
+                .heading = way * -1.0,
+                .guide = {},
+                .tolerance = 0.5,
+                .previous = {},
+                .settled = 0,
+                .isSquare = how.isSquare,
+                .isQuick = !how.distances.empty() && !how.isLast,
+                .distances = how.distances.empty() ? nullptr : how.distances[i].get(),
+                .isAllOrNothing = true};
+        };
         // None can go anywhere from where there isn't room for it.
         const auto isShut = [&](const TrackField& field, std::size_t i) {
             const double least = lanes.half[i] - same;
             return field.room(laneAt(i, end.middle), lanes.half[i]) < least || field.room(*joints[i], lanes.half[i]) < least;
         };
-        if (std::ranges::any_of(order, [&](std::size_t i) { return isShut(fieldOf(i, std::vector<std::vector<Point2d>>(lanes.count())), i); })) {
+        const std::vector<std::vector<Point2d>> none(lanes.count());
+        if (std::ranges::any_of(order, [&](std::size_t i) { return isShut(fieldOf(i, none), i); }) ||
+            std::ranges::any_of(order, [&](std::size_t i) { return isShutIn(fieldOf(i, none), requestOf(i)); })) {
             return std::nullopt;
         }
         std::array<std::vector<std::vector<Point2d>>, 2> found;
         const auto first = firstThat(found.size(), nullptr, [&](std::size_t attempt, const std::function<bool()>& isMoot) {
             std::vector<std::vector<Point2d>> fans(lanes.count());
             for (std::size_t n = 0; n < order.size(); ++n) {
-                const std::size_t i = order[attempt == 0 ? n : order.size() - 1 - n];
+                const auto at = [&](std::size_t place) {
+                    return order[attempt == 0 ? place : order.size() - 1 - place];
+                };
+                const std::size_t i = at(n);
                 if (isMoot()) {
                     return false;
                 }
-                const TrackField field = fieldOf(i, fans);
-                const TrackRequest request{
-                    .start = laneAt(i, end.middle),
-                    .end = *joints[i],
-                    .half = lanes.half[i],
-                    .heading = way * -1.0,
-                    .guide = {},
-                    .tolerance = 0.5,
-                    .previous = {},
-                    .settled = 0,
-                    .isSquare = how.isSquare,
-                    .isQuick = !how.distances.empty(),
-                    .distances = how.distances.empty() ? nullptr : how.distances[i].get()};
-                TrackRoute route = routeTrack(field, request);
+                TrackRoute route = routeTrack(fieldOf(i, fans), requestOf(i));
                 if (!route.arrives || route.points.size() < 2) {
                     return false;
                 }
                 std::ranges::reverse(route.points);
                 fans[i] = std::move(route.points);
-                // There is no way for one still to go whose ends this is too near to.
+                // There is no way for one still to go whose ends this is too near to, or that it shuts in.
                 for (std::size_t m = n + 1; m < order.size(); ++m) {
-                    const std::size_t j = order[attempt == 0 ? m : order.size() - 1 - m];
-                    if (isShut(TrackField({trackObstacle(fans[i], lanes.half[i], lanes.apart[j][i])}), j)) {
+                    if (isShut(TrackField({trackObstacle(fans[i], lanes.half[i], lanes.apart[at(m)][i])}), at(m))) {
+                        return false;
+                    }
+                }
+                for (std::size_t m = n + 2; m < order.size(); ++m) {
+                    if (isShutIn(fieldOf(at(m), fans), requestOf(at(m)))) {
                         return false;
                     }
                 }

@@ -4,11 +4,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <numbers>
 #include <queue>
 #include <tuple>
@@ -295,7 +298,7 @@ namespace qicad::routing {
                 // Room to get round what is in the way.
                 double margin = std::max(10.0, length(high - low) / 2);
                 // Where the shortest way may be shut by another, any other as well; how far each is leads it there.
-                if (request.distances) {
+                if (request.distances && request.isQuick) {
                     margin = std::max(margin, 20.0);
                 }
                 _low = low - Vector2d(margin, margin);
@@ -312,14 +315,20 @@ namespace qicad::routing {
                 }
                 _goal = _request.end;
                 bool arrives = _field.room(_goal, half) >= half - same;
-                if (!arrives) {
+                if (!arrives && !_request.isAllOrNothing) {
                     const auto beside = nearestRoom();
                     if (!beside) {
                         return {{_request.start}, false, 0, true};
                     }
                     _goal = *beside;
                 }
-                auto [points, gotThere] = search(_request.isQuick ? quickHurry : 1, _request.isQuick ? quickStates : mostStates);
+                if (_request.isAllOrNothing && (!arrives || isWayShut())) {
+                    return {{_request.start}, false, 0, true};
+                }
+                auto [points, gotThere] = search(_request.isQuick ? quickHurry : 1, canHurry() ? fewStates : _request.isQuick ? quickStates : mostStates);
+                if (!gotThere && _wasCutShort && canHurry()) {
+                    return {std::move(points), false, 0, true};
+                }
                 if (!gotThere && _wasCutShort && !_request.isQuick) {
                     // Too far for that: by the wider gaps, else any way.
                     const double fine = _pitch;
@@ -339,6 +348,22 @@ namespace qicad::routing {
                     keepTo(points, gotThere);
                 }
                 return {std::move(points), arrives && gotThere, 0, !gotThere};
+            }
+
+            /// Whether, once it takes long, any way there will do: how far it is from everywhere is known, for looking for one as for one of many.
+            bool canHurry() const { return _request.isAllOrNothing && _request.distances; }
+
+            /// How far it is to the end from everywhere that a way may go, round all that is there.
+            TrackDistances distances() const { return TrackDistances(_field, _request.end, _request.half, _low, _high, _request.isSquare); }
+
+            /// Whether it was given up for having taken long.
+            bool wasCutShort() const { return _wasCutShort; }
+
+            /// Whether it surely doesn't arrive.
+            bool isShutIn() const {
+                const double half = _request.half, least = half - same;
+                return _field.room(_request.start, half) < least ||
+                       (length(_request.end - _request.start) > same && (_field.room(_request.end, half) < least || isWayShut()));
             }
 
             /// What all of `points` costs.
@@ -433,7 +458,7 @@ namespace qicad::routing {
             /// corners. More is steadier, but keeps more corners that could be done without.
             static constexpr double differenceCost = 0.4, mostChange = 4;
             /// How many places each search looks at before going with the best so far.
-            static constexpr std::size_t mostStates = 150000, quickStates = 120000;
+            static constexpr std::size_t mostStates = 150000, quickStates = 120000, fewStates = 10000;
             /// How much coarser a grid a way too far for the fine one is looked for on; and by how much what is left is overrated to find any
             /// good way sooner, rather than the best.
             static constexpr double coarser = 3, usualHurry = 1.5, quickHurry = 1.3;
@@ -593,7 +618,10 @@ namespace qicad::routing {
                 if (_request.isQuick) {
                     return std::max(trackLength(at, _goal), _request.distances ? _request.distances->from(at) : 0);
                 }
-                return std::max(trackLength(at, _goal), 0.95 * beside.left - 2 * beside.off);
+                // As far as that is from one place on a coarser grid to another.
+                constexpr double rounding = 0.4;
+                const double round = _request.distances ? _request.distances->from(at) - rounding : 0;
+                return std::max({trackLength(at, _goal), 0.95 * beside.left - 2 * beside.off, round});
             }
 
             /// How long a track from `a` to `b` is at the least, going only the eight ways, or the four.
@@ -603,6 +631,62 @@ namespace qicad::routing {
                     return dx + dy;
                 }
                 return std::max(dx, dy) + (std::numbers::sqrt2 - 1) * std::min(dx, dy);
+            }
+
+            /// Whether there is surely no way at all from the start to the goal: what can be got to from one of them, by gaps a little too narrow too, doesn't
+            /// have the other in it. Looked for from both at once, each towards the other, it is known as soon as all round the more shut in of them has been.
+            bool isWayShut() const {
+                // Finer than for how far it is, so that less of what is too narrow counts. Anywhere with room is no further from a place on it than half across.
+                const double step = std::min(gridStep, std::max(_request.half, 0.05)), least = _request.half - step * std::numbers::sqrt2 / 2 - same;
+                const int columns = static_cast<int>(std::ceil((_high.x() - _low.x()) / step)) + 2,
+                          rows = static_cast<int>(std::ceil((_high.y() - _low.y()) / step)) + 2;
+                const auto nearest = [&](const Point2d& point) {
+                    return std::pair(static_cast<int>(std::lround((point.x() - _low.x()) / step)),
+                                     static_cast<int>(std::lround((point.y() - _low.y()) / step)));
+                };
+                const std::array<std::pair<int, int>, 2> ends = {nearest(_request.start), nearest(_request.end)};
+                // From which end each place has been come to, or that there is no room there.
+                constexpr std::int8_t unknown = -1, shut = 2;
+                std::vector<std::int8_t> from(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows), unknown);
+                const auto at = [&](int x, int y) -> std::int8_t& {
+                    return from[static_cast<std::size_t>(y) * static_cast<std::size_t>(columns) + static_cast<std::size_t>(x)];
+                };
+                std::array<std::priority_queue<std::pair<int, std::pair<int, int>>>, 2> waiting;
+                for (std::size_t end = 0; end < 2; ++end) {
+                    std::int8_t& own = at(ends[end].first, ends[end].second);
+                    if (own != unknown) {
+                        return false;
+                    }
+                    own = static_cast<std::int8_t>(end);
+                    waiting[end].push({0, ends[end]});
+                }
+                for (std::size_t end = 0;; end = 1 - end) {
+                    if (waiting[end].empty()) {
+                        return true;
+                    }
+                    const auto [x, y] = waiting[end].top().second;
+                    waiting[end].pop();
+                    for (const auto& [dx, dy] : eightWays) {
+                        const int i = x + dx, j = y + dy;
+                        if (i < 0 || j < 0 || i >= columns || j >= rows) {
+                            continue;
+                        }
+                        std::int8_t& own = at(i, j);
+                        if (own == static_cast<std::int8_t>(1 - end)) {
+                            return false;
+                        }
+                        if (own != unknown) {
+                            continue;
+                        }
+                        if (_field.room(_low + Vector2d(i * step, j * step), _request.half) < least) {
+                            own = shut;
+                            continue;
+                        }
+                        own = static_cast<std::int8_t>(end);
+                        const auto& [toX, toY] = ends[1 - end];
+                        waiting[end].push({-std::max(std::abs(toX - i), std::abs(toY - j)), {i, j}});
+                    }
+                }
             }
 
             /// The place on the grid with room for the track that is nearest the end asked for.
@@ -1060,6 +1144,11 @@ namespace qicad::routing {
     }
 
     double TrackField::room(const Point2d& point, double most) const {
+        const double own = roomBesidesBase(point, most);
+        return _base && own >= 0 ? _base->room(point, own) : own;
+    }
+
+    double TrackField::roomBesidesBase(const Point2d& point, double most) const {
         const bool isInside = _obstacleTree.any(boxRound(point, point, 0), [&](std::size_t index) {
             bool isIn = false;
             for (const auto& [a, b] : _obstacles[index].edges) {
@@ -1072,7 +1161,7 @@ namespace qicad::routing {
         if (isInside) {
             return -1;
         }
-        double least = _base ? _base->room(point, most) : most;
+        double least = most;
         (void)_edgeTree.any(boxRound(point, point, most), [&](std::size_t index) {
             const Edge& edge = _edges[index];
             // Only what is nearer than the nearest so far is worth a root.
@@ -1150,6 +1239,10 @@ namespace qicad::routing {
 
     TrackDistances::TrackDistances(const TrackField& field, const Point2d& to, double half, const Point2d& low, const Point2d& high, bool isSquare,
                                    bool isExact)
+        : TrackDistances([&](std::size_t, const Point2d& at) { return field.room(at, half); }, to, half, low, high, isSquare, isExact) {}
+
+    TrackDistances::TrackDistances(const std::function<double(std::size_t, const Point2d&)>& room, const Point2d& to, double half, const Point2d& low,
+                                   const Point2d& high, bool isSquare, bool isExact)
         : _low(low),
           _columns(static_cast<int>(std::ceil((high.x() - low.x()) / gridStep)) + 1),
           _rows(static_cast<int>(std::ceil((high.y() - low.y()) / gridStep)) + 1),
@@ -1161,40 +1254,52 @@ namespace qicad::routing {
         };
         // Whether there is room, once that has been asked.
         std::vector<std::int8_t> isOpen(_far.size(), -1);
-        std::priority_queue<std::pair<float, std::pair<int, int>>, std::vector<std::pair<float, std::pair<int, int>>>, std::greater<>> waiting;
         const int x = static_cast<int>(std::lround((to.x() - low.x()) / gridStep)), y = static_cast<int>(std::lround((to.y() - low.y()) / gridStep));
         if (x < 0 || y < 0 || x >= _columns || y >= _rows) {
             std::ranges::fill(_far, 0.0f);
             return;
         }
         _far[at(x, y)] = 0;
-        waiting.push({0.0f, {x, y}});
-        while (!waiting.empty()) {
-            const auto [far, place] = waiting.top();
-            waiting.pop();
-            if (far > _far[at(place.first, place.second)]) {
-                continue;
+
+        // Those come to, by how far that is: in turn, each of a little less than a step, so that none leads to another of its own turn, nor to one more than two on.
+        struct Reached {
+            float far;
+            int x, y;
+        };
+
+        constexpr double turn = gridStep * 0.95;
+        std::array<std::vector<Reached>, 4> waiting;
+        waiting[0].push_back({0.0f, x, y});
+        std::size_t count = 1;
+        for (std::size_t now = 0; count > 0; ++now) {
+            auto& some = waiting[now % waiting.size()];
+            for (const Reached& each : some) {
+                if (each.far > _far[at(each.x, each.y)]) {
+                    continue;
+                }
+                for (std::size_t way = 0; way < eightWays.size(); way += isSquare ? 2 : 1) {
+                    const int i = each.x + eightWays[way].first, j = each.y + eightWays[way].second;
+                    if (i < 0 || j < 0 || i >= _columns || j >= _rows) {
+                        continue;
+                    }
+                    const std::size_t index = at(i, j);
+                    const auto next = static_cast<float>(each.far + gridStep * (way % 2 ? std::numbers::sqrt2 : 1));
+                    if (next >= _far[index]) {
+                        continue;
+                    }
+                    if (isOpen[index] < 0) {
+                        isOpen[index] = room(index, low + Vector2d(i * gridStep, j * gridStep)) >= least - same;
+                    }
+                    if (!isOpen[index]) {
+                        continue;
+                    }
+                    _far[index] = next;
+                    waiting[static_cast<std::size_t>(next / turn) % waiting.size()].push_back({next, i, j});
+                    ++count;
+                }
             }
-            for (std::size_t way = 0; way < eightWays.size(); way += isSquare ? 2 : 1) {
-                const int i = place.first + eightWays[way].first, j = place.second + eightWays[way].second;
-                if (i < 0 || j < 0 || i >= _columns || j >= _rows) {
-                    continue;
-                }
-                const auto next = static_cast<float>(far + gridStep * (way % 2 ? std::numbers::sqrt2 : 1));
-                float& found = _far[at(i, j)];
-                if (next >= found) {
-                    continue;
-                }
-                auto& open = isOpen[at(i, j)];
-                if (open < 0) {
-                    open = field.room(low + Vector2d(i * gridStep, j * gridStep), half) >= least - same;
-                }
-                if (!open) {
-                    continue;
-                }
-                found = next;
-                waiting.push({next, {i, j}});
-            }
+            count -= some.size();
+            some.clear();
         }
         if (!isExact) {
             return;
@@ -1214,7 +1319,7 @@ namespace qicad::routing {
                     }
                     far = std::min(far, static_cast<float>(known[at(m, n)] + gridStep * (way % 2 ? std::numbers::sqrt2 : 1)));
                 }
-                if (std::isfinite(far) && field.room(low + Vector2d(i * gridStep, j * gridStep), half) < loose - same) {
+                if (std::isfinite(far) && room(at(i, j), low + Vector2d(i * gridStep, j * gridStep)) < loose - same) {
                     far = std::numeric_limits<float>::infinity();
                 }
             }
@@ -1227,6 +1332,87 @@ namespace qicad::routing {
             return 0;
         }
         return static_cast<double>(_far[static_cast<std::size_t>(y) * static_cast<std::size_t>(_columns) + static_cast<std::size_t>(x)]);
+    }
+
+    struct TrackSurvey::Kept {
+        /// How much room there is at each place of a grid, once one has been looked at; before, it isn't a number.
+        struct Rooms {
+            explicit Rooms(std::size_t count) : at(count) {
+                for (auto& each : at) {
+                    each.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
+                }
+            }
+
+            std::vector<std::atomic<float>> at;
+        };
+
+        /// By what they are for, and where.
+        using Key = std::array<double, 8>;
+
+        struct Known {
+            std::once_flag once;
+            std::shared_ptr<const TrackDistances> distances;
+        };
+
+        std::mutex lock;
+        std::map<Key, std::shared_ptr<Rooms>> rooms;
+        std::map<Key, std::shared_ptr<Known>> known;
+
+        std::shared_ptr<Rooms> roomsFor(double half, const Point2d& low, const Point2d& high) {
+            // As TrackDistances has them.
+            const auto columns = static_cast<std::size_t>(std::ceil((high.x() - low.x()) / gridStep)) + 1,
+                       rows = static_cast<std::size_t>(std::ceil((high.y() - low.y()) / gridStep)) + 1;
+            std::lock_guard guard(lock);
+            auto& found = keptFor(rooms, {half, low.x(), low.y(), high.x(), high.y(), 0, 0, 0});
+            if (!found) {
+                found = std::make_shared<Rooms>(columns * rows);
+            }
+            return found;
+        }
+
+        /// That of `all` for `key`, with room made for it if there are many.
+        template <class Value>
+        static Value& keptFor(std::map<Key, Value>& all, const Key& key) {
+            constexpr std::size_t most = 12;
+            if (all.size() >= most && !all.contains(key)) {
+                all.clear();
+            }
+            return all[key];
+        }
+    };
+
+    TrackSurvey::TrackSurvey(std::shared_ptr<const TrackField> field) : _field(std::move(field)), _kept(std::make_unique<Kept>()) {}
+
+    TrackSurvey::~TrackSurvey() = default;
+
+    std::shared_ptr<const TrackDistances> TrackSurvey::distances(const Point2d& to, double half, const Point2d& low, const Point2d& high, bool isSquare) const {
+        std::shared_ptr<Kept::Known> found;
+        {
+            std::lock_guard guard(_kept->lock);
+            auto& kept = Kept::keptFor(_kept->known, {to.x(), to.y(), half, low.x(), low.y(), high.x(), high.y(), isSquare ? 1.0 : 0.0});
+            if (!kept) {
+                kept = std::make_shared<Kept::Known>();
+            }
+            found = kept;
+        }
+        std::call_once(found->once, [&] { found->distances = std::make_shared<const TrackDistances>(*_field, to, half, low, high, isSquare); });
+        return found->distances;
+    }
+
+    TrackDistances TrackSurvey::distances(const TrackField& field, const Point2d& to, double half, const Point2d& low, const Point2d& high, bool isSquare,
+                                          bool isExact) const {
+        const auto rooms = _kept->roomsFor(half, low, high);
+        return TrackDistances(
+            [&](std::size_t index, const Point2d& at) {
+                std::atomic<float>& kept = rooms->at[index];
+                float room = kept.load(std::memory_order_relaxed);
+                if (std::isnan(room)) {
+                    room = static_cast<float>(_field->room(at, half));
+                    kept.store(room, std::memory_order_relaxed);
+                }
+                return room < 0 ? room : field.roomBesidesBase(at, static_cast<double>(room));
+            },
+            to, half, low, high, isSquare, isExact);
     }
 
     namespace {
@@ -1341,7 +1527,28 @@ namespace qicad::routing {
         const std::vector<Point2d>& before = request.previous;
         const std::size_t most = settledFor(field, request);
         if (most == 0) {
-            return Router(field, request).route();
+            Router router(field, request);
+            TrackRoute route = router.route();
+            if (route.arrives || !router.canHurry() || !router.wasCutShort()) {
+                return route;
+            }
+            // By how far it is round those of the others that are there by now too, as far off as it looks.
+            TrackRequest hurried = request;
+            hurried.isQuick = true;
+            hurried.isAllOrNothing = false;
+            const TrackDistances distances = Router(field, hurried).distances();
+            if (std::isinf(distances.from(request.start))) {
+                return route;
+            }
+            hurried.distances = &distances;
+            Router quick(field, hurried);
+            route = quick.route();
+            if (route.arrives || request.isQuick || !quick.wasCutShort()) {
+                return route;
+            }
+            // There may still be one, for one that is worth looking longer for.
+            hurried.isQuick = false;
+            return Router(field, hurried).route();
         }
         const Router whole(field, request);
         // With all that is settled kept, and then with less and less of it, for as long as that might be better by more than it is to change it.
@@ -1397,6 +1604,10 @@ namespace qicad::routing {
             kept = isStuck ? 0 : met > 0 ? met - 1 : kept > given + 1 ? kept - given - 1 : 0;
         }
         return std::move(*best);
+    }
+
+    bool isShutIn(const TrackField& field, const TrackRequest& request) {
+        return Router(field, request).isShutIn();
     }
 
     void extendGuide(std::vector<Point2d>& path, const Point2d& point, double tolerance) {

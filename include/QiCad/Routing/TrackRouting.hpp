@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -61,6 +62,8 @@ namespace qicad::routing {
 
         /// Half the width of the widest track there is room for at `point`, or `most` if that is less; negative for none.
         double room(const Point2d& point, double most) const;
+        /// The same, but for what is in the way in the base, which isn't looked at.
+        double roomBesidesBase(const Point2d& point, double most) const;
         /// Whether a track from `a` to `b`, `half` wide to each side, is clear of everything. Which it isn't told of a track wholly inside
         /// an obstacle, far from its edges: one end has to be known to have room.
         bool isClear(const Point2d& a, const Point2d& b, double half) const;
@@ -95,9 +98,34 @@ namespace qicad::routing {
         double from(const Point2d& point) const;
 
     private:
+        friend class TrackSurvey;
+
+        /// `room` says how much there is at each place of its grid, by its index and where it is.
+        TrackDistances(const std::function<double(std::size_t, const Point2d&)>& room, const Point2d& to, double half, const Point2d& low, const Point2d& high,
+                       bool isSquare, bool isExact);
+
         Point2d _low;
         int _columns = 0, _rows = 0;
         std::vector<float> _far;
+    };
+
+    /// Finds distances in a field, and in others that it is the base of, looking at each place in it only once however often those are asked for. It can be
+    /// used from any thread.
+    class TrackSurvey {
+    public:
+        explicit TrackSurvey(std::shared_ptr<const TrackField> field);
+        ~TrackSurvey();
+
+        /// Those in the field itself, which are kept.
+        std::shared_ptr<const TrackDistances> distances(const Point2d& to, double half, const Point2d& low, const Point2d& high, bool isSquare) const;
+        /// Those in `field`, which has that as its base.
+        TrackDistances distances(const TrackField& field, const Point2d& to, double half, const Point2d& low, const Point2d& high, bool isSquare,
+                                 bool isExact) const;
+
+    private:
+        struct Kept;
+        std::shared_ptr<const TrackField> _field;
+        std::unique_ptr<Kept> _kept;
     };
 
     /// What `routeTrack` is to find a way for.
@@ -125,6 +153,8 @@ namespace qicad::routing {
         bool isQuick = false;
         /// How far it is to `end`, if that is known, for a quick one.
         const TrackDistances* distances = nullptr;
+        /// Whether one that doesn't arrive is no use, so that it needn't be found how near it gets.
+        bool isAllOrNothing = false;
     };
 
     /// The way that `routeTrack` found.
@@ -146,6 +176,9 @@ namespace qicad::routing {
     /// long the one before them is. The rest is settled: changing it costs more the further back it is, so that it is done only for a way that
     /// is much better, or when there is no other; until the pointer goes back past it.
     TrackRoute routeTrack(const TrackField& field, const TrackRequest& request);
+
+    /// Whether there is surely no way at all for `routeTrack` to arrive by, which takes much less to find than looking for one does.
+    bool isShutIn(const TrackField& field, const TrackRequest& request);
 
     /// `path` with `point`, where the pointer has got to, at its end: less any loop that closes, and what it has gone back
     /// past, even well to one side, so that going back takes it back.

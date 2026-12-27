@@ -85,6 +85,68 @@ TEST_CASE("track routing: a track shut in goes as near as it can") {
     CHECK(isClear(field, route.points, 0.1));
 }
 
+TEST_CASE("track routing: a track that has to arrive is known to be shut in without looking for it") {
+    const auto wallWith = [](double gap) {
+        return TrackField({rectangle({4, -100}, {6, 0}, 0.2), rectangle({4, gap}, {6, 100}, 0.2)});
+    };
+    TrackRequest request = straightAcross();
+    request.isAllOrNothing = true;
+    CHECK(isShutIn(wallWith(0), request));
+    CHECK(!routeTrack(wallWith(0), request).arrives);
+    // There is just room for it and what it keeps clear by.
+    CHECK(!isShutIn(wallWith(0.7), request));
+    CHECK(routeTrack(wallWith(0.7), request).arrives);
+    // Nor is there a way to where there isn't room.
+    CHECK(isShutIn(TrackField({rectangle({9, -1}, {11, 1}, 0.2)}), request));
+    CHECK(!isShutIn(TrackField({}), request));
+}
+
+TEST_CASE("track routing: what is kept of how far it is round a field is as it is without") {
+    const auto base = std::make_shared<const TrackField>(std::vector<TrackObstacle>{rectangle({4, -3}, {6, 5}, 0.2)});
+    const TrackField more({rectangle({1, -6}, {3, -2}, 0.2), {{{{8, -5}, {8, 5}}}, 0.3, true}}, base);
+    const TrackSurvey survey(base);
+    const Point2d to(10, 0), low(-10, -10), high(20, 10);
+    for (const bool isSquare : {false, true}) {
+        // Asked for again, it is the same.
+        CHECK(survey.distances(to, 0.1, low, high, isSquare) == survey.distances(to, 0.1, low, high, isSquare));
+        const TrackDistances plain(*base, to, 0.1, low, high, isSquare);
+        const auto kept = survey.distances(to, 0.1, low, high, isSquare);
+        for (const bool isExact : {false, true}) {
+            const TrackDistances all(more, to, 0.1, low, high, isSquare, isExact), again = survey.distances(more, to, 0.1, low, high, isSquare, isExact);
+            bool isSame = true;
+            for (double x = -10; x < 20; x += 0.37) {
+                for (double y = -10; y < 10; y += 0.37) {
+                    isSame = isSame && plain.from({x, y}) == kept->from({x, y}) && all.from({x, y}) == again.from({x, y});
+                }
+            }
+            CHECK(isSame);
+            CHECK(all.from({0, 0}) > plain.from({0, 0}));
+        }
+    }
+}
+
+TEST_CASE("track routing: a long way round what is there is found by how far it is") {
+    for (const bool isQuick : {false, true}) {
+        // Past the ends of a row of walls, up and down in turn: more of them than a quick look finds a way by, for one that isn't.
+        const int count = isQuick ? 5 : 6;
+        std::vector<TrackObstacle> walls;
+        for (int i = 0; i < count; ++i) {
+            walls.push_back(rectangle({2.0 + i * 3, i % 2 ? -8.0 : -40.0}, {2.5 + i * 3, i % 2 ? 40.0 : 8.0}, 0.2));
+        }
+        const TrackField field(walls);
+        TrackRequest request = straightAcross();
+        request.end = {3.0 + count * 3, 0};
+        request.guide.clear();
+        const TrackDistances distances(field, request.end, request.half, {-20, -20}, {40, 20}, false);
+        request.distances = &distances;
+        request.isQuick = isQuick;
+        request.isAllOrNothing = true;
+        const TrackRoute route = routeTrack(field, request);
+        REQUIRE(route.arrives);
+        CHECK(isClear(field, route.points, 0.1));
+    }
+}
+
 TEST_CASE("track routing: the nets of a bus differ in one number") {
     const std::vector<std::string> all{"Data0", "Data1", "Data2", "Clock", "GND"};
     CHECK((busNets("Data1", all) == std::vector<std::string>{"Data0", "Data1", "Data2"}));
