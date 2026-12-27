@@ -361,4 +361,16 @@ TEST_CASE("track routing: interleaved meanders go where they keep the wires of a
         }
     }
     CHECK(both < 75);
+
+    // Some of those of wires that need little are as long as they can be, which are known for what they are only by that.
+    std::size_t withLong = 0;
+    for (std::size_t i = 0; i < wires.size(); ++i) {
+        const double plain = 40.0 + static_cast<double>(i) * 3;
+        CornerPath some = wires[i];
+        straighten(some, half[i], shape.least);
+        withLong += std::abs(lengthOf(some) - plain) > 1e-6;
+        straighten(wires[i], half[i], shape.least, shape.longest);
+        CHECK(std::abs(lengthOf(wires[i]) - plain) < 1e-6);
+    }
+    CHECK(withLong > 0);
 }

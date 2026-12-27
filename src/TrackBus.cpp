@@ -1865,6 +1865,8 @@ namespace qicad::routing {
         struct Meandering {
             const MeanderShape& shape;
             double pitch;
+            /// How many of them can go as far along the wire as they may, and not as little.
+            std::size_t longs = 0;
 
             /// The radius of the corners of one that goes `far` out.
             double radius(double far) const {
@@ -1889,8 +1891,8 @@ namespace qicad::routing {
             /// How much longer still it is for each of its ends that goes straight on to the next, on the other side, rather than turning onto the line.
             double joined(double far) const { return (2 - std::numbers::pi / 2) * radius(far); }
 
-            /// How far along the wire all of it goes.
-            double run(double far) const { return std::max(pitch + lean(far) * 2, shape.least); }
+            /// How far along the wire all of it goes, if it is as long as they may be or not.
+            double run(double far, bool isLong = false) const { return std::max({pitch + lean(far) * 2, shape.least, isLong ? shape.longest : 0}); }
 
             /// How far the wire goes along its own line from one to the next.
             double gap() const { return std::max(pitch, shape.least); }
@@ -1910,6 +1912,8 @@ namespace qicad::routing {
             double at, side, room;
             /// Whether the one before it, or after, is on the other side right next to it, with no going along the line in between.
             bool joinsLast = false, joinsNext = false;
+            /// Whether it goes as far along the wire as it may.
+            bool isLong = false;
         };
 
         /// `path` with `meanders`, which are in order along it, none further out than `most`.
@@ -1929,7 +1933,7 @@ namespace qicad::routing {
                 for (; next < meanders.size() && meanders[next].stretch == i; ++next) {
                     const Meander& each = meanders[next];
                     const double far = std::min(most, each.room), radius = how.radius(far);
-                    const Point2d from = path.points[i] + way * each.at, to = from + way * how.run(far);
+                    const Point2d from = path.points[i] + way * each.at, to = from + way * how.run(far, each.isLong);
                     const Vector2d out = aside(way) * (each.side * far), on = way * how.lean(far);
                     if (!each.joinsLast) {
                         add(from, radius);
@@ -1986,6 +1990,7 @@ namespace qicad::routing {
             const double leastHeight = std::min(0.3, furthest);
             std::vector<Meander> found;
             double sum = 0;
+            std::size_t longs = 0;
             const double enough = isLow ? least * 2 : least;
             const auto inOrder = [](const Meander& a, const Meander& b) {
                 return std::pair(a.stretch, a.at) < std::pair(b.stretch, b.at);
@@ -2021,7 +2026,7 @@ namespace qicad::routing {
                     for (const Meander& each : had) {
                         const double end = free.back().second;
                         free.back().second = std::min(end, each.at - how.gap());
-                        free.emplace_back(std::max(free.back().first, each.at + how.run(each.room) + how.gap()), end);
+                        free.emplace_back(std::max(free.back().first, each.at + how.run(each.room, each.isLong) + how.gap()), end);
                     }
                     std::erase_if(free, [&](const Part& each) { return each.second - each.first < pitch; });
                     if (free.empty()) {
@@ -2099,13 +2104,13 @@ namespace qicad::routing {
                                 if (isJoined) {
                                     turns.resize(1);
                                 }
-                                for (const double each : turns) {
+                                const auto tryTurn = [&](double each, bool isLong) {
                                     const auto fits = [&](double far, const auto& hasRoom, const auto& isClear) {
-                                        if (at + how.run(far) > to + same) {
+                                        if (at + how.run(far, isLong) > to + same) {
                                             return false;
                                         }
                                         const Vector2d out = aside(way) * (each * far), on = way * how.lean(far);
-                                        const Point2d last = first + way * how.run(far);
+                                        const Point2d last = first + way * how.run(far, isLong);
                                         return hasRoom(last) && isClear(first, first + out + on) && isClear(last, last + out - on) &&
                                                isClear(first + out + on, last + out - on);
                                     };
@@ -2114,7 +2119,7 @@ namespace qicad::routing {
                                     double low = 0, high = leastHeight;
                                     if (fits(high, hasRoom, isClear)) {
                                         // Of all that there is, only what is near can be in the way of it any further out.
-                                        const Vector2d on = way * std::min(how.run(furthest), to + same - at), out = aside(way) * (each * furthest);
+                                        const Vector2d on = way * std::min(how.run(furthest, isLong), to + same - at), out = aside(way) * (each * furthest);
                                         const std::array round = {first, first + on, first + out, first + on + out};
                                         near.gather(others, round, half);
                                         nearOwn.gather({&self}, round, half);
@@ -2135,6 +2140,17 @@ namespace qicad::routing {
                                     }
                                     if (low > best.room + 0.01) {
                                         best = {i, at, each, low};
+                                        best.isLong = isLong;
+                                    }
+                                };
+                                if (longs < how.longs) {
+                                    for (const double each : turns) {
+                                        tryTurn(each, true);
+                                    }
+                                }
+                                if (best.room < leastHeight) {
+                                    for (const double each : turns) {
+                                        tryTurn(each, false);
                                     }
                                 }
                             }
@@ -2144,6 +2160,7 @@ namespace qicad::routing {
                                 continue;
                             }
                             side = best.side;
+                            longs += best.isLong;
                             sum += how.added(best.room);
                             if (isJoined) {
                                 sum += how.joined(best.room) + how.joined(found.back().room);
@@ -2151,7 +2168,7 @@ namespace qicad::routing {
                             }
                             found.push_back(best);
                             isJoined = isCrossing && how.shape.isSquare && sides.size() > 1;
-                            at += how.run(best.room) + (isJoined ? 0 : how.gap());
+                            at += how.run(best.room, best.isLong) + (isJoined ? 0 : how.gap());
                         }
                     }
                 }
@@ -2201,6 +2218,7 @@ namespace qicad::routing {
                 // More of them fit one after another.
                 found.clear();
                 sum = 0;
+                longs = 0;
                 fill(all, enough);
             }
             if (sum < least) {
@@ -2238,7 +2256,7 @@ namespace qicad::routing {
             made.clear();
             for (const Meander& each : found) {
                 const double from = starts[each.stretch] + each.at;
-                made.emplace_back(from, from + how.run(std::min(high, each.room)));
+                made.emplace_back(from, from + how.run(std::min(high, each.room), each.isLong));
             }
             path = withMeanders(path, found, high, how);
             return true;
@@ -2298,13 +2316,13 @@ namespace qicad::routing {
         return half * std::ranges::min(pitches) + (isSquare ? 0 : 0.2);
     }
 
-    bool straighten(CornerPath& path, double half, double least) {
+    bool straighten(CornerPath& path, double half, double least, double longest) {
         // Files have places to the nanometre.
         constexpr double nearby = 1e-4;
         // As long along its top as they are, or along all of it, with sides that lean by as much.
         const auto isPitch = [&](double size, double lean) {
             return std::ranges::any_of(pitches, [&](double each) { return std::abs(size - each * half) < nearby; }) ||
-                   (least > 0 && std::abs(size + lean * 2 - least) < nearby);
+                   (least > 0 && std::abs(size + lean * 2 - least) < nearby) || (longest > 0 && std::abs(size + lean * 2 - longest) < nearby);
         };
         // Of some that go from side to side, the last of the points there from the one at `first`, where they leave the line, seen as going `way`; nought if they
         // aren't that.
@@ -2611,6 +2629,15 @@ namespace qicad::routing {
                 return parts;
             }
 
+            /// What it is worth that wire `i` has its meanders where they are `taken`.
+            double worthOf(std::size_t i, const Taken& taken) const {
+                double worth = 0;
+                for (std::size_t place = 0; place < count; ++place) {
+                    worth += taken[i][place] != 0 ? worthOf(ranks[i], place, taken) : 0;
+                }
+                return worth;
+            }
+
         private:
             static constexpr double bin = 0.5;
 
@@ -2728,7 +2755,7 @@ namespace qicad::routing {
                     interleaving = Interleaving(onwards, besides, sizeOf(other));
                 }
             };
-            const auto placesOf = [&](std::size_t i, const Meandering& how, const Interleaving::Taken& taken, bool isOnlyGood) {
+            const auto placesOf = [&](std::size_t i, const Meandering& how, const Interleaving::Taken& taken, bool isOnlyGood, bool isLong = false) {
                 MeanderPlaces places;
                 if (shape.mode == MeanderMode::Centred) {
                     places.goals = {{sizeOf(wires[i]) / 2, 1}};
@@ -2737,15 +2764,16 @@ namespace qicad::routing {
                     places.goals = errorsOf(besides[i]);
                 }
                 if (shape.mode == MeanderMode::Interleaved) {
-                    // Each part has room for a few of them.
-                    places.parts = interleaving.partsOf(i, 4 * (how.pitch + how.gap()), taken, isOnlyGood);
+                    // Each part has room for a few of them; long ones have all there is from one of the next wire's to another.
+                    places.parts = interleaving.partsOf(i, isLong ? INFINITY : 4 * (how.pitch + how.gap()), taken, isOnlyGood);
                     places.isOnly = isOnlyGood;
                 }
                 return places;
             };
-            // `taken` is where the others have theirs; null if it doesn't matter where they go, only whether there is room.
+            // `taken` is where the others have theirs; null if it doesn't matter where they go, only whether there is room. When they are to be `isLong`, they are only
+            // where they part it from those beside it.
             const auto isLongEnough = [&](std::size_t i, CornerPath& path, double wide, double furthest, bool isLow, bool isCrossing,
-                                          const std::vector<std::vector<Point2d>>& flat, Interleaving::Taken* taken) {
+                                          const std::vector<std::vector<Point2d>>& flat, Interleaving::Taken* taken, bool isLong = false) {
                 std::vector<TrackObstacle> beside;
                 for (std::size_t j = 0; j < wires.size(); ++j) {
                     if (j != i) {
@@ -2758,35 +2786,73 @@ namespace qicad::routing {
                 const bool isTurned = (isFromEnd[i] != 0) != (shape.mode == MeanderMode::FromEnd);
                 CornerPath own = turned(path, isTurned);
                 std::vector<Part> made;
-                const auto isDoneWith = [&](double height, const MeanderPlaces& places) {
+                const auto isDoneWith = [&](CornerPath& own, std::vector<Part>& made, double height, const MeanderPlaces& places, std::size_t longs = 0) {
                     return std::ranges::any_of(sidesOf(i), [&](auto sides) {
                         if (isTurned) {
                             std::ranges::transform(sides, sides.begin(), std::negate());
                         }
-                        return lengthen(own, half[i], least, least + within, height, how, sides, isLow, isCrossing, {&others, fields[i].get(), &whole}, places,
-                                        made);
+                        return lengthen(own, half[i], least, least + within, height, Meandering{shape, how.pitch, longs}, sides, isLow, isCrossing,
+                                        {&others, fields[i].get(), &whole}, places, made);
                     });
                 };
                 const bool isInterleaved = taken && shape.mode == MeanderMode::Interleaved;
                 bool isDone = false;
                 if (isInterleaved) {
                     // The lower they are, the more of the wire has them: as low as there is room for where they part it from those beside it.
-                    const MeanderPlaces good = placesOf(i, how, *taken, true);
+                    const MeanderPlaces good = placesOf(i, how, *taken, true, isLong);
                     double room = 0;
                     for (const auto& [from, to] : good.parts) {
                         room += to - from;
                     }
-                    for (double height = 0.5; !isDone && height < furthest; height *= 1.5) {
+                    for (double height = 0.5; !isLong && !isDone && height < furthest; height *= 1.5) {
                         // As many as could be there, had they nothing in their way.
                         const double far = std::min(height, how.furthest());
                         const double most = room / (how.run(far) + (isCrossing ? 0 : how.gap())) + static_cast<double>(good.parts.size());
                         if (most * (how.added(far) + how.joined(far) * 2) < least) {
                             continue;
                         }
-                        isDone = isDoneWith(height, good);
+                        isDone = isDoneWith(own, made, height, good);
+                    }
+                    // Of those with as many long ones as there is room for, whichever has them along the most of it.
+                    struct Long {
+                        CornerPath path;
+                        std::vector<Part> made;
+                        double size = 0;
+                    };
+
+                    std::vector<double> longHeights;
+                    for (double height = 0.5; isLong && height < furthest; height *= 1.4) {
+                        longHeights.push_back(height);
+                    }
+                    std::vector<Long> tried(longHeights.size());
+                    geo::forEachIndex(tried.size(), [&](std::size_t n) {
+                        const double far = std::min(longHeights[n], how.furthest()), few = how.run(far) + how.gap(), more = how.run(far, true) - how.run(far);
+                        const double count = std::ceil(least / how.added(far));
+                        if (far < 0.3 || more < same || count * few > room) {
+                            return;
+                        }
+                        Long& each = tried[n];
+                        for (double longs = std::ceil(std::min(count, (room - count * few) / more)); longs >= 1; longs = std::floor(longs * 0.7)) {
+                            if (isMoot && isMoot()) {
+                                return;
+                            }
+                            each.path = own;
+                            if (!isDoneWith(each.path, each.made, longHeights[n], good, static_cast<std::size_t>(longs))) {
+                                continue;
+                            }
+                            for (const auto& [from, to] : each.made) {
+                                each.size += to - from + how.gap();
+                            }
+                            return;
+                        }
+                    });
+                    if (const auto best = std::ranges::max_element(tried, {}, &Long::size); best != tried.end() && best->size > 0) {
+                        isDone = true;
+                        own = std::move(best->path);
+                        made = std::move(best->made);
                     }
                 }
-                isDone = isDone || isDoneWith(furthest, taken ? placesOf(i, how, *taken, false) : MeanderPlaces{});
+                isDone = isDone || (!isLong && isDoneWith(own, made, furthest, taken ? placesOf(i, how, *taken, false) : MeanderPlaces{}));
                 if (isDone && isInterleaved) {
                     interleaving.take(*taken, i, made);
                 }
@@ -2844,6 +2910,7 @@ namespace qicad::routing {
             }
             findBesides();
             std::vector<std::vector<CornerPath>> done(attempts.size());
+            std::vector<Interleaving::Taken> doneAt(attempts.size());
             const auto first = firstThat(attempts.size(), isMoot, [&](std::size_t n, const std::function<bool()>& isPassed) {
                 const Attempt& how = attempts[n];
                 std::vector<CornerPath> made = wires;
@@ -2856,12 +2923,34 @@ namespace qicad::routing {
                     flat[i] = made[i].flattened(flatness);
                 }
                 done[n] = std::move(made);
+                doneAt[n] = std::move(taken);
                 return true;
             });
             if (!first) {
                 return false;
             }
-            wires = std::move(done[*first]);
+            std::vector<CornerPath> made = std::move(done[*first]);
+            if (shape.mode == MeanderMode::Interleaved) {
+                // Those that need little can go on beside the others for longer with long ones: the least first, which have the most left without.
+                const Attempt& how = attempts[*first];
+                std::vector<std::vector<Point2d>> flat;
+                for (const CornerPath& wire : made) {
+                    flat.push_back(wire.flattened(flatness));
+                }
+                for (const std::size_t i : back) {
+                    Interleaving::Taken taken = doneAt[*first];
+                    std::ranges::fill(taken[i], 0);
+                    CornerPath longer = wires[i];
+                    if (!isLongEnough(i, longer, how.wide, shape.furthest, false, how.isCrossing, flat, &taken, true) ||
+                        interleaving.worthOf(i, taken) <= interleaving.worthOf(i, doneAt[*first])) {
+                        continue;
+                    }
+                    made[i] = std::move(longer);
+                    flat[i] = made[i].flattened(flatness);
+                    doneAt[*first] = std::move(taken);
+                }
+            }
+            wires = std::move(made);
             return true;
         }
 

@@ -158,8 +158,9 @@ namespace qicad::routing {
     /// If it `isAllTheWay`, also where it comes back past where it turned on to that, which it then doesn't at all.
     bool cutBack(CornerPath& path, double half, bool isAllTheWay = false);
 
-    /// Takes the meanders that `balance` makes out of `path`, `half` wide to each side, with `least` that of their shape. Whether it had any.
-    bool straighten(CornerPath& path, double half, double least);
+    /// Takes the meanders that `balance` makes out of `path`, `half` wide to each side, with `least` that of their shape, and `longest` too if they are
+    /// `Interleaved`; nought if not. Whether it had any.
+    bool straighten(CornerPath& path, double half, double least, double longest = 0);
 
     /// Where a wire goes straight on again that had been moved aside.
     struct ClosedWire {
