@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -54,6 +55,8 @@ namespace qicad::routing {
 
     }  // namespace detail
 
+    class TrackNearby;
+
     /// What is in the way on a layer. Never changes once made, so that it can be used from any thread.
     class TrackField {
     public:
@@ -72,6 +75,10 @@ namespace qicad::routing {
         bool isAnythingRounded(const std::vector<Point2d>& path, double small) const;
 
     private:
+        friend class TrackNearby;
+        /// Adds what of it is anywhere near the box from `low` to `high`.
+        void gather(const Point2d& low, const Point2d& high, TrackNearby& near) const;
+
         struct Edge {
             Point2d a, b;
             double clearance;
@@ -84,6 +91,23 @@ namespace qicad::routing {
         /// Of the edges, each box grown by its clearance; and of the obstacles.
         detail::BoxRuns _edgeTree, _obstacleTree;
         std::shared_ptr<const TrackField> _base;
+    };
+
+    /// What of some fields is near a place, for asking many times whether there is room there.
+    class TrackNearby {
+    public:
+        /// Has it be what of `fields` is in the way of a track `half` wide to each side, anywhere in the box round the points of `round`.
+        void gather(const std::vector<const TrackField*>& fields, std::span<const Point2d> round, double half);
+        /// Whether there is room at `point`, which is in that box.
+        [[nodiscard]] bool hasRoom(const Point2d& point) const;
+        /// Whether there is all the way from `a` to `b`, which are too.
+        [[nodiscard]] bool isClear(const Point2d& a, const Point2d& b) const;
+
+    private:
+        friend class TrackField;
+        std::vector<const TrackField::Edge*> _edges;
+        std::vector<const TrackObstacle*> _obstacles;
+        double _half = 0;
     };
 
     /// About how far it is to one place from all those round it, for a track round what is in the way in a field: so that ways there are found without

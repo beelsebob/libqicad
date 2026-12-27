@@ -1198,6 +1198,7 @@ namespace qicad::routing {
             for (std::size_t i = 1; i < path.points.size(); ++i) {
                 starts.push_back(starts.back() + length(path.points[i] - path.points[i - 1]));
             }
+            TrackNearby near, nearOwn;
             // Finds more of them in `part`, from its start on, until there are enough for `wanted`.
             const auto fill = [&](const Part& part, double wanted) {
                 for (std::size_t i = 0; i + 1 < path.points.size() && sum < wanted; ++i) {
@@ -1303,7 +1304,7 @@ namespace qicad::routing {
                                     turns.resize(1);
                                 }
                                 for (const double each : turns) {
-                                    const auto fits = [&](double far) {
+                                    const auto fits = [&](double far, const auto& hasRoom, const auto& isClear) {
                                         if (at + how.run(far) > to + same) {
                                             return false;
                                         }
@@ -1315,16 +1316,26 @@ namespace qicad::routing {
                                     // Out from the wire, so that there is nothing inside it, which a lower one would run into.
                                     constexpr double reachStep = 0.2;
                                     double low = 0, high = leastHeight;
-                                    while (fits(high)) {
-                                        low = high;
-                                        if (high >= furthest) {
-                                            break;
+                                    if (fits(high, hasRoom, isClear)) {
+                                        // Of all that there is, only what is near can be in the way of it any further out.
+                                        const Vector2d on = way * std::min(how.run(furthest), to + same - at), out = aside(way) * (each * furthest);
+                                        const std::array round = {first, first + on, first + out, first + on + out};
+                                        near.gather(others, round, half);
+                                        nearOwn.gather({&self}, round, half);
+                                        const auto isRoomNear = [&](const Point2d& point) {
+                                            return near.hasRoom(point);
+                                        };
+                                        const auto isClearNear = [&](const Point2d& a, const Point2d& b) {
+                                            return nearOwn.isClear(a, b) && near.isClear(a, b);
+                                        };
+                                        do {
+                                            low = high;
+                                            high = std::min(high + reachStep, furthest);
+                                        } while (low < furthest && fits(high, isRoomNear, isClearNear));
+                                        for (int n = 0; n < 4 && low < high; ++n) {
+                                            const double middle = (low + high) / 2;
+                                            (fits(middle, isRoomNear, isClearNear) ? low : high) = middle;
                                         }
-                                        high = std::min(high + reachStep, furthest);
-                                    }
-                                    for (int n = 0; n < 4 && low > 0 && low < high; ++n) {
-                                        const double middle = (low + high) / 2;
-                                        (fits(middle) ? low : high) = middle;
                                     }
                                     if (low > best.room + 0.01) {
                                         best = {i, at, each, low};
@@ -1827,7 +1838,7 @@ namespace qicad::routing {
             }
             geo::forEachIndex(ways.size() * order.size(), [&](std::size_t n) {
                 const std::size_t way = n / order.size(), i = order[n % order.size()];
-                if (!hasRoom[way]) {
+                if (!hasRoom[way] || (isMoot && isMoot())) {
                     return;
                 }
                 CornerPath alone = wires[i];
@@ -1856,7 +1867,7 @@ namespace qicad::routing {
                     }
                 }
             }
-            if (attempts.empty()) {
+            if (attempts.empty() || (isMoot && isMoot())) {
                 return false;
             }
             findBesides();

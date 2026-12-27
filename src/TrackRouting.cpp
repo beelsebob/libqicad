@@ -1119,6 +1119,21 @@ namespace qicad::routing {
         return false;
     }
 
+    namespace {
+
+        /// Whether `point` is inside `obstacle`.
+        bool isWithin(const TrackObstacle& obstacle, const Point2d& point) {
+            bool isIn = false;
+            for (const auto& [a, b] : obstacle.edges) {
+                if ((a.y() > point.y()) != (b.y() > point.y()) && point.x() < (b.x() - a.x()) * (point.y() - a.y()) / (b.y() - a.y()) + a.x()) {
+                    isIn = !isIn;
+                }
+            }
+            return isIn;
+        }
+
+    }  // namespace
+
     TrackField::TrackField(std::vector<TrackObstacle> obstacles, std::shared_ptr<const TrackField> base)
         : _obstacles(std::move(obstacles)), _base(std::move(base)) {
         std::vector<Box> edges, boxes;
@@ -1149,15 +1164,7 @@ namespace qicad::routing {
     }
 
     double TrackField::roomBesidesBase(const Point2d& point, double most) const {
-        const bool isInside = _obstacleTree.any(boxRound(point, point, 0), [&](std::size_t index) {
-            bool isIn = false;
-            for (const auto& [a, b] : _obstacles[index].edges) {
-                if ((a.y() > point.y()) != (b.y() > point.y()) && point.x() < (b.x() - a.x()) * (point.y() - a.y()) / (b.y() - a.y()) + a.x()) {
-                    isIn = !isIn;
-                }
-            }
-            return isIn;
-        });
+        const bool isInside = _obstacleTree.any(boxRound(point, point, 0), [&](std::size_t index) { return isWithin(_obstacles[index], point); });
         if (isInside) {
             return -1;
         }
@@ -1190,6 +1197,45 @@ namespace qicad::routing {
             }
         }
         return true;
+    }
+
+    void TrackField::gather(const Point2d& low, const Point2d& high, TrackNearby& near) const {
+        const Box region = boxRound(low, high, near._half);
+        (void)_edgeTree.any(region, [&](std::size_t index) {
+            near._edges.push_back(&_edges[index]);
+            return false;
+        });
+        (void)_obstacleTree.any(region, [&](std::size_t index) {
+            near._obstacles.push_back(&_obstacles[index]);
+            return false;
+        });
+        if (_base) {
+            _base->gather(low, high, near);
+        }
+    }
+
+    void TrackNearby::gather(const std::vector<const TrackField*>& fields, std::span<const Point2d> round, double half) {
+        _edges.clear();
+        _obstacles.clear();
+        _half = half;
+        Point2d low(infinite, infinite), high(-infinite, -infinite);
+        for (const Point2d& point : round) {
+            low = {std::min(low.x(), point.x()), std::min(low.y(), point.y())};
+            high = {std::max(high.x(), point.x()), std::max(high.y(), point.y())};
+        }
+        for (const TrackField* field : fields) {
+            field->gather(low, high, *this);
+        }
+    }
+
+    bool TrackNearby::hasRoom(const Point2d& point) const {
+        return std::ranges::none_of(
+                   _edges, [&](const TrackField::Edge* edge) { return std::sqrt(squareDistance(point, edge->a, edge->b)) - edge->clearance < _half - same; }) &&
+               std::ranges::none_of(_obstacles, [&](const TrackObstacle* obstacle) { return isWithin(*obstacle, point); });
+    }
+
+    bool TrackNearby::isClear(const Point2d& a, const Point2d& b) const {
+        return std::ranges::none_of(_edges, [&](const TrackField::Edge* edge) { return isNearer(a, b, edge->a, edge->b, edge->clearance + _half - same); });
     }
 
     bool TrackField::isAnythingRounded(const std::vector<Point2d>& path, double small) const {

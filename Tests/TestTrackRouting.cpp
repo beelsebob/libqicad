@@ -56,6 +56,32 @@ TEST_CASE("track routing: there is as much room as what is in the way leaves") {
     CHECK(more.room({50.5, 0.5}, 10) < 0);
 }
 
+TEST_CASE("track routing: there is as much room by what is near as by all there is") {
+    std::vector<TrackObstacle> obstacles;
+    for (int i = 0; i < 60; ++i) {
+        obstacles.push_back(rectangle({i % 10 * 3.0, i / 10 * 3.0}, {i % 10 * 3.0 + 1, i / 10 * 3.0 + 1.5}, 0.2));
+    }
+    obstacles.push_back({{{{0, 0}, {30, 18}}}, 0.3, true});
+    const TrackField field({rectangle({10.5, 7}, {11, 8}, 0.1)}, std::make_shared<const TrackField>(obstacles));
+    // Slanting too, and wholly inside one of them.
+    TrackNearby near;
+    for (const std::vector<Point2d>& round :
+         {std::vector<Point2d>{{9, 6}, {14, 6}, {9, 10}, {14, 10}}, std::vector<Point2d>{{12, 3}, {15, 6}, {9, 6}, {12, 9}},
+          std::vector<Point2d>{{12.4, 6.6}, {12.6, 6.9}}}) {
+        near.gather({&field}, round, 0.15);
+        bool isSame = true;
+        for (const Point2d& a : round) {
+            for (const Point2d& b : round) {
+                for (double along = 0; along <= 1; along += 0.05) {
+                    const Point2d at = a + (b - a) * along;
+                    isSame = isSame && near.hasRoom(at) == (field.room(at, 0.15) >= 0.15 - 1e-6) && near.isClear(a, at) == field.isClear(a, at, 0.15);
+                }
+            }
+        }
+        CHECK(isSame);
+    }
+}
+
 TEST_CASE("track routing: a track goes straight where it can, and else round") {
     const TrackRoute straight = routeTrack(TrackField({}), straightAcross());
     CHECK(straight.arrives);
