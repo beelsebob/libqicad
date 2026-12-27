@@ -37,6 +37,8 @@ namespace qicad::routing {
 
     /// Puts lanes as near together as they can be, in the order that their `starts` are across `way`, the way that the bus sets off.
     void arrange(BusLanes& lanes, const std::vector<Point2d>& starts, const Vector2d& way);
+    /// Likewise, in `order`.
+    void arrange(BusLanes& lanes, const std::vector<std::size_t>& order);
 
     /// Where the tracks of a bus come together from what they are on at one end of it, or go apart to it.
     struct BusEnd {
@@ -51,6 +53,13 @@ namespace qicad::routing {
 
     /// How `gather` is to bring tracks together.
     struct Gathering {
+        /// How long to look for a way for each to its lane: only if it turns but once to that, only if one is found almost at once, or until there is none.
+        enum class Effort {
+            simple,
+            hasty,
+            whole
+        };
+
         /// How much further on than where there is just room to.
         double further = 0;
         /// How far on they go before any of them turns, at the least: past what is there.
@@ -59,6 +68,7 @@ namespace qicad::routing {
         bool slides = true;
         /// Whether it is one of many that are tried: what is found first will do, made alike only once all of them have a way.
         bool isTrial = false;
+        Effort effort = Effort::whole;
         /// Whether it is where the bus ends: the lanes are then as the bus has them as it comes the other way.
         bool isLast = false;
         bool isSquare = false;

@@ -253,6 +253,44 @@ TEST_CASE("track routing: the wires of a bus step aside for what is in their way
     CHECK(!wobble(wires, wanted, half, apart, order, shut, false, false));
 }
 
+TEST_CASE("track routing: a bus goes along the row that it starts from, right beside it") {
+    // The last is the furthest on, and next to the pads.
+    std::vector<std::optional<Point2d>> joints;
+    for (int i = 0; i < 4; ++i) {
+        joints.emplace_back(Point2d(0, i * 2.5));
+    }
+    std::vector<std::shared_ptr<const TrackField>> fields;
+    for (int i = 0; i < 4; ++i) {
+        std::vector<TrackObstacle> pads;
+        for (int j = 0; j < 4; ++j) {
+            if (j != i) {
+                pads.push_back(rectangle({-0.8, j * 2.5 - 0.8}, {0.8, j * 2.5 + 0.8}, 0.2));
+            }
+        }
+        fields.push_back(std::make_shared<const TrackField>(std::move(pads)));
+    }
+    BusLanes lanes{.half = std::vector<double>(4, 0.1), .offsets = {}, .apart = std::vector<std::vector<double>>(4, std::vector<double>(4, 0.2))};
+    for (const bool isLastFirst : {true, false}) {
+        arrange(lanes, isLastFirst ? std::vector<std::size_t>{3, 2, 1, 0} : std::vector<std::size_t>{0, 1, 2, 3});
+        CHECK(std::abs(lanes.offsets[3] - lanes.offsets[0]) > 1.2 - 1e-6);
+        CHECK((lanes.offsets[3] < lanes.offsets[0]) == isLastFirst);
+        for (const bool isSquare : {false, true}) {
+            const auto end = gather(joints, lanes, {0, 1}, {.effort = Gathering::Effort::simple, .isSquare = isSquare}, fields, TrackField({}));
+            REQUIRE(end.has_value());
+            for (std::size_t i = 0; i < 4; ++i) {
+                // One turn each, and then on in line with the row, as near it as there is room for.
+                const auto& fan = end->fans[i];
+                REQUIRE(fan.size() == 3);
+                CHECK(std::abs(fan[1].x() - fan[2].x()) < 1e-9);
+                CHECK(std::abs(fan[2].x()) < 2.5);
+                CHECK((fan[2].x() < 0) == (end->middle.x() < 0));
+            }
+            // On whichever side has the last next to the row.
+            CHECK((end->middle.x() < 0) == isLastFirst);
+        }
+    }
+}
+
 TEST_CASE("track routing: a wire that comes all the way back turns off at once") {
     CornerPath path{{{0, 0}, {0, 5}, {3, 5}, {-6, 5}, {-6, 9}}, std::vector<double>(5, 0)};
     CornerPath kept = path;

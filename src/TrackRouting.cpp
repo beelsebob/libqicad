@@ -326,7 +326,10 @@ namespace qicad::routing {
                 if (_request.isAllOrNothing && (!arrives || (_request.alike.empty() && isWayShut()))) {
                     return {{_request.start}, false, 0, true};
                 }
-                auto [points, gotThere] = search(_request.isQuick ? quickHurry : 1, canHurry() ? fewStates : _request.isQuick ? quickStates : mostStates);
+                auto [points, gotThere] = search(_request.isQuick ? quickHurry : 1, _request.isHasty   ? hastyStates
+                                                                                    : canHurry()       ? fewStates
+                                                                                    : _request.isQuick ? quickStates
+                                                                                                       : mostStates);
                 if (!gotThere && _wasCutShort && canHurry()) {
                     return {std::move(points), false, 0, true};
                 }
@@ -461,7 +464,7 @@ namespace qicad::routing {
             /// corners. More is steadier, but keeps more corners that could be done without.
             static constexpr double differenceCost = 0.4, mostChange = 4;
             /// How many places each search looks at before going with the best so far.
-            static constexpr std::size_t mostStates = 150000, quickStates = 120000, fewStates = 10000;
+            static constexpr std::size_t mostStates = 150000, quickStates = 120000, fewStates = 10000, hastyStates = 4000;
             /// How much coarser a grid a way too far for the fine one is looked for on; and by how much what is left is overrated to find any
             /// good way sooner, rather than the best.
             static constexpr double coarser = 3, usualHurry = 1.5, quickHurry = 1.3;

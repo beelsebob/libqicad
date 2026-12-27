@@ -175,6 +175,8 @@ namespace qicad::routing {
         std::optional<Vector2d> tangent = std::nullopt;
         /// Whether it is one of many to be tried, so that one which takes long to find isn't worth it.
         bool isQuick = false;
+        /// Whether, more than that, only one that is found almost at once will do.
+        bool isHasty = false;
         /// How far it is to `end`, if that is known, for a quick one.
         const TrackDistances* distances = nullptr;
         /// Whether one that doesn't arrive is no use, so that it needn't be found how near it gets.

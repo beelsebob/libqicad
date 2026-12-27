@@ -12,6 +12,7 @@
 #include <map>
 #include <numbers>
 #include <numeric>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <tuple>
@@ -199,6 +200,10 @@ namespace qicad::routing {
             return side.dot(starts[i] - Point2d(0, 0));
         };
         std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) { return across(a) < across(b) - same; });
+        arrange(lanes, order);
+    }
+
+    void arrange(BusLanes& lanes, const std::vector<std::size_t>& order) {
         lanes.offsets.assign(lanes.count(), 0);
         for (std::size_t i = 1; i < order.size(); ++i) {
             double at = -1e9;
@@ -493,6 +498,69 @@ namespace qicad::routing {
 
     }  // namespace
 
+    namespace {
+
+        /// Where the lanes of a bus are, across the way it goes, and how far on past the furthest of what they are on all of them are in those.
+        struct BesideRow {
+            double centre = 0, run = 0;
+        };
+
+        /// The nearest that `lanes` can go beside a row of `joints` that the bus goes along, with nothing in the way of any as it leaves the row for its own; none if
+        /// they are in no such row, or their lanes in another order than they leave it in.
+        std::optional<BesideRow> besideRow(const std::vector<std::optional<Point2d>>& joints, const BusLanes& lanes, const Gathering& how,
+                                           const std::vector<std::shared_ptr<const TrackField>>& fields, const std::function<double(const Point2d&)>& across,
+                                           const std::function<double(const Point2d&)>& along, double furthest) {
+            std::vector<std::size_t> order;
+            double low = 1e9, high = -1e9, nearest = 1e9;
+            for (std::size_t i = 0; i < lanes.count(); ++i) {
+                if (joints[i]) {
+                    order.push_back(i);
+                    low = std::min(low, across(*joints[i]));
+                    high = std::max(high, across(*joints[i]));
+                    nearest = std::min(nearest, along(*joints[i]));
+                }
+            }
+            if (order.size() < 2 || (high - low) * 3 > furthest - nearest) {
+                return std::nullopt;
+            }
+            // Those further on are nearer the row, so that none crosses another.
+            std::ranges::sort(order, {}, [&](std::size_t i) { return along(*joints[i]); });
+            const double to = lanes.offsets[order.back()] < lanes.offsets[order.front()] ? 1 : -1;
+            for (std::size_t n = 1; n < order.size(); ++n) {
+                if ((lanes.offsets[order[n - 1]] - lanes.offsets[order[n]]) * to <= 0) {
+                    return std::nullopt;
+                }
+            }
+            const Vector2d side = [&] {
+                // Of the same length each way as `across` and `along` have it.
+                const Point2d none(0, 0);
+                return Vector2d(across(Point2d(1, 0)) - across(none), across(Point2d(0, 1)) - across(none));
+            }();
+            const Vector2d on(along(Point2d(1, 0)), along(Point2d(0, 1)));
+            constexpr double step = 0.05, most = 5;
+            for (double off = 0; off <= most; off += step) {
+                BesideRow found{(to > 0 ? high : low) + to * (lanes.reach() + off), 0};
+                bool isClear = true;
+                for (const std::size_t i : order) {
+                    const double lane = found.centre + lanes.offsets[i], over = lane - across(*joints[i]), turn = how.isSquare ? 0 : std::abs(over);
+                    const Point2d corner = *joints[i] + side * over + on * turn;
+                    found.run = std::max(found.run, along(corner) - furthest);
+                    const double half = lanes.half[i] - same;
+                    if (!fields[i]->isClear(*joints[i], corner, half) ||
+                        !fields[i]->isClear(corner, corner + on * std::max(furthest - along(corner), 0.0), half)) {
+                        isClear = false;
+                        break;
+                    }
+                }
+                if (isClear) {
+                    return found;
+                }
+            }
+            return std::nullopt;
+        }
+
+    }  // namespace
+
     std::optional<BusEnd> gather(const std::vector<std::optional<Point2d>>& joints, const BusLanes& lanes, const Vector2d& way, const Gathering& how,
                                  const std::vector<std::shared_ptr<const TrackField>>& fields, const TrackField& spine) {
         // Across the way that the bus goes along here.
@@ -516,7 +584,8 @@ namespace qicad::routing {
         if (count == 0) {
             return std::nullopt;
         }
-        const double centre = how.line ? across(*how.line) : sum / count, reach = lanes.reach();
+        const double middleOfAll = how.line ? across(*how.line) : sum / count, reach = lanes.reach();
+        double centre = middleOfAll;
         const auto placed = [&](double sideways, double on) {
             return Point2d(0, 0) + side * sideways + way * on;
         };
@@ -557,6 +626,30 @@ namespace qicad::routing {
             }
             return TrackField(std::move(others), fields[i]);
         };
+
+        // Out of the side of a row that the bus goes along, each to its lane beside the row and then along that.
+        if (const auto beside = besideRow(joints, lanes, how, fields, across, along, furthest); beside && !how.line && !how.isStraight) {
+            centre = beside->centre;
+            if (endAt(beside->run + how.further + how.lead)) {
+                WireWays fans(lanes.count());
+                for (std::size_t i = 0; i < lanes.count(); ++i) {
+                    if (joints[i]) {
+                        const double lane = centre + lanes.offsets[i], from = along(*joints[i]), over = std::abs(lane - across(*joints[i]));
+                        fans[i] = {*joints[i], placed(lane, from + (how.isSquare ? 0 : over)), laneAt(i, end.middle)};
+                    }
+                }
+                const auto isFanClear = [&](std::size_t i) {
+                    const TrackField field = fieldOf(i, fans);
+                    return fans[i].empty() ||
+                           (field.isClear(fans[i][0], fans[i][1], lanes.half[i] - same) && field.isClear(fans[i][1], fans[i][2], lanes.half[i] - same));
+                };
+                if (std::ranges::all_of(std::views::iota(std::size_t(0), lanes.count()), isFanClear)) {
+                    end.fans = std::move(fans);
+                    return end;
+                }
+            }
+            centre = middleOfAll;
+        }
 
         // One jog each, as soon as what they are on leaves room.
         std::vector<std::optional<std::pair<double, double>>> moves(lanes.count());
@@ -653,7 +746,7 @@ namespace qicad::routing {
             }
         }
         // Nor is there any other way to be had where there is only so far to go.
-        if (how.isStraight) {
+        if (how.isStraight || how.effort == Gathering::Effort::simple) {
             return std::nullopt;
         }
 
@@ -675,6 +768,7 @@ namespace qicad::routing {
                 .settled = 0,
                 .isSquare = how.isSquare,
                 .isQuick = !how.distances.empty() && !how.isLast,
+                .isHasty = how.effort == Gathering::Effort::hasty,
                 .distances = how.distances.empty() ? nullptr : how.distances[i].get(),
                 .isAllOrNothing = true};
         };
@@ -721,7 +815,7 @@ namespace qicad::routing {
 
         // Else all of them do.
         // Slants are staggered to stay as far apart as the lanes; at right angles, each goes across in a place of its own.
-        if (!endAt(most + reach * (how.isSquare ? 2 : 0.9) + widest * 2 + 0.2 + how.further)) {
+        if (!endAt(most + reach * (how.isSquare ? 2 : 0.9) + widest * 2 + 0.2 + how.further + how.lead)) {
             return std::nullopt;
         }
         // Those with least to go first, or if that leaves no way for the rest, last.
@@ -742,12 +836,21 @@ namespace qicad::routing {
             std::ranges::any_of(order, [&](std::size_t i) { return isShutIn(fieldOf(i, none), requestOf(i)); })) {
             return std::nullopt;
         }
-        std::array<WireWays, 2> found;
+        // Where some go round others to get to what they are on, those inside have to be laid first: from either side of the bus. One of many
+        // isn't worth it, unless that takes hardly any time.
+        std::vector<std::vector<std::size_t>> orders{order, {order.rbegin(), order.rend()}};
+        std::ranges::sort(order, {}, [&](std::size_t i) { return lanes.offsets[i]; });
+        for (const std::vector<std::size_t>& each : {order, std::vector<std::size_t>(order.rbegin(), order.rend())}) {
+            if ((!how.isTrial || how.effort == Gathering::Effort::hasty) && std::ranges::find(orders, each) == orders.end()) {
+                orders.push_back(each);
+            }
+        }
+        std::vector<WireWays> found(orders.size());
         const auto lay = [&](std::size_t attempt) {
             WireWays fans(lanes.count());
             for (std::size_t n = 0; n < order.size(); ++n) {
                 const auto at = [&](std::size_t place) {
-                    return order[attempt == 0 ? place : order.size() - 1 - place];
+                    return orders[attempt][place];
                 };
                 const std::size_t i = at(n);
                 if (!layRest(fans, {i})) {
@@ -771,9 +874,8 @@ namespace qicad::routing {
             found[attempt] = std::move(fans);
         };
         if (how.isTrial) {
-            lay(0);
-            if (found[0].empty()) {
-                lay(1);
+            for (std::size_t attempt = 0; attempt < found.size() && (attempt == 0 || found[attempt - 1].empty()); ++attempt) {
+                lay(attempt);
             }
         } else {
             geo::forEachIndex(found.size(), lay);
