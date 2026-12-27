@@ -29,6 +29,10 @@ embedded files) are in `QiCad/Drawing.hpp` and `QiCad/EmbeddedFiles.hpp`, and
 the `qicad::geo` vectors, lines, boxes and polygons they are built on (and
 matrices to transform them with) in `QiCad/Geometry/`.
 
+`qicad::routing`, in `QiCad/Routing/`, finds ways for tracks and buses round what
+is in the way, and lengthens the wires of a bus to match.  It is plain geometry:
+what is in the way is given to it as a `TrackField`, not as a board.
+
 There are currently no known parts of any format that the parser cannot
 handle. `qicad::Unrecognized` (`QiCad/Unrecognized.hpp`) is there just in case:
 if a file turns out to contain something the library does not understand, that

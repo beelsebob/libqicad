@@ -429,11 +429,19 @@ add_library(qicad
     src/Unrecognized.cpp
     src/SymbolChecker.cpp
     src/SymbolLibraryDirectory.cpp
+    src/TrackBus.cpp
+    src/TrackRouting.cpp
     src/UUID.cpp
     src/Worksheet.cpp
     src/WorksheetDrawing.cpp
     src/ZoneFilling.cpp
     src/ZoneIterator.cpp)
+
+# Routing is done as a pointer moves, which unoptimised it is far too slow for:
+# a debug build has it optimised all the same.
+if(NOT MSVC)
+    set_source_files_properties(src/TrackBus.cpp src/TrackRouting.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+endif()
 
 # The fonts compiled into the library: FontR4, the default, and Inductance.
 if(QICAD_WITH_FONTS)
