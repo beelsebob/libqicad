@@ -81,6 +81,8 @@ namespace qicad::routing {
         /// Whether only out of the side of a row of them will do, each turning once into its lane beside it, for a bus that goes along the row: as near that as there
         /// is room for, or with a `line`, about that.
         bool isBesideRow = false;
+        /// How far on past the last of a row there is to be room for each to go straight on beside it.
+        double onward = 0;
         /// How far it is to each of the joints, if that is known: it then takes less to find that there is no way.
         std::vector<std::shared_ptr<const TrackDistances>> distances = {};
     };

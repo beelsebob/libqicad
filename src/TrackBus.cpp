@@ -546,6 +546,7 @@ namespace qicad::routing {
             }();
             const Vector2d on(along(Point2d(1, 0)), along(Point2d(0, 1)));
             const double first = how.line ? across(*how.line) : across(*joints[order.back()]) - lanes.offsets[order.back()];
+            const double clearTo = furthest + how.onward;
             const double step = 0.05, most = how.line ? 0 : 5 + high - low;
             for (double off = 0; off <= most; off += step) {
                 BesideRow found{first + to * off, 0};
@@ -561,7 +562,7 @@ namespace qicad::routing {
                     found.run = std::max(found.run, along(corner) - furthest);
                     const double half = lanes.half[i] - same;
                     if (!fields[i]->isClear(*joints[i], before, half) || !fields[i]->isClear(before, corner, half) ||
-                        !fields[i]->isClear(corner, corner + on * std::max(furthest - along(corner), 0.0), half)) {
+                        !fields[i]->isClear(corner, corner + on * std::max(clearTo - along(corner), 0.0), half)) {
                         isClear = false;
                         break;
                     }
@@ -1424,7 +1425,8 @@ namespace qicad::routing {
             const double each = 2 * std::acos(std::max(0.0, 1 - tolerance / radius));
             const int steps = std::clamp(static_cast<int>(std::ceil(std::abs(turn) / std::max(each, 0.01))), 1, 200);
             const Vector2d from = arc.start - centre;
-            for (int step = 0; step <= steps; ++step) {
+            // One that starts where the last corner is, or the arc there ends, has that point already, as sides() has no line there.
+            for (int step = length(arc.start - flat.back()) <= same * 10 ? 1 : 0; step <= steps; ++step) {
                 const double angle = turn * step / steps, c = std::cos(angle), s = std::sin(angle);
                 flat.push_back(centre + Vector2d(from.x() * c - from.y() * s, from.x() * s + from.y() * c));
             }

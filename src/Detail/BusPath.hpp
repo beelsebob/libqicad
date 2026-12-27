@@ -174,8 +174,9 @@ namespace qicad::routing::detail {
             AsItGoes
         };
 
-        std::optional<BusCourse> turnedAtOnce(const BusCourse& course, const BusStart& start, bool isLast, Beside where, WireCorners corners) const;
-        std::optional<WireRoutes> laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last) const;
+        std::optional<BusCourse> turnedAtOnce(const BusCourse& course, const BusStart& start, bool isLast, Beside where, bool isPast,
+                                              WireCorners corners) const;
+        std::optional<WireRoutes> laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room) const;
 
         /// What tells it from any other.
         std::uint64_t _id;

@@ -356,6 +356,51 @@ TEST_CASE("bus router: wires turn into a bus along the row that they leave, rath
     }
 }
 
+TEST_CASE("bus router: a bus that turns right past the end of the row it goes along is still round there") {
+    // So near that all of it as one would be too near the last via, which only the wire on that is.
+    const std::size_t count = 13;
+    const auto context = rules();
+    const auto board = boardWith(*context, viaColumn({132, 116}, count));
+    const auto shown = clickedAlong(context, board, count, {132, 116 + viaPitch * 3}, {{128.5, 112.1}, {156, 112.1}}, WireCorners::SlantedRound);
+    for (std::size_t i = 0; i < count; ++i) {
+        CHECK(isAt(shown[i].front(), 132, 116 + viaPitch * static_cast<double>(i)));
+        for (std::size_t j = 1; j < shown[i].size(); ++j) {
+            CHECK(shown[i][j].y() < shown[i][j - 1].y() + 1e-6);
+            if (j + 1 < shown[i].size()) {
+                // No more than the slants turn by, and a little for how arcs are flattened; a square corner has nought.
+                const Vector2d in = shown[i][j] - shown[i][j - 1], out = shown[i][j + 1] - shown[i][j];
+                CHECK(in.dot(out) > 0.6 * std::hypot(in.x(), in.y()) * std::hypot(out.x(), out.y()));
+            }
+        }
+    }
+}
+
+TEST_CASE("bus router: a bus that goes along its row keeps clear of what is past the end of that") {
+    // One more via in the row, which is not of the bus, just before it turns: straight up from the nearest that it could go beside the row.
+    const std::size_t count = 15;
+    const auto context = rules();
+    const auto lone = std::format("(via (at 132 116) (size 0.7) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"Other\") (uuid \"{}\"))\n", uuid());
+    const auto board = boardWith(*context, lone + viaColumn({132, 116 + viaPitch}, count));
+    for (const double over : {112.6, 112.3, 112.1}) {
+        const auto shown = clickedAlong(context, board, count, {132, 116 + viaPitch * 10}, {{128.5, over}, {156, over}}, WireCorners::SlantedRound);
+        for (const auto& wire : shown) {
+            for (std::size_t j = 1; j < wire.size(); ++j) {
+                CHECK(wire[j].y() < wire[j - 1].y() + 1e-6);
+                CHECK(leastBetween({132, 116}, wire[j - 1], wire[j]) > 0.35 + 0.1 + 0.2 - 3e-3);
+            }
+        }
+    }
+}
+
+// Fails: it sets off up the other side of the row from the first click, and the second then has it go back along itself, which none of its wires can.
+TEST_CASE("bus router: a square bus that arrives at a click past its row has wires that go on from there") {
+    const std::size_t count = 13;
+    const auto context = rules();
+    const auto lone = std::format("(via (at 132 116) (size 0.7) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"Other\") (uuid \"{}\"))\n", uuid());
+    const auto board = boardWith(*context, lone + viaColumn({132, 116 + viaPitch}, count));
+    CHECK(clickedAlong(context, board, count, {132, 116 + viaPitch * 4}, {{128.5, 111.5}, {156, 111.5}}, WireCorners::Square).size() == count);
+}
+
 TEST_CASE("bus router: a bus that has yet to turn again goes where the pointer is, each wire turning into it by itself") {
     const std::size_t count = 8;
     const auto context = rules();
