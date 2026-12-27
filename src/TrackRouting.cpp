@@ -322,7 +322,8 @@ namespace qicad::routing {
                     }
                     _goal = *beside;
                 }
-                if (_request.isAllOrNothing && (!arrives || isWayShut())) {
+                // Where there are any to be like, there is known to be some way.
+                if (_request.isAllOrNothing && (!arrives || (_request.alike.empty() && isWayShut()))) {
                     return {{_request.start}, false, 0, true};
                 }
                 auto [points, gotThere] = search(_request.isQuick ? quickHurry : 1, canHurry() ? fewStates : _request.isQuick ? quickStates : mostStates);
@@ -399,6 +400,8 @@ namespace qicad::routing {
                 /// How much of a change from the way before it is to go there, from 0 to 1, when that is kept to.
                 double change = 0;
                 Point2d at;
+                /// Which of the eight ways each of the tracks beside it goes about there, a bit for each; all for none.
+                std::array<std::uint8_t, 2> likely = {0xff, 0xff};
             };
 
             struct Cell {
@@ -464,6 +467,9 @@ namespace qicad::routing {
             static constexpr double coarser = 3, usualHurry = 1.5, quickHurry = 1.3;
             /// How much further each millimetre that isn't close by anything is as good as, for one of many.
             static constexpr double apartCost = 0.05;
+            /// How much further each millimetre that doesn't go the way that those beside it do is as good as; and how much further off than the nearest, and for
+            /// each millimetre of that, a stretch of theirs may be and still be as good as beside it, as they don't all turn in the same place.
+            static constexpr double unlikeCost = 1, likeSlack = 0.5, likePart = 0.3;
 
             const TrackField& _field;
             const TrackRequest& _request;
@@ -542,7 +548,40 @@ namespace qicad::routing {
                 for (std::size_t i = 1; i < _trail.size(); ++i) {
                     best.aside = std::min(best.aside, distance(point, _trail[i - 1], _trail[i]));
                 }
+                for (std::size_t n = 0; n < std::min(best.likely.size(), _request.alike.size()); ++n) {
+                    best.likely[n] = likelyAt(point, _request.alike[n]);
+                }
                 return best;
+            }
+
+            /// Which of the eight ways `track` goes where it is about as near to `point` as anywhere, a bit for each.
+            static std::uint8_t likelyAt(const Point2d& point, const std::vector<Point2d>& track) {
+                double nearest = infinite;
+                for (std::size_t i = 1; i < track.size(); ++i) {
+                    nearest = std::min(nearest, distance(point, track[i - 1], track[i]));
+                }
+                std::uint8_t ways = 0;
+                for (std::size_t i = 1; i < track.size(); ++i) {
+                    if (distance(point, track[i - 1], track[i]) <= nearest * (1 + likePart) + likeSlack) {
+                        ways |= static_cast<std::uint8_t>(1 << wayAlong(track[i] - track[i - 1]));
+                    }
+                }
+                return ways ? ways : 0xff;
+            }
+
+            /// Which of the eight ways is nearest to `along`.
+            static int wayAlong(const Vector2d& along) {
+                return static_cast<int>(std::lround(std::atan2(along.y(), along.x()) / (std::numbers::pi / 4)) + 8) % 8;
+            }
+
+            /// How much further going `way` there is as good as, for each millimetre, for not being the way that those beside it go.
+            double unlikeness(const Beside& beside, int way) const {
+                const std::size_t count = std::min(beside.likely.size(), _request.alike.size());
+                double unlike = 0;
+                for (std::size_t n = 0; n < count; ++n) {
+                    unlike += beside.likely[n] >> way & 1 ? 0 : unlikeCost / static_cast<double>(count);
+                }
+                return unlike;
             }
 
             /// How far `point` is from the parallelogram that the two ways from `a` to `b` with one corner go round.
@@ -585,10 +624,11 @@ namespace qicad::routing {
                 const double far = length(b - a);
                 const int steps = std::max(1, static_cast<int>(std::ceil(far / (_pitch * 2))));
                 double cost = 0;
+                const int way = _request.alike.empty() || far <= same ? 0 : wayAlong(b - a);
                 Beside from = beside(a);
                 for (int i = 1; i <= steps; ++i) {
                     const Beside to = beside(a + (b - a) * (static_cast<double>(i) / steps));
-                    cost += stepCost(far / steps, from, to);
+                    cost += stepCost(far / steps, from, to) + far / steps * unlikeness(to, way);
                     from = to;
                 }
                 return cost;
@@ -808,7 +848,7 @@ namespace qicad::routing {
                         }
                         // One of many leaves what room there is to the others: it goes close by something, where that is as short.
                         const double apart = _request.isQuick && cellTo.room > _request.half + _pitch ? far * apartCost : 0;
-                        const double all = cost + turn + stepCost(far, cellFrom.beside, cellTo.beside) + apart;
+                        const double all = cost + turn + stepCost(far, cellFrom.beside, cellTo.beside) + far * unlikeness(cellTo.beside, way) + apart;
                         const double left = leastLeft(place(to.x, to.y), cellTo.beside);
                         if (std::isinf(left)) {
                             continue;

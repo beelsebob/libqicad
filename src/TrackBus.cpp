@@ -216,6 +216,148 @@ namespace qicad::routing {
         }
     }
 
+    double unlikeness(const std::vector<Point2d>& a, const std::vector<Point2d>& b) {
+        // The least that has to be left out of both for what is left to go the same ways in the same order.
+        const auto runsOf = [](const std::vector<Point2d>& points) {
+            std::vector<std::pair<int, double>> runs;
+            for (std::size_t i = 1; i < points.size(); ++i) {
+                const Vector2d along = points[i] - points[i - 1];
+                const double far = length(along);
+                if (far <= same) {
+                    continue;
+                }
+                const int way = static_cast<int>(std::lround(std::atan2(along.y(), along.x()) / (std::numbers::pi / 4)) + 8) % 8;
+                if (!runs.empty() && runs.back().first == way) {
+                    runs.back().second += far;
+                } else {
+                    runs.emplace_back(way, far);
+                }
+            }
+            return runs;
+        };
+        const auto first = runsOf(a), second = runsOf(b);
+        std::vector<double> before(second.size() + 1, 0);
+        for (std::size_t j = 0; j < second.size(); ++j) {
+            before[j + 1] = before[j] + second[j].second;
+        }
+        for (const auto& [way, far] : first) {
+            std::vector<double> least{before[0] + far};
+            for (std::size_t j = 0; j < second.size(); ++j) {
+                least.push_back(std::min(before[j + 1] + far, least[j] + second[j].second));
+                if (second[j].first == way) {
+                    least.back() = std::min(least.back(), before[j]);
+                }
+            }
+            before = std::move(least);
+        }
+        return before.back();
+    }
+
+    std::vector<std::size_t> besideOf(const WireWays& ways, std::size_t own, const Point2d& start, const Point2d& end) {
+        std::vector<std::pair<double, std::size_t>> others;
+        for (std::size_t i = 0; i < ways.size(); ++i) {
+            if (i != own && ways[i].size() > 1) {
+                others.emplace_back(length(ways[i].front() - start) + length(ways[i].back() - end), i);
+            }
+        }
+        std::ranges::sort(others);
+        std::vector<std::size_t> beside;
+        for (const auto& [away, i] : others) {
+            // One about twice as far off is beyond the next.
+            if (beside.empty() || (beside.size() < 2 && away < others.front().first * 1.6)) {
+                beside.push_back(i);
+            }
+        }
+        return beside;
+    }
+
+    namespace {
+
+        /// What one way takes by itself, as costOfWays has it.
+        double costOfWay(const std::vector<Point2d>& way) {
+            constexpr double corner = 0.5;
+            double cost = 0;
+            for (std::size_t i = 1; i < way.size(); ++i) {
+                cost += length(way[i] - way[i - 1]) + (i > 1 ? corner : 0);
+            }
+            return cost;
+        }
+
+        /// How unlike each of those beside it `way`, for the wire `own`, is.
+        double strangeness(const WireWays& ways, std::size_t own, const std::vector<Point2d>& way) {
+            double cost = 0;
+            const auto beside = besideOf(ways, own, way.front(), way.back());
+            for (const std::size_t i : beside) {
+                cost += unlikeness(way, ways[i]) / static_cast<double>(beside.size());
+            }
+            return cost;
+        }
+
+    }  // namespace
+
+    double costOfWays(const WireWays& ways) {
+        double cost = 0;
+        for (std::size_t i = 0; i < ways.size(); ++i) {
+            if (ways[i].size() > 1) {
+                cost += costOfWay(ways[i]) + strangeness(ways, i, ways[i]);
+            }
+        }
+        return cost;
+    }
+
+    void makeAlike(WireWays& ways, const std::function<std::vector<Point2d>(std::size_t, const WireWays&, std::vector<std::vector<Point2d>>)>& route) {
+        // Less than this is only that they don't turn in the same place.
+        constexpr double small = 1;
+        for (int round = 0; round < 2; ++round) {
+            std::vector<std::pair<double, std::size_t>> odd;
+            for (std::size_t i = 0; i < ways.size(); ++i) {
+                if (const double unlike = ways[i].size() > 1 ? strangeness(ways, i, ways[i]) : 0; unlike > small) {
+                    odd.emplace_back(-unlike, i);
+                }
+            }
+            std::ranges::sort(odd);
+            bool isChanged = false;
+            double now = costOfWays(ways);
+            for (const auto& [_, i] : odd) {
+                std::vector<std::vector<Point2d>> alike;
+                for (const std::size_t j : besideOf(ways, i, ways[i].front(), ways[i].back())) {
+                    alike.push_back(ways[j]);
+                }
+                WireWays tried = ways;
+                tried[i] = route(i, ways, std::move(alike));
+                if (tried[i].size() < 2) {
+                    continue;
+                }
+                if (const double cost = costOfWays(tried); cost < now - same) {
+                    now = cost;
+                    ways = std::move(tried);
+                    isChanged = true;
+                }
+            }
+            if (!isChanged) {
+                return;
+            }
+        }
+    }
+
+    std::vector<Point2d> likeOthers(const TrackField& field, TrackRequest request, std::vector<std::vector<Point2d>> alike, bool isAny) {
+        // Whether there is any way is known sooner than that there is none like them.
+        TrackRoute any;
+        if (isAny || alike.empty()) {
+            any = routeTrack(field, request);
+            if (!any.arrives || any.points.size() < 2) {
+                return {};
+            }
+            constexpr double small = 1;
+            if (std::ranges::all_of(alike, [&](const auto& other) { return unlikeness(any.points, other) <= small; })) {
+                return std::move(any.points);
+            }
+        }
+        request.alike = std::move(alike);
+        TrackRoute like = routeTrack(field, request);
+        return like.arrives && like.points.size() > 1 ? std::move(like.points) : std::move(any.points);
+    }
+
     TrackObstacle trackObstacle(const std::vector<Point2d>& points, double half, double clearance) {
         TrackObstacle obstacle{{}, half + clearance, true};
         for (std::size_t i = 1; i < points.size(); ++i) {
@@ -304,8 +446,10 @@ namespace qicad::routing {
         };
 
         /// Each jogs as soon as it can, those in front in the way they go before those behind. `across` is where each is and then is to be, none for
-        /// those that aren't there, and `lead` how far on they go first at the least.
-        Jogs jogsTo(const std::vector<std::optional<std::pair<double, double>>>& across, const BusLanes& lanes, double lead, double radius, bool isSquare) {
+        /// those that aren't there, and `lead` how far on they go first at the least. One that doesn't fit there, going by `fits`, asked of which it is and from
+        /// how far on to how far on it goes across, does so a little further on, if it fits anywhere there.
+        Jogs jogsTo(const std::vector<std::optional<std::pair<double, double>>>& across, const BusLanes& lanes, double lead, double radius, bool isSquare,
+                    const std::function<bool(std::size_t, double, double)>& fits) {
             Jogs jogs{std::vector<double>(across.size(), 0), std::vector<double>(across.size(), 0), 0};
             for (const double sign : {1.0, -1.0}) {
                 std::vector<std::size_t> order;
@@ -331,6 +475,13 @@ namespace qicad::routing {
                             continue;
                         }
                         at = std::max(at, jogs.to[j] + (isSquare ? pitch : pitch * std::tan(std::numbers::pi / 8)) + 1e-4);
+                    }
+                    constexpr double step = 0.2, most = 6;
+                    for (double on = 0; on <= most; on += step) {
+                        if (fits(i, at + on - slant, at + on)) {
+                            at += on;
+                            break;
+                        }
                     }
                     jogs.to[i] = at;
                     jogs.from[i] = at - slant;
@@ -427,12 +578,38 @@ namespace qicad::routing {
                 break;
             }
         }
+
+        // Those that fit so, with the rest left out, and where the lanes are then: the first where most do.
+        struct Some {
+            WireWays fans;
+            std::size_t count = 0;
+            double run = 0;
+        } some;
+
         for (const auto& [lead, radius] : tries) {
-            const Jogs jogs = jogsTo(moves, lanes, lead, radius, how.isSquare);
-            if (!endAt(jogs.end + how.further)) {
+            // They go on in their lanes as far as all of them do, which is known only once it is known where each goes across.
+            double run = 0;
+            Jogs jogs;
+            for (int round = 0; round < 3; ++round) {
+                jogs = jogsTo(moves, lanes, lead, radius, how.isSquare, [&](std::size_t i, double from, double to) {
+                    if (!how.slides) {
+                        return true;
+                    }
+                    const auto [was, is] = *moves[i];
+                    const Point2d corner = placed(was, furthest + from), next = placed(is, furthest + to);
+                    const double half = lanes.half[i] - same;
+                    return fields[i]->isClear(*joints[i], corner, half) && fields[i]->isClear(corner, next, half) &&
+                           (run <= to || fields[i]->isClear(next, placed(is, furthest + run), half));
+                });
+                if (jogs.end + how.further <= run + same) {
+                    break;
+                }
+                run = jogs.end + how.further;
+            }
+            if (!endAt(run)) {
                 continue;
             }
-            std::vector<std::vector<Point2d>> fans(lanes.count());
+            WireWays fans(lanes.count());
             for (std::size_t i = 0; i < lanes.count(); ++i) {
                 if (!joints[i]) {
                     continue;
@@ -450,19 +627,26 @@ namespace qicad::routing {
                 }
                 add(laneAt(i, end.middle));
             }
-            bool isClear = true;
-            for (std::size_t i = 0; isClear && i < lanes.count(); ++i) {
+            std::vector<std::size_t> shut;
+            for (std::size_t i = 0; i < lanes.count(); ++i) {
                 if (fans[i].size() < 2) {
                     continue;
                 }
                 const TrackField field = fieldOf(i, fans);
-                for (std::size_t j = 1; isClear && j < fans[i].size(); ++j) {
-                    isClear = field.isClear(fans[i][j - 1], fans[i][j], lanes.half[i] - same);
+                for (std::size_t j = 1; j < fans[i].size(); ++j) {
+                    if (!field.isClear(fans[i][j - 1], fans[i][j], lanes.half[i] - same)) {
+                        shut.push_back(i);
+                        fans[i].clear();
+                        break;
+                    }
                 }
             }
-            if (isClear) {
+            if (shut.empty()) {
                 end.fans = std::move(fans);
                 return end;
+            }
+            if (const auto fit = static_cast<std::size_t>(count) - shut.size(); fit > some.count) {
+                some = {std::move(fans), fit, run};
             }
             if (!isMoving) {
                 break;
@@ -473,25 +657,12 @@ namespace qicad::routing {
             return std::nullopt;
         }
 
-        // Whatever way each finds round what is there.
         double most = 0;
         for (const auto& move : moves) {
             if (move) {
                 most = std::max(most, std::abs(move->first - move->second));
             }
         }
-        // Slants are staggered to stay as far apart as the lanes; at right angles, each goes across in a place of its own.
-        if (!endAt(most + reach * (how.isSquare ? 2 : 0.9) + widest * 2 + 0.2 + how.further)) {
-            return std::nullopt;
-        }
-        // Those with least to go first, or if that leaves no way for the rest, last.
-        std::vector<std::size_t> order;
-        for (std::size_t i = 0; i < lanes.count(); ++i) {
-            if (joints[i]) {
-                order.push_back(i);
-            }
-        }
-        std::ranges::stable_sort(order, {}, [&](std::size_t i) { return std::abs(moves[i]->first - moves[i]->second); });
         const auto requestOf = [&](std::size_t i) {
             return TrackRequest{
                 .start = laneAt(i, end.middle),
@@ -507,6 +678,60 @@ namespace qicad::routing {
                 .distances = how.distances.empty() ? nullptr : how.distances[i].get(),
                 .isAllOrNothing = true};
         };
+        // Like those beside it if it can, else any way if it `isAny`; from its lane, as `fans` have them here. None if there is none.
+        const auto wayOf = [&](std::size_t i, const WireWays& fans, std::vector<std::vector<Point2d>> alike, bool isAny) {
+            return likeOthers(fieldOf(i, fans), requestOf(i), std::move(alike), isAny);
+        };
+        // Lays those that aren't there yet, each like those beside it and in that order; false if one has no way.
+        const auto layRest = [&](WireWays& fans, const std::vector<std::size_t>& rest) {
+            for (const std::size_t i : rest) {
+                std::vector<std::vector<Point2d>> alike;
+                if (!how.isTrial) {
+                    for (const std::size_t j : besideOf(fans, i, laneAt(i, end.middle), *joints[i])) {
+                        alike.push_back(fans[j]);
+                    }
+                }
+                fans[i] = wayOf(i, fans, std::move(alike), true);
+                if (fans[i].empty()) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const auto turnRound = [](WireWays& fans) {
+            for (auto& fan : fans) {
+                std::ranges::reverse(fan);
+            }
+        };
+        // Where most go so, the rest find their own ways round what is there, between those.
+        if (some.count * 2 > static_cast<std::size_t>(count) && endAt(some.run)) {
+            std::vector<std::size_t> rest;
+            for (std::size_t i = 0; i < lanes.count(); ++i) {
+                if (joints[i] && some.fans[i].empty()) {
+                    rest.push_back(i);
+                }
+            }
+            turnRound(some.fans);
+            if (layRest(some.fans, rest)) {
+                turnRound(some.fans);
+                end.fans = std::move(some.fans);
+                return end;
+            }
+        }
+
+        // Else all of them do.
+        // Slants are staggered to stay as far apart as the lanes; at right angles, each goes across in a place of its own.
+        if (!endAt(most + reach * (how.isSquare ? 2 : 0.9) + widest * 2 + 0.2 + how.further)) {
+            return std::nullopt;
+        }
+        // Those with least to go first, or if that leaves no way for the rest, last.
+        std::vector<std::size_t> order;
+        for (std::size_t i = 0; i < lanes.count(); ++i) {
+            if (joints[i]) {
+                order.push_back(i);
+            }
+        }
+        std::ranges::stable_sort(order, {}, [&](std::size_t i) { return std::abs(moves[i]->first - moves[i]->second); });
         // None can go anywhere from where there isn't room for it.
         const auto isShut = [&](const TrackField& field, std::size_t i) {
             const double least = lanes.half[i] - same;
@@ -517,43 +742,509 @@ namespace qicad::routing {
             std::ranges::any_of(order, [&](std::size_t i) { return isShutIn(fieldOf(i, none), requestOf(i)); })) {
             return std::nullopt;
         }
-        std::array<std::vector<std::vector<Point2d>>, 2> found;
-        const auto first = firstThat(found.size(), nullptr, [&](std::size_t attempt, const std::function<bool()>& isMoot) {
-            std::vector<std::vector<Point2d>> fans(lanes.count());
+        std::array<WireWays, 2> found;
+        const auto lay = [&](std::size_t attempt) {
+            WireWays fans(lanes.count());
             for (std::size_t n = 0; n < order.size(); ++n) {
                 const auto at = [&](std::size_t place) {
                     return order[attempt == 0 ? place : order.size() - 1 - place];
                 };
                 const std::size_t i = at(n);
-                if (isMoot()) {
-                    return false;
+                if (!layRest(fans, {i})) {
+                    return;
                 }
-                TrackRoute route = routeTrack(fieldOf(i, fans), requestOf(i));
-                if (!route.arrives || route.points.size() < 2) {
-                    return false;
-                }
-                std::ranges::reverse(route.points);
-                fans[i] = std::move(route.points);
                 // There is no way for one still to go whose ends this is too near to, or that it shuts in.
                 for (std::size_t m = n + 1; m < order.size(); ++m) {
                     if (isShut(TrackField({trackObstacle(fans[i], lanes.half[i], lanes.apart[at(m)][i])}), at(m))) {
-                        return false;
+                        return;
                     }
                 }
                 for (std::size_t m = n + 2; m < order.size(); ++m) {
                     if (isShutIn(fieldOf(at(m), fans), requestOf(at(m)))) {
-                        return false;
+                        return;
                     }
                 }
             }
+            makeAlike(fans, [&](std::size_t i, const WireWays& others, std::vector<std::vector<Point2d>> alike) {
+                return wayOf(i, others, std::move(alike), false);
+            });
             found[attempt] = std::move(fans);
-            return true;
-        });
-        if (!first) {
+        };
+        if (how.isTrial) {
+            lay(0);
+            if (found[0].empty()) {
+                lay(1);
+            }
+        } else {
+            geo::forEachIndex(found.size(), lay);
+        }
+        // The better of them.
+        std::optional<double> least;
+        for (WireWays& fans : found) {
+            if (fans.empty()) {
+                continue;
+            }
+            if (const double cost = costOfWays(fans); !least || cost < *least - same) {
+                least = cost;
+                end.fans = std::move(fans);
+            }
+        }
+        if (!least) {
             return std::nullopt;
         }
-        end.fans = std::move(found[*first]);
+        turnRound(end.fans);
         return end;
+    }
+
+    namespace {
+
+        /// Takes one wire of a bus round what is in its way.
+        class Wobbler {
+        public:
+            Wobbler(const CornerPath& path, const std::vector<char>& wanted, double half, const TrackField& field, double lean, bool isSquare, bool isRound)
+                : _path(path), _wanted(wanted), _half(half), _field(field), _lean(lean), _isSquare(isSquare), _isRound(isRound) {}
+
+            /// Whether all of it is clear.
+            bool isClear() const {
+                const auto flat = _path.flattened(flatness);
+                for (std::size_t i = 1; i < flat.size(); ++i) {
+                    if (!_field.isClear(flat[i - 1], flat[i], _half - slack)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            /// Whether it could be made to be.
+            bool go() {
+                const CornerPath path = _path;
+                const std::vector<char> wanted = _wanted;
+                // What is near together is gone round as one, or if that doesn't do, what is a little further apart too.
+                for (const double together : {0.6, 2.5}) {
+                    _path = path;
+                    _wanted = wanted;
+                    bool isStuck = false;
+                    for (int n = 0; n < 24 && !isStuck; ++n) {
+                        const auto run = firstShut(together);
+                        if (!run) {
+                            return isClear();
+                        }
+                        isStuck = !goRound(run->first, run->second);
+                    }
+                }
+                return false;
+            }
+
+            const CornerPath& path() const { return _path; }
+
+            const std::vector<char>& wanted() const { return _wanted; }
+
+        private:
+            /// How exactly arcs are flat, how much less than all of the room is enough, and how far apart it is looked for.
+            static constexpr double flatness = 0.001, slack = 1e-4, step = 0.05;
+
+            CornerPath _path;
+            std::vector<char> _wanted;
+            double _half;
+            const TrackField& _field;
+            /// Which side is the better of two that are about as near: to the left if it is positive.
+            double _lean;
+            bool _isSquare, _isRound;
+            /// What is in the way in the box being looked at.
+            std::optional<TrackNearby> _near;
+            Point2d _low, _high;
+
+            Vector2d wayOf(std::size_t stretch) const { return unit(_path.points[stretch + 1] - _path.points[stretch]); }
+
+            /// Which stretch a place that far along the path, its corners taken as sharp, is on, and how far along that.
+            std::pair<std::size_t, double> stretchAt(double along) const {
+                std::size_t i = 0;
+                for (; i + 2 < _path.points.size(); ++i) {
+                    const double far = length(_path.points[i + 1] - _path.points[i]);
+                    if (along <= far) {
+                        break;
+                    }
+                    along -= far;
+                }
+                return {i, along};
+            }
+
+            /// Makes the round corners that the stretches from `first` to `last` have sharp ones, that are to be round again if they can.
+            void sharpen(std::size_t first, std::size_t last) {
+                for (std::size_t i = first; i <= last + 1 && i < _path.radii.size(); ++i) {
+                    if (_path.radii[i] > 0) {
+                        _path.radii[i] = 0;
+                        _wanted[i] = 1;
+                    }
+                }
+            }
+
+            /// From where to where along the path the first that it isn't clear of is, and any no further than `together` on from there.
+            std::optional<std::pair<double, double>> firstShut(double together) {
+                // An arc that isn't clear isn't gone round as one.
+                for (std::size_t i = 1; i + 1 < _path.points.size(); ++i) {
+                    if (_path.radii[i] <= 0) {
+                        continue;
+                    }
+                    const CornerPath corner{{_path.points[i - 1], _path.points[i], _path.points[i + 1]}, {0, _path.radii[i], 0}};
+                    const auto flat = corner.flattened(flatness);
+                    for (std::size_t j = 2; j + 1 < flat.size(); ++j) {
+                        if (!_field.isClear(flat[j - 1], flat[j], _half - slack)) {
+                            sharpen(i, i - 1);
+                            break;
+                        }
+                    }
+                }
+                std::optional<std::pair<double, double>> run;
+                double before = 0;
+                for (std::size_t i = 0; i + 1 < _path.points.size(); ++i) {
+                    const Point2d &a = _path.points[i], &b = _path.points[i + 1];
+                    const double far = length(b - a);
+                    if (run && before > run->second + together) {
+                        break;
+                    }
+                    if (far <= same || _field.isClear(a, b, _half - slack)) {
+                        before += far;
+                        continue;
+                    }
+                    const Vector2d way = unit(b - a);
+                    const int count = std::max(1, static_cast<int>(std::ceil(far / step)));
+                    for (int n = 0; n < count; ++n) {
+                        const double from = far * n / count, to = far * (n + 1) / count;
+                        if (run && before + from > run->second + together) {
+                            return run;
+                        }
+                        if (_field.isClear(a + way * from, a + way * to, _half - slack)) {
+                            continue;
+                        }
+                        // What is cut off by the corner's being round isn't there.
+                        if ((_path.radii[i] > 0 && from < tangentAt(i)) || (_path.radii[i + 1] > 0 && to > far - tangentAt(i + 1))) {
+                            const std::size_t corner = _path.radii[i] > 0 && from < tangentAt(i) ? i : i + 1;
+                            const Point2d middle = a + way * ((from + to) / 2);
+                            const double off = length(middle - _path.points[corner]);
+                            if (off < tangentAt(corner) - step) {
+                                continue;
+                            }
+                        }
+                        run = {run ? run->first : before + from, before + to};
+                    }
+                    before += far;
+                }
+                return run;
+            }
+
+            /// How far from the corner at `i` its arc starts.
+            double tangentAt(std::size_t i) const {
+                const auto tangent = tangentFor(wayOf(i - 1), wayOf(i));
+                return tangent ? _path.radii[i] * *tangent : 0;
+            }
+
+            /// A way round: the points in place of those after the stretch `first` starts and before `last` ends.
+            struct Detour {
+                std::size_t first = 0, last = 0;
+                std::vector<Point2d> points;
+                double cost = 0;
+            };
+
+            /// The way beside the path, `off` to its left, from `from` to `to` along it. At each end it goes on a slant from the path, or straight across for one at
+            /// right angles; or if it `slides` there, as far as the corner before or after, which is then further on or less far. None if that isn't clear; `isTopShut` is
+            /// whether that is for what is beside the path itself, as longer ones have too.
+            std::optional<Detour> detour(double from, double to, double off, bool slidesFrom, bool slidesTo, bool& isTopShut) const {
+                Detour made;
+                const auto [i, a] = stretchAt(from);
+                const auto [j, b] = stretchAt(to);
+                if (i == j && !isNearClear(_path.points[i] + wayOf(i) * a + aside(wayOf(i)) * off, _path.points[i] + wayOf(i) * b + aside(wayOf(i)) * off)) {
+                    isTopShut = true;
+                    return std::nullopt;
+                }
+                const double lead = _isSquare ? 0 : std::abs(off);
+                const auto besideOf = [&](std::size_t stretch, double along) {
+                    const Vector2d way = wayOf(stretch);
+                    return _path.points[stretch] + way * along + aside(way) * off;
+                };
+                // Where the stretch beside `stretch` meets the line of `other`, which it turns from or to.
+                const auto meeting = [&](std::size_t stretch, std::size_t other) -> std::optional<Point2d> {
+                    const Vector2d way = wayOf(stretch), on = wayOf(other);
+                    const double turn = cross(on, way);
+                    if (std::abs(turn) < 0.1) {
+                        return std::nullopt;
+                    }
+                    const Point2d& start = _path.points[other];
+                    const double far = cross(besideOf(stretch, 0) - start, way) / turn;
+                    // Which has to leave some of that.
+                    const double all = length(_path.points[other + 1] - start), least = 0.1;
+                    if (other < stretch ? far < least : far > all - least) {
+                        return std::nullopt;
+                    }
+                    return start + on * far;
+                };
+                made.first = i;
+                made.last = j;
+                if (slidesFrom) {
+                    const auto met = i > 0 ? meeting(i, i - 1) : std::nullopt;
+                    if (!met) {
+                        return std::nullopt;
+                    }
+                    made.first = i - 1;
+                    made.points.push_back(*met);
+                } else {
+                    if (a - lead < 0) {
+                        return std::nullopt;
+                    }
+                    made.points.push_back(_path.points[i] + wayOf(i) * (a - lead));
+                    made.points.push_back(besideOf(i, a));
+                }
+                for (std::size_t k = i + 1; k <= j; ++k) {
+                    const Vector2d in = aside(wayOf(k - 1)), out = aside(wayOf(k));
+                    made.points.push_back(_path.points[k] + (in + out) * (off / (1 + in.dot(out))));
+                }
+                if (slidesTo) {
+                    const auto met = j + 2 < _path.points.size() ? meeting(j, j + 1) : std::nullopt;
+                    if (!met) {
+                        return std::nullopt;
+                    }
+                    made.last = j + 1;
+                    made.points.push_back(*met);
+                } else {
+                    if (b + lead > length(_path.points[j + 1] - _path.points[j])) {
+                        return std::nullopt;
+                    }
+                    made.points.push_back(besideOf(j, b));
+                    made.points.push_back(_path.points[j] + wayOf(j) * (b + lead));
+                }
+                // Nothing of it goes back.
+                const auto isBack = [&](std::size_t n, std::size_t stretch) {
+                    return (made.points[n + 1] - made.points[n]).dot(wayOf(stretch)) < -same;
+                };
+                for (std::size_t n = 0; n + 1 < made.points.size(); ++n) {
+                    const std::size_t top = slidesFrom ? 0 : 1;
+                    if (n >= top && n - top <= j - i && isBack(n, i + n - top)) {
+                        return std::nullopt;
+                    }
+                }
+                Point2d at = _path.points[made.first];
+                for (std::size_t n = 0; n <= made.points.size(); ++n) {
+                    const Point2d& next = n < made.points.size() ? made.points[n] : _path.points[made.last + 1];
+                    made.cost += length(next - at) + 0.2;
+                    at = next;
+                }
+                at = _path.points[made.first];
+                for (std::size_t n = 0; n < made.points.size(); ++n) {
+                    // What it still has of the path may have more in its way, that is gone round next.
+                    if ((n > 0 || slidesFrom) && !isNearClear(at, made.points[n])) {
+                        return std::nullopt;
+                    }
+                    at = made.points[n];
+                }
+                return slidesTo && !isNearClear(at, _path.points[made.last + 1]) ? std::nullopt : std::optional(std::move(made));
+            }
+
+            bool isNearClear(const Point2d& a, const Point2d& b) const {
+                const auto isIn = [&](const Point2d& point) {
+                    return point.x() > _low.x() && point.x() < _high.x() && point.y() > _low.y() && point.y() < _high.y();
+                };
+                return isIn(a) && isIn(b) ? _near->isClear(a, b) : _field.isClear(a, b, _half - slack);
+            }
+
+            bool goRound(double from, double to) {
+                constexpr double most = 3, finer = 0.025;
+                // It has to go at least as far as there is too little room now.
+                double least = finer;
+                for (double at = from; at <= to; at += step) {
+                    const auto [i, along] = stretchAt(at);
+                    least = std::max(least, _half - _field.room(_path.points[i] + wayOf(i) * along, _half));
+                }
+                const double middle = (from + to) / 2, reach = (to - from) / 2;
+                double whole = 0;
+                for (std::size_t i = 0; i + 1 < _path.points.size(); ++i) {
+                    whole += length(_path.points[i + 1] - _path.points[i]);
+                }
+                // Only what is near is looked at, again and again.
+                const auto [there, on] = stretchAt(middle);
+                const Point2d centre = _path.points[there] + wayOf(there) * on;
+                const double far = reach * 2 + most * 2;
+                _low = centre - Vector2d(far, far);
+                _high = centre + Vector2d(far, far);
+                _near.emplace();
+                _near->gather({&_field}, std::array{_low, _high}, _half - slack);
+                std::optional<Detour> best;
+                double leastCost = 1e9, found = most;
+                for (double off = least; off <= std::min(most, found + 0.15); off += off < least + 0.5 ? finer : finer * 4) {
+                    for (const double side : {1.0, -1.0}) {
+                        // All of them go by the middle.
+                        if (!_near->hasRoom(centre + aside(wayOf(there)) * (off * side))) {
+                            continue;
+                        }
+                        for (const auto& [slidesFrom, slidesTo] :
+                             {std::pair(false, false), std::pair(true, false), std::pair(false, true), std::pair(true, true)}) {
+                            // As short as it can be.
+                            for (const double part : {0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5}) {
+                                const double a = std::max(0.0, middle - reach * part), b = std::min(whole, middle + reach * part);
+                                bool isTopShut = false;
+                                auto tried = detour(a, b, off * side, slidesFrom, slidesTo, isTopShut);
+                                if (!tried) {
+                                    if (isTopShut) {
+                                        break;
+                                    }
+                                    continue;
+                                }
+                                // How far it goes to the side matters more than how long that makes it.
+                                const double cost = off * 3 + tried->cost - (side * _lean > 0 ? 0.3 : 0) - lengthBetween(tried->first, tried->last);
+                                if (cost < leastCost) {
+                                    leastCost = cost;
+                                    best = std::move(tried);
+                                    found = std::min(found, off);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!best) {
+                    return false;
+                }
+                sharpen(best->first == 0 ? 1 : best->first, best->last);
+                const auto start = static_cast<std::ptrdiff_t>(best->first) + 1, end = static_cast<std::ptrdiff_t>(best->last) + 1;
+                _path.points.erase(_path.points.begin() + start, _path.points.begin() + end);
+                _path.radii.erase(_path.radii.begin() + start, _path.radii.begin() + end);
+                _wanted.erase(_wanted.begin() + start, _wanted.begin() + end);
+                _path.points.insert(_path.points.begin() + start, best->points.begin(), best->points.end());
+                _path.radii.insert(_path.radii.begin() + start, best->points.size(), 0);
+                _wanted.insert(_wanted.begin() + start, best->points.size(), _isRound);
+                // Without those where it turns off at once.
+                for (std::size_t i = 1; i + 1 < _path.points.size();) {
+                    if (length(_path.points[i] - _path.points[i - 1]) <= same) {
+                        _path.points.erase(_path.points.begin() + static_cast<std::ptrdiff_t>(i));
+                        _path.radii.erase(_path.radii.begin() + static_cast<std::ptrdiff_t>(i));
+                        _wanted.erase(_wanted.begin() + static_cast<std::ptrdiff_t>(i));
+                    } else {
+                        ++i;
+                    }
+                }
+                joinStraights(_path, _wanted);
+                return true;
+            }
+
+            double lengthBetween(std::size_t first, std::size_t last) const {
+                double all = 0;
+                for (std::size_t i = first; i <= last; ++i) {
+                    all += length(_path.points[i + 1] - _path.points[i]);
+                }
+                return all;
+            }
+        };
+
+    }  // namespace
+
+    bool wobble(std::vector<CornerPath>& wires, std::vector<std::vector<char>>& wanted, const std::vector<double>& half,
+                const std::vector<std::vector<double>>& apart, const std::vector<std::size_t>& order,
+                const std::vector<std::shared_ptr<const TrackField>>& fields, bool isSquare, bool isRound) {
+        const std::size_t count = wires.size();
+        std::vector<std::size_t> place(count);
+        for (std::size_t n = 0; n < order.size(); ++n) {
+            place[order[n]] = n;
+        }
+        const auto flatOf = [](const CornerPath& path) {
+            return path.flattened(0.001);
+        };
+        // How much less room there is than it takes, at the worst place.
+        const auto depthOf = [&](const std::vector<Point2d>& flat, std::size_t i, const TrackField& field) {
+            double depth = 0;
+            for (std::size_t n = 1; n < flat.size(); ++n) {
+                if (field.isClear(flat[n - 1], flat[n], half[i] - 1e-4)) {
+                    continue;
+                }
+                const int steps = std::max(1, static_cast<int>(std::ceil(length(flat[n] - flat[n - 1]) / 0.1)));
+                for (int k = 0; k <= steps; ++k) {
+                    depth = std::max(depth, half[i] - field.room(flat[n - 1] + (flat[n] - flat[n - 1]) * (static_cast<double>(k) / steps), half[i]));
+                }
+                depth = std::max(depth, 1e-3);
+            }
+            return depth;
+        };
+        // Those that something is in the way of go first, the most so before the others; then those that these are in the way of, from there out.
+        std::vector<std::pair<double, std::size_t>> hit;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (wires[i].points.size() < 2) {
+                continue;
+            }
+            if (const double depth = depthOf(flatOf(wires[i]), i, *fields[i]); depth > 0) {
+                hit.emplace_back(-depth, i);
+            }
+        }
+        if (hit.empty()) {
+            return true;
+        }
+        std::ranges::sort(hit);
+        std::vector<std::size_t> first;
+        for (const auto& [_, i] : hit) {
+            first.push_back(i);
+        }
+        // One that there is no room left for goes before the rest the next time.
+        for (std::size_t round = 0; round <= std::min<std::size_t>(count, 2); ++round) {
+            std::vector<CornerPath> made = wires;
+            std::vector<std::vector<char>> corners = wanted;
+            std::vector<std::vector<Point2d>> laid(count);
+            std::optional<std::size_t> stuck;
+            for (std::size_t n = 0; n < count && !stuck; ++n) {
+                std::optional<std::size_t> next;
+                for (const std::size_t i : first) {
+                    if (laid[i].empty()) {
+                        next = i;
+                        break;
+                    }
+                }
+                if (!next) {
+                    // The nearest to any that has been.
+                    std::size_t least = count + 1;
+                    for (std::size_t i = 0; i < count; ++i) {
+                        if (!laid[i].empty() || wires[i].points.size() < 2) {
+                            continue;
+                        }
+                        for (std::size_t j = 0; j < count; ++j) {
+                            const std::size_t away = place[i] > place[j] ? place[i] - place[j] : place[j] - place[i];
+                            if (!laid[j].empty() && away < least) {
+                                least = away;
+                                next = i;
+                            }
+                        }
+                    }
+                }
+                if (!next) {
+                    break;
+                }
+                const std::size_t i = *next;
+                std::vector<TrackObstacle> others;
+                for (std::size_t j = 0; j < count; ++j) {
+                    if (!laid[j].empty()) {
+                        others.push_back(trackObstacle(laid[j], half[j], apart[i][j]));
+                    }
+                }
+                const TrackField field(std::move(others), fields[i]);
+                // Towards the side that has fewer, so that fewer make room.
+                Wobbler wobbler(wires[i], wanted[i], half[i], field, static_cast<double>(place[i]) * 2 - static_cast<double>(count - 1), isSquare, isRound);
+                if (!wobbler.isClear()) {
+                    if (!wobbler.go()) {
+                        stuck = i;
+                        break;
+                    }
+                    made[i] = wobbler.path();
+                    corners[i] = wobbler.wanted();
+                }
+                laid[i] = flatOf(made[i]);
+            }
+            if (!stuck) {
+                wires = std::move(made);
+                wanted = std::move(corners);
+                return true;
+            }
+            if (!first.empty() && first.front() == *stuck) {
+                return false;
+            }
+            std::erase(first, *stuck);
+            first.insert(first.begin(), *stuck);
+        }
+        return false;
     }
 
     std::vector<geo::OutlineSide> CornerPath::sides() const {
@@ -562,8 +1253,8 @@ namespace qicad::routing {
             return sides;
         }
         Point2d at = points.front();
-        const auto line = [&](const Point2d& to) {
-            if (length(to - at) <= same) {
+        const auto line = [&](const Point2d& to, double least) {
+            if (length(to - at) <= least) {
                 return;
             }
             sides.push_back({.end = to});
@@ -573,16 +1264,17 @@ namespace qicad::routing {
             const Vector2d in = unit(points[i] - points[i - 1]), out = unit(points[i + 1] - points[i]);
             const auto tangent = tangentFor(in, out);
             if (radii[i] <= same || !tangent) {
-                line(points[i]);
+                line(points[i], same);
                 continue;
             }
             const CornerArc arc = arcAt(points[i], in, out, radii[i], *tangent);
-            line(arc.start);
+            // What rounding leaves between two arcs is no line.
+            line(arc.start, same * 10);
             sides.push_back({.end = arc.end, .through = arc.middle});
             at = arc.end;
         }
         if (points.size() > 1) {
-            line(points.back());
+            line(points.back(), same);
         }
         return sides;
     }
@@ -1440,7 +2132,7 @@ namespace qicad::routing {
 
     }  // namespace
 
-    bool cutBack(CornerPath& path, double half) {
+    bool cutBack(CornerPath& path, double half, bool isAllTheWay) {
         bool isAny = false;
         for (std::size_t i = 1; i + 2 < path.points.size();) {
             // On to b and back from c, which may be the same, to d, where it turns off to e.
@@ -1452,6 +2144,19 @@ namespace qicad::routing {
             const auto isBack = [&] {
                 return on.dot(back) < -0.999 * length(on) * length(back);
             };
+            // All the way back past where it turned on to it: it goes that way at once.
+            if (isAllTheWay && isBack() && on.dot(d - a) < -1e-3 * length(on)) {
+                const auto at = static_cast<std::ptrdiff_t>(i), to = static_cast<std::ptrdiff_t>(last);
+                path.points.erase(path.points.begin() + at, path.points.begin() + to + 1);
+                path.radii.erase(path.radii.begin() + at, path.radii.begin() + to + 1);
+                if (i > 1) {
+                    const Vector2d in = a - path.points[i - 2];
+                    const double halfway = std::atan2(std::abs(cross(in, d - a)), in.dot(d - a)) / 2;
+                    path.radii[i - 1] = halfway > 0.01 ? std::min(path.radii[i - 1], std::min(length(in), length(d - a)) / 2 / std::tan(halfway)) : 0;
+                }
+                isAny = true;
+                continue;
+            }
             if (!isBack() || std::abs(over) < 0.1 * length(on) * length(off)) {
                 ++i;
                 continue;

@@ -179,6 +179,89 @@ TEST_CASE("track routing: the nets of a bus differ in one number") {
     CHECK((busNets("Clock", all) == std::vector<std::string>{"Clock"}));
 }
 
+TEST_CASE("track routing: ways are as unlike as what only one of them does is long") {
+    const std::vector<Point2d> up{{0, 0}, {4, 4}, {20, 4}};
+    // The same shape beside it, turning elsewhere, is much alike; along first, and then up, isn't.
+    CHECK(unlikeness(up, up) < 1e-9);
+    CHECK(unlikeness(up, {{0, -0.4}, {4.2, 3.6}, {20, 3.6}}) < 1);
+    CHECK(unlikeness(up, {{0, -0.4}, {16, -0.4}, {20, 3.6}}) > 3);
+}
+
+TEST_CASE("track routing: a wire goes as the one beside it does, if there is a way that does") {
+    const std::vector<Point2d> beside{{0, 0}, {6, 6}, {30, 6}};
+    const TrackRequest request{
+        .start = {0, -0.5},
+        .end = {30, 5.5},
+        .half = 0.1,
+        .heading = {},
+        .guide = {},
+        .tolerance = 0.5,
+        .previous = {},
+        .isQuick = true,
+        .isAllOrNothing = true};
+    const std::vector<Point2d> like = likeOthers(TrackField({trackObstacle(beside, 0.1, 0.1)}), request, {beside}, true);
+    CHECK(like.size() == 3 && unlikeness(like, beside) < 1);
+    // Else as it can, unless only that will do; and not at all where it is shut in.
+    const TrackField wall({rectangle({4, -1}, {5, 20}, 0.1), trackObstacle(beside, 0.1, 0.1)});
+    CHECK(!likeOthers(wall, request, {beside}, true).empty());
+    const TrackField box({rectangle({-1, -1.4}, {1, 0.6}, 0.1)});
+    CHECK(likeOthers(box, request, {beside}, true).empty());
+}
+
+TEST_CASE("track routing: the wires of a bus step aside for what is in their way, and straight back") {
+    const std::size_t count = 5;
+    const std::vector<double> half(count, 0.1);
+    const std::vector<std::vector<double>> apart(count, std::vector<double>(count, 0.2));
+    const std::vector<std::size_t> order{0, 1, 2, 3, 4};
+    const auto straight = [&] {
+        std::vector<CornerPath> wires;
+        for (std::size_t i = 0; i < count; ++i) {
+            wires.push_back({{{0, static_cast<double>(i) * 0.4}, {20, static_cast<double>(i) * 0.4}}, {0, 0}});
+        }
+        return wires;
+    };
+    // A via a little above the middle one.
+    const auto field = std::make_shared<const TrackField>(std::vector<TrackObstacle>{{{{{10, 0.85}, {10, 0.85}}}, 0.5, true}});
+    const std::vector<std::shared_ptr<const TrackField>> fields(count, field);
+    for (const bool isSquare : {false, true}) {
+        std::vector<CornerPath> wires = straight();
+        std::vector<std::vector<char>> wanted(count, std::vector<char>(2, 0));
+        REQUIRE(wobble(wires, wanted, half, apart, order, fields, isSquare, false));
+        CHECK(leastGap(wires, half) > 0.2 - 1e-3);
+        for (std::size_t i = 0; i < count; ++i) {
+            CHECK(isClear(*field, wires[i].flattened(0.001), 0.1 - 1e-3));
+            // All of them are in their own lanes but for near it.
+            const double lane = static_cast<double>(i) * 0.4;
+            for (const Point2d& point : wires[i].points) {
+                CHECK(std::abs(point.y() - lane) < 1e-6 || std::abs(point.x() - 10) < 4);
+            }
+            CHECK(lengthOf(wires[i]) < 20 + 2.5);
+        }
+        // Those above it go over, and the rest under.
+        CHECK(wires[2].points.size() > 2);
+        CHECK(wires[3].points.size() > 2);
+    }
+
+    // With nothing in the way they stay as they are, and where it is right across there is no way.
+    std::vector<CornerPath> wires = straight();
+    std::vector<std::vector<char>> wanted(count, std::vector<char>(2, 0));
+    const std::vector<std::shared_ptr<const TrackField>> none(count, std::make_shared<const TrackField>(std::vector<TrackObstacle>{}));
+    CHECK(wobble(wires, wanted, half, apart, order, none, false, false));
+    CHECK(wires[2].points.size() == 2);
+    const std::vector<std::shared_ptr<const TrackField>> shut(
+        count, std::make_shared<const TrackField>(std::vector<TrackObstacle>{{{{{10, -50}, {10, 50}}}, 0.3, true}}));
+    CHECK(!wobble(wires, wanted, half, apart, order, shut, false, false));
+}
+
+TEST_CASE("track routing: a wire that comes all the way back turns off at once") {
+    CornerPath path{{{0, 0}, {0, 5}, {3, 5}, {-6, 5}, {-6, 9}}, std::vector<double>(5, 0)};
+    CornerPath kept = path;
+    CHECK(!cutBack(kept, 0.1));
+    CHECK(cutBack(path, 0.1, true));
+    CHECK(path.points.size() == 4);
+    CHECK(std::abs(lengthOf(path) - 15) < 1e-9);
+}
+
 TEST_CASE("track routing: the wires of a bus are made as long as each other, and straight again") {
     const std::vector<double> half(2, 0.1);
     const std::vector<std::vector<double>> apart(2, std::vector<double>(2, 0.2));

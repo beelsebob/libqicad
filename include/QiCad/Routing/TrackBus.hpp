@@ -55,6 +55,10 @@ namespace qicad::routing {
         double further = 0;
         /// How far on they go before any of them turns, at the least: past what is there.
         double lead = 0;
+        /// Whether one that something is in the way of may go across further on than the rest.
+        bool slides = true;
+        /// Whether it is one of many that are tried: what is found first will do, made alike only once all of them have a way.
+        bool isTrial = false;
         /// Whether it is where the bus ends: the lanes are then as the bus has them as it comes the other way.
         bool isLast = false;
         bool isSquare = false;
@@ -141,7 +145,8 @@ namespace qicad::routing {
     double lengthOf(const CornerPath& path);
 
     /// Has `path`, `half` wide to each side, turn off where it first can, wherever it goes on past there and comes back beside itself. Whether it did.
-    bool cutBack(CornerPath& path, double half);
+    /// If it `isAllTheWay`, also where it comes back past where it turned on to that, which it then doesn't at all.
+    bool cutBack(CornerPath& path, double half, bool isAllTheWay = false);
 
     /// Takes the meanders that `balance` makes out of `path`, `half` wide to each side, with `least` that of their shape. Whether it had any.
     bool straighten(CornerPath& path, double half, double least);
@@ -191,6 +196,35 @@ namespace qicad::routing {
                  const MeanderShape& shape, const std::vector<char>& isBack, const std::vector<char>& isFromEnd,
                  const std::vector<std::shared_ptr<const TrackField>>& fields, const TrackField& whole, bool canOpen,
                  const std::function<bool()>& isMoot = nullptr);
+
+    /// The ways of the wires of a bus from where they start to where they end; empty for those with none.
+    using WireWays = std::vector<std::vector<Point2d>>;
+
+    /// How much of `a` and `b`, which go from the same end, is no part of a shape that both have: the length of the stretches of either that the other has none in
+    /// place of that goes the same way.
+    double unlikeness(const std::vector<Point2d>& a, const std::vector<Point2d>& b);
+
+    /// Those of `ways` that the wire from `start` to `end`, the one at `own`, goes beside, the nearest first: one, or two if they are about as near.
+    std::vector<std::size_t> besideOf(const WireWays& ways, std::size_t own, const Point2d& start, const Point2d& end);
+
+    /// What `ways` take together, less being better: how long they are, how many corners they have, and how unlike those beside them they are.
+    double costOfWays(const WireWays& ways);
+
+    /// Has those of `ways` that aren't like the ones beside them go another way that is, where there is one. `route` finds the way for a wire clear of the ways of
+    /// all the others, like those that it is given; empty if there is none.
+    void makeAlike(WireWays& ways,
+                   const std::function<std::vector<Point2d>(std::size_t, const WireWays& ways, std::vector<std::vector<Point2d>> alike)>& route);
+
+    /// The way for `request` that goes as `alike` do, the ways of those beside it, if there is one; else any, if it `isAny`. Empty if there is none.
+    std::vector<Point2d> likeOthers(const TrackField& field, TrackRequest request, std::vector<std::vector<Point2d>> alike, bool isAny);
+
+    /// Has those of `wires` that something in `fields`, what is in each one's way, is in the way of go round it and straight back to where they were, the least that they
+    /// can to whichever side is nearer; and those beside them make room, as far from each other as `apart` has them. `half` is half of each one's width, and `order`
+    /// which they are from one side of the bus to the other. `wanted` says which of their corners are to be round, as those that this makes are if they are
+    /// `isRound`, and any round one that is in the way of it is made sharp and put there. False if that can't be done.
+    bool wobble(std::vector<CornerPath>& wires, std::vector<std::vector<char>>& wanted, const std::vector<double>& half,
+                const std::vector<std::vector<double>>& apart, const std::vector<std::size_t>& order,
+                const std::vector<std::shared_ptr<const TrackField>>& fields, bool isSquare, bool isRound);
 
     /// What keeps other tracks from one along `points`, `half` wide to each side, by `clearance`.
     TrackObstacle trackObstacle(const std::vector<Point2d>& points, double half, double clearance);

@@ -179,6 +179,8 @@ namespace qicad::routing {
         const TrackDistances* distances = nullptr;
         /// Whether one that doesn't arrive is no use, so that it needn't be found how near it gets.
         bool isAllOrNothing = false;
+        /// The ways of the tracks beside it, up to two of them, from the same end: it goes the way that they do where it can, turning as they turn.
+        std::vector<std::vector<Point2d>> alike = {};
     };
 
     /// The way that `routeTrack` found.
