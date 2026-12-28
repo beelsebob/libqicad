@@ -13,9 +13,6 @@ namespace qicad::routing::detail {
 
     MeanderShape shapeOf(const board::BusMeanders& meanders);
 
-    /// The innermost of `group` and those in it that holds both wires; null if none does.
-    const BusGroup* holderOf(const BusGroup& group, std::size_t a, std::size_t b);
-
     /// Takes out of `paths`, `half` as wide to each side, the meanders that balancing `group` gave them: those of each wire, and those of the groups in it that
     /// went as one. Whether there were any.
     bool straightenGroup(std::vector<CornerPath>& paths, const std::vector<double>& half, const BusGroup& group);

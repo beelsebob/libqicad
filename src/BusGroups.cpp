@@ -41,6 +41,19 @@ namespace qicad::routing {
         return nullptr;
     }
 
+    const BusGroup* holderOf(const BusGroup& group, std::size_t a, std::size_t b) {
+        const auto all = group.all();
+        if (std::ranges::find(all, a) == all.end() || std::ranges::find(all, b) == all.end()) {
+            return nullptr;
+        }
+        for (const BusGroup& each : group.groups) {
+            if (const BusGroup* found = holderOf(each, a, b)) {
+                return found;
+            }
+        }
+        return &group;
+    }
+
 }  // namespace qicad::routing
 
 namespace qicad::routing::detail {
@@ -58,19 +71,6 @@ namespace qicad::routing::detail {
             .isSquare = meanders.style == Square || meanders.style == SquareRound,
             .isRound = meanders.style == SlantedRound || meanders.style == SquareRound,
             .mode = static_cast<MeanderMode>(meanders.mode)};
-    }
-
-    const BusGroup* holderOf(const BusGroup& group, std::size_t a, std::size_t b) {
-        const auto all = group.all();
-        if (std::ranges::find(all, a) == all.end() || std::ranges::find(all, b) == all.end()) {
-            return nullptr;
-        }
-        for (const BusGroup& each : group.groups) {
-            if (const BusGroup* found = holderOf(each, a, b)) {
-                return found;
-            }
-        }
-        return &group;
     }
 
     bool isMatched(const BusGroup& group) {

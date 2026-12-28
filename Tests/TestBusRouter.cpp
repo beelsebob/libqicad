@@ -628,6 +628,20 @@ TEST_CASE("bus router: a bus that goes along the rows it leaves and comes to is 
     }
 }
 
+TEST_CASE("bus router: a bus goes by where it runs, and not by stubs at pads that are nearer together") {
+    std::vector<CornerPath> ways;
+    for (int i = 0; i < 4; ++i) {
+        const double pad = 125 + 0.6 * i, lane = 124.55 + 0.9 * i;
+        ways.push_back({{{110, pad}, {110.4, pad}, {110.4, lane}, {145.6, lane}, {145.6, pad}, {146.0 + i, pad}}, std::vector<double>(6, 0)});
+    }
+    const std::vector<double> half(4, 0.1);
+    const auto layout = layoutOf(ways, half);
+    REQUIRE(layout);
+    for (const double gap : layout->gaps(half)) {
+        CHECK(std::abs(gap - 0.7) < 1e-6);
+    }
+}
+
 TEST_CASE("bus router: a bus that some wires leave is laid out again") {
     // Half of its wires end on a part, and the others go on past it and stop on nothing: their ways are found again as if they were being drawn, which looks for
     // what is where they are to end.

@@ -42,6 +42,9 @@ namespace qicad::routing {
         [[nodiscard]] static BusGroup of(std::size_t count, const board::LengthMatching& matching = {});
     };
 
+    /// The innermost of `group` and those in it that holds both wires; null if none does.
+    const BusGroup* holderOf(const BusGroup& group, std::size_t a, std::size_t b);
+
     /// That of `groups[index]`, as board::traceGroups() has them of `items`, with `isChosen` the one that `chosen` is. Adds which of the traces its wires are to
     /// `traces`, in the order that they are numbered in.
     BusGroup busGroupOf(std::span<const board::TraceGroup> groups, std::size_t index, std::size_t chosen, std::span<const board::Item> items,
@@ -164,7 +167,7 @@ namespace qicad::routing {
     inline constexpr double usualTolerance = 0.1;
 
     /// Gives `trace`, of `items`, meanders to be as long as `matching` says, or takes out those it has if that says nothing. `made` is what it was matched by before,
-    /// if it was. `ways` is empty if it is as it is to be.
+    /// if it was; any that it has from a group that it is no longer in go too. `ways` is empty if it is as it is to be.
     std::expected<LaidOutBus, BusFailure> layOutTrace(const board::Trace& trace, std::span<const board::Item> items, const board::LengthMatching& matching,
                                                       const std::optional<board::LengthMatching>& made, const GroundOf& groundOf);
 

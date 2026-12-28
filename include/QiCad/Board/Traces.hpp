@@ -46,7 +46,8 @@ namespace qicad::board {
     };
 
     /// The groups of `items` that hold `traces`, those of the same items: each GroupItem that has LengthMatching, or no
-    /// members but tracks, vias and such groups, and holds at least two traces or groups of them itself.  A trace is in
+    /// members but tracks, vias and such groups, and holds at least two traces or groups of them itself; one with only one
+    /// counts as that.  A trace is in
     /// the group that the first of its tracks to be in any is in.
     [[nodiscard]] std::vector<TraceGroup> traceGroups(std::span<const Item> items, std::span<const Trace> traces);
 

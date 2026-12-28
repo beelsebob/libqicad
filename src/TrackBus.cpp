@@ -1673,31 +1673,88 @@ namespace qicad::routing {
         return gaps;
     }
 
-    double leastGap(const std::vector<CornerPath>& wires, const std::vector<double>& half) {
-        std::vector<std::vector<Point2d>> flat;
-        for (const CornerPath& wire : wires) {
-            flat.push_back(wire.flattened(1e-4));
-        }
-        const auto off = [](const Point2d& point, const Point2d& a, const Point2d& b) {
-            const Vector2d on = b - a;
-            const double size = on.dot(on);
-            return length(point - (a + on * (size > 0 ? std::clamp(on.dot(point - a) / size, 0.0, 1.0) : 0)));
-        };
-        double least = std::numeric_limits<double>::infinity();
-        for (std::size_t i = 0; i < flat.size(); ++i) {
-            for (std::size_t j = 0; j < flat.size(); ++j) {
-                if (i == j) {
-                    continue;
+    namespace {
+
+        /// A wire as the straight lines that it is nearly, and the boxes that so many of them after each other are in.
+        struct FlatWire {
+            static constexpr std::size_t run = 12;
+
+            struct Box {
+                Point2d low, high;
+            };
+
+            std::vector<Point2d> points;
+            std::vector<Box> boxes;
+
+            explicit FlatWire(const CornerPath& wire) : points(wire.flattened(1e-4)) {
+                for (std::size_t from = 0; from + 1 < points.size(); from += run) {
+                    Box box{points[from], points[from]};
+                    for (std::size_t k = from + 1; k < points.size() && k <= from + run; ++k) {
+                        box.low = Point2d(std::min(box.low.x(), points[k].x()), std::min(box.low.y(), points[k].y()));
+                        box.high = Point2d(std::max(box.high.x(), points[k].x()), std::max(box.high.y(), points[k].y()));
+                    }
+                    boxes.push_back(box);
                 }
-                // Those that don't cross are nearest at a corner or an end of one of them.
-                for (const Point2d& point : flat[i]) {
-                    for (std::size_t k = 1; k < flat[j].size(); ++k) {
-                        least = std::min(least, off(point, flat[j][k - 1], flat[j][k]) - half[i] - half[j]);
+            }
+
+            /// How far it is from the nearest of `points` to the middle of this, if that is less than `most`; else `most`.
+            double nearestTo(const std::vector<Point2d>& others, double most) const {
+                if (most <= 0) {
+                    return most;
+                }
+                double least = most * most;
+                for (const Point2d& point : others) {
+                    for (std::size_t n = 0; n < boxes.size(); ++n) {
+                        const double dx = std::max({boxes[n].low.x() - point.x(), point.x() - boxes[n].high.x(), 0.0}),
+                                     dy = std::max({boxes[n].low.y() - point.y(), point.y() - boxes[n].high.y(), 0.0});
+                        if (dx * dx + dy * dy >= least) {
+                            continue;
+                        }
+                        for (std::size_t k = n * run + 1; k < points.size() && k <= (n + 1) * run; ++k) {
+                            const Vector2d on = points[k] - points[k - 1], to = point - points[k - 1];
+                            const double size = on.dot(on);
+                            const Vector2d off = to - on * (size > 0 ? std::clamp(on.dot(to) / size, 0.0, 1.0) : 0);
+                            least = std::min(least, off.dot(off));
+                        }
                     }
                 }
+                return std::sqrt(least);
+            }
+        };
+
+        std::vector<FlatWire> flatWires(const std::vector<CornerPath>& wires) {
+            return {wires.begin(), wires.end()};
+        }
+
+        /// How far apart two of them are from edge to edge, if that is less than `most`; else `most`. Those that don't cross are nearest at a corner or an end of
+        /// one of them.
+        double gapBetween(const FlatWire& a, const FlatWire& b, double halves, double most) {
+            const double off = a.nearestTo(b.points, most + halves);
+            return std::min(most, b.nearestTo(a.points, off) - halves);
+        }
+
+    }  // namespace
+
+    double leastGap(const std::vector<CornerPath>& wires, const std::vector<double>& half) {
+        const auto flat = flatWires(wires);
+        double least = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < flat.size(); ++i) {
+            for (std::size_t j = 0; j < i; ++j) {
+                least = gapBetween(flat[i], flat[j], half[i] + half[j], least);
             }
         }
         return std::max(least, 0.0);
+    }
+
+    std::vector<std::vector<double>> gapsBetween(const std::vector<CornerPath>& wires, const std::vector<double>& half, double most) {
+        const auto flat = flatWires(wires);
+        std::vector<std::vector<double>> gaps(wires.size(), std::vector<double>(wires.size(), most));
+        for (std::size_t i = 0; i < flat.size(); ++i) {
+            for (std::size_t j = 0; j < i; ++j) {
+                gaps[i][j] = gaps[j][i] = std::max(gapBetween(flat[i], flat[j], half[i] + half[j], most), 0.0);
+            }
+        }
+        return gaps;
     }
 
     std::optional<BusLayout> layoutOf(const std::vector<CornerPath>& wires, const std::vector<double>& half) {
@@ -1736,7 +1793,13 @@ namespace qicad::routing {
                         if (own.dot(way) < 0 || std::abs(cross(own, way)) > 1e-3) {
                             break;
                         }
-                        const double offset = aside(way).dot(path.points[i + beside.count] - lead.points[from + beside.count]);
+                        // One before it or after it, as a stub by a pad can be, isn't beside it however near its line is.
+                        const Point2d& a = lead.points[from + beside.count];
+                        const double start = way.dot(path.points[i + beside.count] - a), end = way.dot(path.points[i + beside.count + 1] - a);
+                        if (beside.count == 0 && std::min(end, way.dot(lead.points[from + 1] - a)) - std::max(start, 0.0) <= gridStep) {
+                            break;
+                        }
+                        const double offset = aside(way).dot(path.points[i + beside.count] - a);
                         if (beside.count == 0) {
                             beside.offset = offset;
                         } else if (std::abs(offset - beside.offset) > gridStep) {
@@ -1752,8 +1815,14 @@ namespace qicad::routing {
             return found;
         };
 
-        std::optional<BusLayout> best;
-        std::tuple<long, long, double> bestWorth;
+        /// One way to have them, the less the better; how far they are all side by side for by it, and the most that two next to each other are apart.
+        struct Candidate {
+            std::tuple<long, long, double> worth;
+            double size, gap;
+            BusLayout layout;
+        };
+
+        std::vector<Candidate> candidates;
         for (std::size_t from = 0; from + 1 < lead.points.size(); ++from) {
             std::vector<std::vector<Beside>> found(wires.size());
             std::size_t count = lead.points.size() - 1 - from;
@@ -1815,8 +1884,11 @@ namespace qicad::routing {
                     size += length(lead.points[from + n + 1] - lead.points[from + n]);
                 }
                 const std::tuple worth(std::lround((high - low) / gridStep), -static_cast<long>(count), -size);
-                if (best && worth >= bestWorth) {
-                    break;
+                // At the first and the last, only where all of them are.
+                double together = sharedFirst;
+                if (count > 1) {
+                    together += size + sharedLast - length(lead.points[from + 1] - lead.points[from]) -
+                                length(lead.points[from + count] - lead.points[from + count - 1]);
                 }
 
                 for (double& offset : layout.offsets) {
@@ -1861,12 +1933,37 @@ namespace qicad::routing {
                 }
                 layout.radius = corners > same ? corners : others;
                 layout.stretches = std::move(stretches);
-                best = std::move(layout);
-                bestWorth = worth;
+                candidates.push_back({worth, together, std::ranges::max(gaps), std::move(layout)});
                 break;
             }
         }
-        return best;
+        if (candidates.empty()) {
+            return std::nullopt;
+        }
+        // Where they are nearest together, but not where that is only for a little by pads that are nearer together than they are, or further apart.
+        constexpr double leastPart = 0.05, much = 0.2;
+        const double longest = std::ranges::max(candidates, {}, &Candidate::size).size;
+        double most = 0;
+        for (const CornerPath& wire : wires) {
+            most = std::max(most, lengthOf(wire));
+        }
+        std::optional<double> nearest;
+        std::erase_if(candidates, [&](const Candidate& each) {
+            if (each.size < longest * leastPart) {
+                return true;
+            }
+            if (each.size > most * much) {
+                return false;
+            }
+            if (!nearest) {
+                nearest = leastGap(wires, half);
+            }
+            return each.gap > *nearest + 2 * gridStep;
+        });
+        if (candidates.empty()) {
+            return std::nullopt;
+        }
+        return std::move(std::ranges::min_element(candidates, {}, &Candidate::worth)->layout);
     }
 
     double lengthOf(const CornerPath& path) {
@@ -2952,8 +3049,8 @@ namespace qicad::routing {
                 }
                 const auto isDoneWith = [&](CornerPath& own, double height, const std::vector<double>& sides, const MeanderPlaces& places,
                                             std::size_t longs = 0) {
-                    return lengthen(own, half[i], least, least + to.over.value_or(within), height, Meandering{shape, how.pitch, longs}, sides, isLow, isCrossing,
-                                    inWay, places);
+                    return lengthen(own, half[i], least, least + to.over.value_or(within), height, Meandering{shape, how.pitch, longs}, sides, isLow,
+                                    isCrossing, inWay, places);
                 };
 
                 struct Try {

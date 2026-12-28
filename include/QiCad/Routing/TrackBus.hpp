@@ -157,6 +157,8 @@ namespace qicad::routing {
 
     /// How near any two of `wires`, `half` as wide to each side, come to each other, from edge to edge.
     double leastGap(const std::vector<CornerPath>& wires, const std::vector<double>& half);
+    /// How near the edges of each two of them come; `most` for those no nearer than that, which are the quicker to tell the less it is.
+    std::vector<std::vector<double>> gapsBetween(const std::vector<CornerPath>& wires, const std::vector<double>& half, double most);
 
     /// How much `wires` couple to each other: for how long each two go the same way, each millimetre of that by one over the square of how far apart they are
     /// there, from middle to middle, in millimetres. Three apart or more, they don't at all.

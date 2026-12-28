@@ -747,12 +747,16 @@ namespace qicad::routing {
                     const auto isBack = againstBus(ways, wires->paths), isFromEnd = againstBus(ways, wires->paths, true);
                     const auto plain = ways;
                     // Two that are already only just as far apart as they have to be aren't in each other's way for that, as they would be with something to spare.
+                    double widest = 0;
+                    for (std::size_t i = 0; i < count; ++i) {
+                        widest = std::max({widest, std::ranges::max(apart[i]), std::ranges::max((*rules)[i])});
+                    }
+                    const Gaps between = gapsBetween(plain, half, widest + 0.01);
                     const auto tightened = [&](Gaps by) {
                         constexpr double toSpare = 2e-3, most = 5e-4;
                         for (std::size_t i = 0; i < count; ++i) {
                             for (std::size_t j = 0; j < i; ++j) {
-                                const double gap = leastGap({plain[i], plain[j]}, {half[i], half[j]});
-                                by[i][j] = by[j][i] = std::clamp(gap - toSpare - 1e-4, by[i][j] - toSpare - most, by[i][j]);
+                                by[i][j] = by[j][i] = std::clamp(between[i][j] - toSpare - 1e-4, by[i][j] - toSpare - most, by[i][j]);
                             }
                         }
                         return by;
@@ -961,7 +965,16 @@ namespace qicad::routing {
                 return failBalancing("There isn't room for the wires of the bus to be as long as each other", *measuredOf(balancing->aims)->matching.within,
                                      balancing->best);
             }
-            if (!layout) {
+            // Nor do those of which only some are on something at an end all go as one.
+            const auto isPartlyOn = [&](bool isLast) {
+                std::size_t on = 0;
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto& points = wires->paths[i].points;
+                    on += isOn(i, isLast == (layout->reversed[i] != 0) ? points.front() : points.back());
+                }
+                return on > 0 && on < count;
+            };
+            if (!layout || isPartlyOn(false) || isPartlyOn(true)) {
                 return again();
             }
 
@@ -1099,8 +1112,7 @@ namespace qicad::routing {
         if (!wires) {
             return fail("The trace isn't as wide all along, so its length can't be set");
         }
-        // Only one that it was given meanders for has any to take out.
-        const bool hadAny = made && made->length && wires->straighten(false);
+        const bool hadAny = (matching.length || (made && made->length)) && wires->straighten(false);
         const LaidOutBus unchanged{{}, {}, {}, matching};
         if (!matching.length) {
             return hadAny ? LaidOutBus{wires->paths, {0}, wires->half, matching} : unchanged;
@@ -1110,7 +1122,12 @@ namespace qicad::routing {
             return fail(std::format("The trace is {:.2f} mm long without any serpentines, so it can't be {:g} mm", plain, length), std::ceil(plain * 10 - 1e-6) / 10);
         }
         const std::vector<double>& half = wires->half;
-        const MeanderShape shape = shapeOf(matching.meanders);
+        board::BusMeanders meanders = matching.meanders;
+        if (meanders.mode == board::BusMeanders::Mode::AtError || meanders.mode == board::BusMeanders::Mode::Interleaved) {
+            // There are no others for it to go by.
+            meanders.mode = board::BusMeanders::Mode::Centred;
+        }
+        const MeanderShape shape = shapeOf(meanders);
         if (plain < length - within && shape.longest < shape.shortest(half[0]) - 1e-6) {
             return fail(std::format("Meanders of a trace as wide as this have to be at least {:g} mm long", std::ceil(shape.shortest(half[0]) * 1e3 - 1e-6) / 1e3));
         }

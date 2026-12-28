@@ -234,8 +234,22 @@ namespace qicad::board {
             for (const std::size_t inner : held[n].groups) {
                 self(self, inner);
             }
-            const bool hasOther = held[n].isOther || std::ranges::any_of(held[n].groups, [&](std::size_t inner) { return !isOne[inner]; });
-            std::erase_if(held[n].groups, [&](std::size_t inner) { return !isOne[inner]; });
+            std::vector<std::size_t> groups;
+            bool hasOther = held[n].isOther;
+            for (const std::size_t inner : held[n].groups) {
+                if (isOne[inner]) {
+                    groups.push_back(inner);
+                } else if (!held[inner].isOther && held[inner].traces.size() + held[inner].groups.size() == 1) {
+                    // One with only one left in it is no more than that.
+                    held[n].traces.insert(held[n].traces.end(), held[inner].traces.begin(), held[inner].traces.end());
+                    groups.insert(groups.end(), held[inner].groups.begin(), held[inner].groups.end());
+                } else {
+                    hasOther = true;
+                }
+            }
+            held[n].groups = std::move(groups);
+            held[n].isOther = hasOther;
+            std::ranges::sort(held[n].traces);
             isOne[n] = held[n].traces.size() + held[n].groups.size() > 1 && (!hasOther || qicad::getIf<GroupItem>(&items[candidates[n]])->matching);
         };
         std::vector<TraceGroup> out;
