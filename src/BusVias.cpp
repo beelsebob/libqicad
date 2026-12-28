@@ -79,15 +79,7 @@ namespace qicad::routing {
                 return std::nullopt;
             }
             const ClearanceResolver resolver(trying, context);
-            double holeLimit = 0.25;
-            if (context.project) {
-                if (const auto& settings = context.project->boardSettings(); settings && settings->designSettings && settings->designSettings->rules) {
-                    const auto& limits = settings->designSettings->rules->minLimits;
-                    if (const auto found = limits.find("min_hole_clearance"); found != limits.end()) {
-                        holeLimit = found->second;
-                    }
-                }
-            }
+            const double holeLimit = RuleLimits(context).copperToHole();
             const auto clearance = [&](std::size_t a, std::size_t b, const std::string& on) {
                 const ItemReference one{first + a, std::nullopt}, other{first + b, std::nullopt};
                 const auto found = resolver.clearance(one, other, on);

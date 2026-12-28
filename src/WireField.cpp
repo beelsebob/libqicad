@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
-#include <map>
 #include <ranges>
 #include <utility>
 #include <variant>
@@ -13,6 +12,7 @@
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Geometry/Parallel.hpp"
 #include "QiCad/Project.hpp"
+#include "QiCad/Routing/ViaRoom.hpp"
 
 namespace qicad::routing::detail {
     using customRules::ConstraintType;
@@ -131,18 +131,9 @@ namespace qicad::routing::detail {
         const ClearanceResolver& resolver = *trial.resolver;
         made.width = trial.widths[which];
 
-        std::map<std::string, double> limits;
-        if (context.project) {
-            if (const auto& settings = context.project->boardSettings(); settings && settings->designSettings && settings->designSettings->rules) {
-                limits = settings->designSettings->rules->minLimits;
-            }
-        }
-        const auto limit = [&](const std::string& key, double otherwise) {
-            const auto found = limits.find(key);
-            return found == limits.end() ? otherwise : found->second;
-        };
+        const RuleLimits limits(context);
         const RuleBounds widths = resolver.ruleBounds(ConstraintType::TrackWidth, track, layer);
-        made.least = std::max(widths.min ? widths.min->value : limit("min_track_width", leastTrackWidth), 0.01);
+        made.least = std::max(widths.min ? widths.min->value : limits("min_track_width", leastTrackWidth), 0.01);
         if (widths.opt) {
             made.width = widths.opt->value;
         }
@@ -155,7 +146,7 @@ namespace qicad::routing::detail {
         const auto& items = routed.board->items();
         const auto copperLayers = board->copperLayers();
         // KiCad's way of asking for half the widest line of the edge, which is as far as its middle: these are the lines' own edges.
-        const double edgeLimit = std::max(limit("min_copper_edge_clearance", 0.5), 0.0), holeLimit = limit("min_hole_clearance", 0.25);
+        const double edgeLimit = limits.copperToEdge(), holeLimit = limits.copperToHole();
         std::vector<std::vector<TrackObstacle>> found(items.size()), edges(items.size());
         std::vector<std::vector<Point2d>> joints(items.size());
         const auto isOwn = [&](const std::optional<NetName>& other, const ItemReference& reference) {

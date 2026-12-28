@@ -30,8 +30,10 @@ the `qicad::geo` vectors, lines, boxes and polygons they are built on (and
 matrices to transform them with) in `QiCad/Geometry/`.
 
 `qicad::routing`, in `QiCad/Routing/`, finds ways for tracks and buses round what
-is in the way, and lengthens the wires of a bus to match.  It is plain geometry:
-what is in the way is given to it as a `TrackField`, not as a board.
+is in the way, and lengthens the wires of a bus to match.  That is plain geometry:
+what is in the way is given to it as a `TrackField`, not as a board. `WireRouter`
+does it on a board, by its rules, and tells where on that there is room for vias
+and how big they are (`viaWithRoom`).
 
 There are currently no known parts of any format that the parser cannot
 handle. `qicad::Unrecognized` (`QiCad/Unrecognized.hpp`) is there just in case:

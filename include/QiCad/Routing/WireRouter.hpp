@@ -17,6 +17,7 @@
 #include "QiCad/ProjectContext.hpp"
 #include "QiCad/Routing/BoardObstacles.hpp"
 #include "QiCad/Routing/TrackBus.hpp"
+#include "QiCad/Routing/ViaRoom.hpp"
 
 namespace qicad::routing {
 
@@ -124,6 +125,12 @@ namespace qicad::routing {
         std::function<bool(const Point2d&)> isJoined = nullptr;
     };
 
+    /// A hole that is about to be made, but isn't on the board yet.
+    struct PlacedHole {
+        Point2d point;
+        double drill = 0;
+    };
+
     /// How the wires of a bus end on a row of vias, to go on from those along another layer.
     struct ViaRow {
         /// All of them, from where they start; none if the vias are on what they start from.
@@ -172,6 +179,14 @@ namespace qicad::routing {
         std::shared_ptr<WirePath> path(const WireJoint& joint, const std::string& layer) const;
         /// For the wires of the bus that the net of `joint` is of, each from what is like that near it: null if there are no two.
         std::shared_ptr<WirePath> busPath(const WireJoint& joint, const std::string& layer) const;
+
+        /// How big a via of `net`, empty for none, through the board at `point` is, as its net class and the rules have it; none where there is no room for it, with
+        /// holes at `others` too. One of no net can be on `start`, if on anything.
+        std::optional<ViaSize> viaWithRoom(const std::string& net, const Point2d& point, const std::optional<board::ItemReference>& start = std::nullopt,
+                                           const std::vector<PlacedHole>& others = {}) const;
+        /// A via for each of `nets`, for `viaRow`, as big as those are, with room where there is on the board: that is worked out at once for all near `middle`,
+        /// where the row is asked for. None if it can't be.
+        std::vector<BusVia> viasFor(const std::vector<std::string>& nets, const Point2d& middle) const;
 
         /// Ends the bus that `path`, one of this, finds ways for on `layer` on vias, one of `vias` for each wire: in a row across the way that it goes, slanted, or in
         /// two rows, whichever there is room for nearest to where `request` ends; or on what is there, if that is what its wires end on. `before` are the ways settled
