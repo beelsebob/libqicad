@@ -1838,11 +1838,15 @@ namespace qicad::routing {
                 // Those that are round, on the inside edge; that of a corner with no room for it is no guide.
                 double corners = 0, others = 0;
                 for (std::size_t n = 1; n < count; ++n) {
-                    double least = 1e9;
+                    double least = 1e9, tightest = 1e9, widest = 0;
                     for (std::size_t wire = 0; wire < wires.size(); ++wire) {
-                        least = std::min(least, pathOf(wire).radii[stretches[wire] + n] - half[wire]);
+                        const double radius = pathOf(wire).radii[stretches[wire] + n];
+                        least = std::min(least, radius - half[wire]);
+                        tightest = std::min(tightest, radius);
+                        widest = std::max(widest, radius);
                     }
-                    corners = std::max(corners, least);
+                    // Where each goes round by itself, all are as round as was asked.
+                    corners = std::max(corners, widest - tightest < gridStep ? tightest : least);
                 }
                 for (std::size_t wire = 0; wire < wires.size(); ++wire) {
                     const CornerPath& path = pathOf(wire);

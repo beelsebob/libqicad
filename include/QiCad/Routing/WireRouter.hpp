@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -113,6 +114,26 @@ namespace qicad::routing {
         WireRoutePtr previous = nullptr;
     };
 
+    /// A via that a wire of a bus can have put on it, through the board.
+    struct BusVia {
+        std::string net;
+        double diameter = 0, drill = 0;
+        /// Whether there is room for it at a place, among what is on the board; none for anywhere.
+        std::function<bool(const Point2d&)> hasRoom = nullptr;
+        /// Whether what is at a place already joins the layers there, so that none is needed; none for nowhere.
+        std::function<bool(const Point2d&)> isJoined = nullptr;
+    };
+
+    /// How the wires of a bus end on a row of vias, to go on from those along another layer.
+    struct ViaRow {
+        /// All of them, from where they start; none if the vias are on what they start from.
+        WireRoutes wires;
+        /// Where each one's via is, in the order that they were given; none for one whose wire has ended before there.
+        std::vector<std::optional<Point2d>> places;
+        /// Those that are to be made: the rest have something there that joins the layers.
+        std::vector<char> isNew;
+    };
+
     /// Finds ways for one wire, or for all those of a bus together, on one layer from what they start on. It stays right only while the board does.
     class WirePath {
     public:
@@ -152,7 +173,22 @@ namespace qicad::routing {
         /// For the wires of the bus that the net of `joint` is of, each from what is like that near it: null if there are no two.
         std::shared_ptr<WirePath> busPath(const WireJoint& joint, const std::string& layer) const;
 
+        /// Ends the bus that `path`, one of this, finds ways for on `layer` on vias, one of `vias` for each wire: in a row across the way that it goes, slanted, or in
+        /// two rows, whichever there is room for nearest to where `request` ends; or on what is there, if that is what its wires end on. `before` are the ways settled
+        /// on, that `request` goes on from. Their holes are `holesApart` at the least. None if there is no room.
+        std::optional<ViaRow> viaRow(WirePath& path, const std::string& layer, const WireRoutes& before, const WireRequest& request,
+                                     const std::vector<BusVia>& vias, double holesApart) const;
+        /// The board with those of `vias` that `row` has as new on it, and its wires, for a router that finds what goes on from there. Null if it can't be made.
+        std::shared_ptr<const Board> boardWith(const std::vector<BusVia>& vias, const ViaRow& row) const;
+        /// For a bus that goes on along `layer` from `row` of `vias`, which the board has on it: past the parts that `made`, all its wires so far, start or end on.
+        /// Null if there are no two, or its first via isn't on that layer.
+        std::shared_ptr<WirePath> busPath(const std::vector<BusVia>& vias, const ViaRow& row, const WireRoutes& made, const std::string& layer) const;
+
     private:
+        /// For a bus from `joints`, one for each of `nets`, that has `joint` on it, ending on no part with a pad at any of `left`.
+        std::shared_ptr<WirePath> busPath(const std::vector<std::string>& nets, const std::vector<Point2d>& joints, const WireJoint& joint,
+                                          const std::string& layer, const std::vector<Point2d>& left) const;
+
         std::shared_ptr<const ProjectContext> _context;
         std::shared_ptr<const RoutedBoard> _board;
     };

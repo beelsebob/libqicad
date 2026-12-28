@@ -578,8 +578,14 @@ namespace qicad::routing {
                     const auto plain = ways;
                     const auto balanced = [&](double within, const std::function<bool()>& isMoot) -> std::optional<std::vector<CornerPath>> {
                         auto made = plain;
-                        if (balance(made, half, apart, within, shape, isBack, isFromEnd, clearings, *path.spine, !given, isMoot) ||
-                            (apart != *rules && balance(made, half, *rules, within, shape, isBack, isFromEnd, clearings, *path.spine, false, isMoot))) {
+                        const auto isDone = [&](const std::vector<std::vector<double>>& by, bool canOpen) {
+                            return balance(made, half, by, within, shape, isBack, isFromEnd, clearings, *path.spine, canOpen, isMoot);
+                        };
+                        // Those further apart than they have to be have room between them for meanders, before they need go any further for that.
+                        if (apart != *rules && (isDone(apart, false) || isDone(*rules, false))) {
+                            return made;
+                        }
+                        if ((apart == *rules || !given) && isDone(apart, !given)) {
                             return made;
                         }
                         return std::nullopt;
@@ -811,30 +817,57 @@ namespace qicad::routing {
             start->end = BusEnd{spine.front(), first, spine.front(), std::vector<std::vector<Point2d>>(count)};
             std::shared_ptr<const BusEnd> end;
             const bool startsFree = std::ranges::all_of(starts, isNone), endsFree = std::ranges::all_of(ends, isNone);
+            // Out from what they are on at one end, about where the bus is there; or where it goes along a row of those, each turning into its lane beside it, else
+            // as near the row as there is room for.
+            const auto come = [&](const auto& joints, const Vector2d& way, const Point2d& line, bool isLast, bool isStraight) {
+                Gathering how{.isTrial = path.isMoot != nullptr,
+                              .isLast = isLast,
+                              .isSquare = layout->isSquare,
+                              .radius = radius,
+                              .line = line,
+                              .isStraight = isStraight};
+                auto found = gather(joints, lanes, way, how, clearings, *path.spine);
+                how.isBesideRow = true;
+                if (!found) {
+                    found = gather(joints, lanes, way, how, clearings, *path.spine);
+                }
+                if (!found && spine.size() > 2) {
+                    how.line = std::nullopt;
+                    found = gather(joints, lanes, way, how, clearings, *path.spine);
+                }
+                return found;
+            };
+            const auto cross = [](const Vector2d& a, const Vector2d& b) {
+                return a.x() * b.y() - a.y() * b.x();
+            };
+            // Has the stretch of it between `end`, which goes `way`, and `corner` in line with `middle`.
+            const auto bringTo = [&](std::size_t end, std::size_t corner, std::size_t after, const Vector2d& way, const Point2d& middle) {
+                if (spine.size() > 2 && std::abs(cross(way, middle - spine[corner])) > 1e-6) {
+                    const Vector2d on = wayTo(spine[corner], spine[after]);
+                    spine[corner] = spine[corner] + on * (cross(middle - spine[corner], way) / cross(on, way));
+                }
+                spine[end] = middle;
+            };
             // Of those that don't reach what they are on by one jog each, any way that they can.
             for (const bool isStraight : {true, false}) {
-                const Gathering how{
-                    .isTrial = path.isMoot != nullptr, .isSquare = layout->isSquare, .radius = radius, .line = spine[0], .isStraight = isStraight};
+                spine = layout->spine;
                 if (!startsFree) {
-                    auto found = gather(starts, lanes, first, how, clearings, *path.spine);
+                    auto found = come(starts, first, spine.front(), false, isStraight);
                     if (!found) {
                         continue;
                     }
                     start->end = std::move(*found);
                 }
                 if (!endsFree) {
-                    Gathering there = how;
-                    there.isLast = true;
-                    there.line = spine.back();
-                    auto found = gather(ends, lanes, last * -1.0, there, clearings, *path.spine);
+                    auto found = come(ends, last * -1.0, spine.back(), true, isStraight);
                     if (!found) {
                         continue;
                     }
                     end = std::make_shared<const BusEnd>(std::move(*found));
                 }
-                spine.front() = start->end.middle;
+                bringTo(0, 1, 2, first, start->end.middle);
                 if (end) {
-                    spine.back() = end->middle;
+                    bringTo(spine.size() - 1, spine.size() - 2, spine.size() - 3, last, end->middle);
                 }
                 // They come together before it turns, and before they go apart again.
                 if ((spine[1] - spine[0]).dot(first) < 1e-3 || (spine.back() - spine[spine.size() - 2]).dot(last) < 1e-3) {

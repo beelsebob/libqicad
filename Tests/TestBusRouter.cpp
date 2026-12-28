@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -230,6 +231,82 @@ namespace {
             all.push_back(way.flattened(1e-3));
         }
         return all;
+    }
+
+    /// Vias 0.6 wide for the nets of `data(count)`, with room only where `hasRoom` says.
+    std::vector<BusVia> viasOf(std::size_t count, const std::function<bool(const Point2d&)>& hasRoom = nullptr) {
+        std::vector<BusVia> vias;
+        for (const std::string& net : data(static_cast<int>(count))) {
+            vias.push_back({net, 0.6, 0.3, hasRoom, nullptr});
+        }
+        return vias;
+    }
+
+    /// That the wires of `row` each end on their via, clear of the others and of the other wires, and that the vias are far enough apart.
+    void checkRow(const ViaRow& row, const std::vector<BusVia>& vias) {
+        REQUIRE(row.places.size() == vias.size());
+        REQUIRE(row.wires.size() == vias.size());
+        std::vector<std::vector<Point2d>> shown;
+        double leastToVia = std::numeric_limits<double>::infinity(), leastOfVias = leastToVia;
+        for (const auto& wire : row.wires) {
+            shown.push_back(wire->shownPoints());
+            for (std::size_t j = 0; j < vias.size(); ++j) {
+                REQUIRE(row.places[j]);
+                if (vias[j].net == wire->net) {
+                    CHECK(isAt(shown.back().back(), row.places[j]->x(), row.places[j]->y()));
+                    continue;
+                }
+                for (std::size_t k = 1; k < shown.back().size(); ++k) {
+                    leastToVia = std::min(leastToVia, leastBetween(*row.places[j], shown.back()[k - 1], shown.back()[k]));
+                }
+            }
+        }
+        for (std::size_t i = 0; i < vias.size(); ++i) {
+            for (std::size_t j = 0; j < i; ++j) {
+                leastOfVias = std::min(leastOfVias, std::hypot(row.places[i]->x() - row.places[j]->x(), row.places[i]->y() - row.places[j]->y()));
+            }
+        }
+        CHECK(leastOfVias > 0.8 - 1e-6);
+        CHECK(leastToVia > 0.3 + 0.2 + 0.1 - 3e-3);
+        CHECK(leastApart(shown, 0.2) > 0.2 - 3e-3);
+    }
+
+    /// What finds ways on the board that `router` is of, once `row` is on it.
+    WireRouter routerWith(const std::shared_ptr<const ProjectContext>& context, const WireRouter& router, const std::vector<BusVia>& vias, const ViaRow& row) {
+        auto board = router.boardWith(vias, row);
+        REQUIRE(board);
+        return {context, routed(*context, std::move(board))};
+    }
+
+    /// That a bus goes from `row` along `layer` to `end`, clear of the vias; its wires.
+    WireRoutes checkOnward(const std::shared_ptr<const ProjectContext>& context, const WireRouter& router, const std::vector<BusVia>& vias, const ViaRow& row,
+                           const WireRoutes& made, const std::string& layer, const Point2d& end) {
+        const auto path = routerWith(context, router, vias, row).busPath(vias, row, made, layer);
+        REQUIRE(path);
+        CHECK(path->nets().size() == vias.size());
+        const auto route = path->route({.start = *row.places[0], .end = end, .tolerance = 0.5});
+        CHECK(route->arrives);
+        const auto wires = path->finished({route});
+        REQUIRE(wires);
+        REQUIRE(wires->size() == vias.size());
+        std::vector<std::vector<Point2d>> shown;
+        double least = std::numeric_limits<double>::infinity();
+        for (const auto& wire : *wires) {
+            CHECK(wire->layer == layer);
+            shown.push_back(wire->shownPoints());
+            for (std::size_t j = 0; j < vias.size(); ++j) {
+                if (vias[j].net == wire->net) {
+                    CHECK(isAt(shown.back().front(), row.places[j]->x(), row.places[j]->y()));
+                    continue;
+                }
+                for (std::size_t k = 1; k < shown.back().size(); ++k) {
+                    least = std::min(least, leastBetween(*row.places[j], shown.back()[k - 1], shown.back()[k]));
+                }
+            }
+        }
+        CHECK(least > 0.3 + 0.2 + 0.1 - 3e-3);
+        CHECK(leastApart(shown, 0.2) > 0.2 - 3e-3);
+        return *wires;
     }
 
 }  // namespace
@@ -480,6 +557,73 @@ TEST_CASE("bus router: a bus is laid out again with a change made to it") {
     CHECK(!drawn.with({.what = BusChange::What::Spacing, .value = 9}));
 }
 
+TEST_CASE("bus router: a bus that goes along the rows it leaves and comes to is round all along, and stays so when laid out again") {
+    const auto context = rules();
+    const auto nets = data(8);
+    /// The wires drawn from the row at x = 115 by `clicks`.
+    const auto drawn = [&](const std::shared_ptr<const RoutedBoard>& board, const std::vector<Point2d>& clicks, WireCorners corners) {
+        const WireRouter router(context, board);
+        const auto joint = router.jointNear({115, 110 + viaPitch * 3}, 0.1, {"F.Cu"});
+        REQUIRE(joint);
+        const auto path = router.busPath(*joint, "F.Cu");
+        REQUIRE(path);
+        WireRoutes routes;
+        for (const Point2d& click : clicks) {
+            const WireRoutePtr after = routes.empty() ? nullptr : routes.back();
+            routes.push_back(
+                path->route({.start = after ? after->points.back() : joint->point, .after = after, .end = click, .tolerance = 0.5, .corners = corners}));
+        }
+        const auto wires = path->finished(routes);
+        REQUIRE(wires);
+        REQUIRE(wires->size() == nets.size());
+        std::vector<CornerPath> ways;
+        for (const auto& wire : *wires) {
+            REQUIRE(wire->path);
+            ways.push_back(*wire->path);
+        }
+        return ways;
+    };
+    const auto checkRound = [](const std::vector<CornerPath>& ways) {
+        for (const CornerPath& way : ways) {
+            CHECK(std::ranges::all_of(std::views::iota(std::size_t(1), way.points.size() - 1), [&](std::size_t i) { return way.radii[i] > 0.15; }));
+        }
+    };
+    const auto one = boardWith(*context, viaColumn({115, 110}, 8));
+    for (const WireCorners corners : {WireCorners::SquareRound, WireCorners::SlantedRound}) {
+        for (const Point2d& to : {Point2d(137, 150), Point2d(137, 105)}) {
+            checkRound(drawn(one, {to}, corners));
+        }
+    }
+
+    const auto empty = boardWith(*context, viaColumn({115, 110}, 8) + viaColumn({150, 125}, 8));
+    const auto ways = drawn(empty, {{132, 119}, {150, 125 + viaPitch * 3}}, WireCorners::SquareRound);
+    checkRound(ways);
+    const auto board = withBus(*context, *empty, ways, nets, std::vector<double>(8, 0.1));
+    const auto& items = board->board->items();
+    const auto with = [&](const BusChange& change) {
+        return layOutBus(qicad::board::traces(items), items, change, [&](const std::string& layer, const std::vector<std::string>& of) {
+            return std::make_shared<const BusGround>(layer, of, context, [&] { return empty; });
+        });
+    };
+    for (const double radius : {1.0, 2.0}) {
+        const auto laid = with({.what = BusChange::What::CornerRadius, .value = radius});
+        REQUIRE(laid);
+        checkRound(laid->ways);
+        const auto layout = layoutOf(laid->ways, laid->half);
+        REQUIRE(layout);
+        CHECK(std::abs(layout->radius - radius) < 0.02);
+        // The outermost goes further round than the innermost, for them to stay side by side.
+        CHECK(std::ranges::any_of(laid->ways, [&](const CornerPath& way) { return std::ranges::max(way.radii) > radius + 2; }));
+    }
+    // With no room for that, each goes round by itself.
+    for (const double gap : {0.45, 1.5}) {
+        const auto laid = with({.what = BusChange::What::Spacing, .value = gap});
+        REQUIRE(laid);
+        checkApart(*laid, gap);
+        CHECK(leastApart(flat(*laid), 0.2) > 0.2 - 3e-3);
+    }
+}
+
 TEST_CASE("bus router: a bus that some wires leave is laid out again") {
     // Half of its wires end on a part, and the others go on past it and stop on nothing: their ways are found again as if they were being drawn, which looks for
     // what is where they are to end.
@@ -610,4 +754,128 @@ TEST_CASE("bus router: a net put in a bus gets the wire that it has, or a new on
     REQUIRE(!twice);
     CHECK(twice.error() == "The bus already has a wire of Data1");
     CHECK(!wireForBus("Nothing", traces, board, context));
+}
+
+TEST_CASE("bus router: a bus goes on along another layer from a row of vias") {
+    const auto context = rules();
+    const auto nets = data(8);
+    const auto board = boardWith(*context, column({110, 120}, 1.27, nets));
+    const WireRouter router(context, board);
+    const auto joint = router.jointNear({110, 120}, 0.1, {"F.Cu"});
+    REQUIRE(joint);
+    const auto path = router.busPath(*joint, "F.Cu");
+    REQUIRE(path);
+    const auto vias = viasOf(8);
+    for (const auto corners : {WireCorners::Slanted, WireCorners::SquareRound}) {
+        const auto row = router.viaRow(*path, "F.Cu", {}, {.start = joint->point, .end = {130, 125}, .tolerance = 0.5, .corners = corners}, vias, 0.25);
+        REQUIRE(row);
+        CHECK(std::ranges::all_of(row->isNew, [](char each) { return each != 0; }));
+        checkRow(*row, vias);
+        // About where it was asked for.
+        CHECK(std::ranges::all_of(row->places, [](const auto& place) { return std::hypot(place->x() - 130, place->y() - 125) < 5; }));
+        checkOnward(context, router, vias, *row, row->wires, "B.Cu", {150, 125});
+        checkOnward(context, router, vias, *row, row->wires, "B.Cu", {130, 150});
+        // Back past what it started from, over there.
+        checkOnward(context, router, vias, *row, row->wires, "B.Cu", {103, 125});
+    }
+}
+
+TEST_CASE("bus router: vias go on from the clicks before them, and past vias that are there") {
+    const auto context = rules();
+    const auto nets = data(8);
+    const auto board =
+        boardWith(*context, column({110, 120}, 1.27, nets) +
+                                std::format("(via (at 118 124.6) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"X\") (uuid \"{}\"))\n", uuid()));
+    const WireRouter router(context, board);
+    const auto joint = router.jointNear({110, 120}, 0.1, {"F.Cu"});
+    REQUIRE(joint);
+    const auto path = router.busPath(*joint, "F.Cu");
+    REQUIRE(path);
+    const auto vias = viasOf(8);
+    const auto first = path->route({.start = joint->point, .end = {125, 124.5}, .tolerance = 0.5});
+    REQUIRE(first->arrives);
+    // On from the click, and at it.
+    for (const Point2d& end : {Point2d(125, 140), Point2d(138, 124.5), first->points.back()}) {
+        const auto row = router.viaRow(*path, "F.Cu", {first}, {.start = first->points.back(), .end = end, .tolerance = 0.5}, vias, 0.25);
+        REQUIRE(row);
+        checkRow(*row, vias);
+        checkOnward(context, router, vias, *row, row->wires, "B.Cu", {150, 150});
+    }
+}
+
+TEST_CASE("bus router: vias go where there is room for them") {
+    const auto context = rules();
+    const auto nets = data(8);
+    const auto board = boardWith(*context, column({110, 120}, 0.5, nets));
+    const WireRouter router(context, board);
+    const auto joint = router.jointNear({110, 120}, 0.1, {"F.Cu"});
+    REQUIRE(joint);
+    const auto path = router.busPath(*joint, "F.Cu");
+    REQUIRE(path);
+    const WireRequest request{.start = joint->point, .end = {130, 121.75}, .tolerance = 0.5};
+    // In a strip that a straight row across it, 5.6 long, doesn't fit in.
+    const auto isInStrip = [](const Point2d& at) {
+        return std::abs(at.y() - 121.75) < 2.4;
+    };
+    const auto narrow = viasOf(8, isInStrip);
+    const auto row = router.viaRow(*path, "F.Cu", {}, request, narrow, 0.25);
+    REQUIRE(row);
+    checkRow(*row, narrow);
+    CHECK(std::ranges::all_of(row->places, [&](const auto& place) { return isInStrip(*place); }));
+    checkOnward(context, router, narrow, *row, row->wires, "B.Cu", {150, 121.75});
+    // Past something there.
+    const auto isPast = [](const Point2d& at) {
+        return at.x() > 132;
+    };
+    const auto further = viasOf(8, isPast);
+    const auto past = router.viaRow(*path, "F.Cu", {}, request, further, 0.25);
+    REQUIRE(past);
+    checkRow(*past, further);
+    CHECK(std::ranges::all_of(past->places, [&](const auto& place) { return isPast(*place); }));
+    // Nowhere.
+    CHECK(!router.viaRow(*path, "F.Cu", {}, request, viasOf(8, [](const Point2d&) { return false; }), 0.25));
+    // Far enough apart for their holes.
+    const auto apart = router.viaRow(*path, "F.Cu", {}, request, viasOf(8), 1);
+    REQUIRE(apart);
+    CHECK(std::hypot(apart->places[0]->x() - apart->places[1]->x(), apart->places[0]->y() - apart->places[1]->y()) > 1.3 - 1e-6);
+}
+
+TEST_CASE("bus router: a bus changes layers on the vias that it ends on or starts from, and back again") {
+    const auto context = rules();
+    const auto nets = data(8);
+    const auto board = boardWith(*context, column({110, 120}, 1.27, nets) + viaColumn({130, 116}, 8));
+    const WireRouter router(context, board);
+    const auto joint = router.jointNear({110, 120}, 0.1, {"F.Cu"});
+    REQUIRE(joint);
+    const auto path = router.busPath(*joint, "F.Cu");
+    REQUIRE(path);
+    auto vias = viasOf(8, [](const Point2d&) { return false; });
+    // There is no room for vias on the pads, nor anything that joins their layers.
+    const WireRequest there{.start = joint->point, .end = joint->point};
+    CHECK(!router.viaRow(*path, "F.Cu", {}, there, vias, 0.25));
+    const auto onPads = router.viaRow(*path, "F.Cu", {}, there, viasOf(8), 0.25);
+    REQUIRE(onPads);
+    CHECK(onPads->wires.empty());
+    CHECK(isAt(*onPads->places[7], 110, 120 + 7 * 1.27));
+    checkOnward(context, router, viasOf(8), *onPads, {}, "B.Cu", {120, 140});
+    for (BusVia& via : vias) {
+        via.isJoined = [](const Point2d& at) {
+            return std::abs(at.x() - 130) < 1e-6;
+        };
+    }
+    const auto row = router.viaRow(*path, "F.Cu", {}, {.start = joint->point, .end = {130, 116}, .tolerance = 0.5}, vias, 0.25);
+    REQUIRE(row);
+    CHECK(std::ranges::none_of(row->isNew, [](char each) { return each != 0; }));
+    CHECK(isAt(*row->places[7], 130, 116 + 7 * viaPitch));
+    // On the other side, then up through more to the first, and across the wires' own way there.
+    const WireRouter beyond = routerWith(context, router, vias, *row);
+    const auto over = beyond.busPath(vias, *row, row->wires, "B.Cu");
+    REQUIRE(over);
+    const auto more = viasOf(8);
+    const auto up = beyond.viaRow(*over, "B.Cu", {}, {.start = *row->places[0], .end = {145, 125}, .tolerance = 0.5}, more, 0.25);
+    REQUIRE(up);
+    checkRow(*up, more);
+    WireRoutes made = row->wires;
+    made.insert(made.end(), up->wires.begin(), up->wires.end());
+    checkOnward(context, beyond, more, *up, made, "F.Cu", {145, 150});
 }

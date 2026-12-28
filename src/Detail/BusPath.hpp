@@ -67,6 +67,20 @@ namespace qicad::routing::detail {
     std::vector<std::optional<Point2d>> jointsNear(const RoutedBoard& routed, const Point2d& point, const std::vector<std::string>& nets,
                                                    const WireJoint& joint, const std::string& layer);
 
+    /// What is to be known of the vias that a bus ends on.
+    struct ViaGaps {
+        /// Each one's net, and how far it is to its edge.
+        std::vector<std::string> nets;
+        std::vector<double> half;
+        /// How far apart the middles of each two have to be.
+        std::vector<std::vector<double>> apart;
+        /// How far from the edge of each the wire of each net is to be, by the wire and then the via.
+        std::vector<std::vector<double>> wire;
+
+        /// Which is of `net`; as many as there are if none is.
+        std::size_t of(const std::string& net) const;
+    };
+
     /// Finds ways for the middle of a bus, and makes those of its wires, side by side about it.
     class BusPath : public WirePath {
     public:
@@ -116,11 +130,23 @@ namespace qicad::routing::detail {
         std::optional<WireRoutes> wiresTo(const std::vector<std::optional<Point2d>>& ends, const Point2d& target, std::vector<Point2d> guide,
                                           WireCorners corners);
 
+        /// Its wires, from the first of `before` on, ending on vias near where `request` ends, and where each of those is.
+        std::optional<ViaRow> viaRow(const WireRoutes& before, const WireRequest& request, const std::vector<BusVia>& vias, const ViaGaps& gaps);
+
     protected:
         WireRoutePtr routeFrom(const WireRequest& request) override;
 
     private:
         using NewRoute = std::shared_ptr<WireRoute>;
+        using Places = std::vector<std::optional<Point2d>>;
+        /// What finds the same ways as others, but ending on some vias, by what those are.
+        using Endings = std::map<const BusPath*, std::shared_ptr<BusPath>>;
+
+        std::shared_ptr<BusPath> endingOn(const Places& places, const ViaGaps& gaps);
+        static WireRoutePtr endingOn(const WireRoutePtr& route, BusPath& from, BusPath& to, const Places& places, const ViaGaps& gaps, Endings& made);
+        WireRoutePtr wayOnto(const WireRoutePtr& like, BusPath& from, const WireRequest& request, const Places& places, const ViaGaps& gaps);
+        std::vector<Places> viaPlaces(const WireRoutes& before, const WireRoutePtr& route, const WireRequest& request, const std::vector<BusVia>& vias,
+                                      const ViaGaps& gaps);
 
         NewRoute newRoute(std::vector<Point2d> points, bool arrives, std::size_t settled, WireCorners corners) const;
         double radiusFor(WireCorners corners) const;
@@ -174,9 +200,22 @@ namespace qicad::routing::detail {
             AsItGoes
         };
 
+        /// How the corners of a whole bus are round.
+        enum class Corners {
+            /// As Shared, but for those that would leave the innermost of its wires hardly round, where each goes round by itself.
+            EachWhereTight,
+            /// About one centre, leaving room for its wires to turn into and out of their lanes.
+            Shared,
+            /// About one centre, with all the room there is between where it starts and ends, which may leave none for those.
+            WholeFirst
+        };
+
         std::optional<BusCourse> turnedAtOnce(const BusCourse& course, const BusStart& start, bool isLast, Beside where, bool isPast,
                                               WireCorners corners) const;
+        bool leaveRoomToTurn(CornerPath& spine, const BusCourse& course, const BusLanes& lanes, bool isEndRound, const TrackField& room) const;
         std::optional<WireRoutes> laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room) const;
+        std::optional<WireRoutes> laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room,
+                                            Corners how, bool& isTight) const;
 
         /// What tells it from any other.
         std::uint64_t _id;
