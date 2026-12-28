@@ -435,17 +435,25 @@ namespace qicad::routing {
             return nullptr;
         }
         const std::vector<std::string> nets = busNets(joint.net);
-        const bool isPair = nets.size() == 2 && !std::isdigit(static_cast<unsigned char>(nets[0].back()));
         auto joints = jointsNear(*_board, joint.point, nets, joint, layer);
         leaveOutConnected(*_board, joints, nets, joint, layer);
-        BusPath::Wires wires{.layer = layer, .net = joint.net, .start = joint.point, .router = *this, .board = _board};
+        std::vector<std::string> own;
+        std::vector<Point2d> starts;
         for (std::size_t i = 0; i < nets.size(); ++i) {
-            if (!joints[i]) {
-                continue;
+            if (joints[i]) {
+                own.push_back(nets[i]);
+                starts.push_back(*joints[i]);
             }
-            wires.nets.push_back(nets[i]);
-            wires.joints.push_back(*joints[i]);
         }
+        return busPath(own, starts, joint, layer, {});
+    }
+
+    std::shared_ptr<WirePath> WireRouter::busPath(const std::vector<std::string>& nets, const std::vector<Point2d>& joints, const WireJoint& joint,
+                                                  const std::string& layer, const std::vector<Point2d>& left) const {
+        // Of all there could be of it, not only those that are.
+        const std::vector<std::string> all = busNets(joint.net);
+        const bool isPair = all.size() == 2 && !std::isdigit(static_cast<unsigned char>(all[0].back()));
+        BusPath::Wires wires{.layer = layer, .net = joint.net, .nets = nets, .joints = joints, .start = joint.point, .router = *this, .board = _board};
         if (wires.nets.size() < 2) {
             return nullptr;
         }
@@ -479,6 +487,12 @@ namespace qicad::routing {
         }
         wires.lanes.apart = std::move(*gaps);
         wires.parts = partsWith(*_board, wires.nets, joint.reference.item, layer);
+        std::erase_if(wires.parts, [&](const BusPart& part) {
+            return std::ranges::any_of(part.pads, [&](const auto& pads) {
+                return std::ranges::any_of(
+                    pads, [&](const Point2d& pad) { return std::ranges::any_of(left, [&](const Point2d& each) { return lengthOf(each - pad) < 1e-3; }); });
+            });
+        });
         return std::make_shared<BusPath>(std::move(wires));
     }
 

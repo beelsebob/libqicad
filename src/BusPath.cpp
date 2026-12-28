@@ -2215,25 +2215,180 @@ namespace qicad::routing::detail {
         return turned;
     }
 
+    /// Has the first and last corners of `spine`, round for the bus as a whole, no wider than leaves each of its wires room to turn round out of its lane before
+    /// them, as roundly as the innermost goes round those: else the last to come in beside a row would have to turn there sharply. Whether they all have.
+    bool BusPath::leaveRoomToTurn(CornerPath& spine, const BusCourse& course, const BusLanes& lanes, bool isEndRound, const TrackField& room) const {
+        if (spine.points.size() < 3) {
+            return true;
+        }
+        bool isRoom = true;
+        const auto cross = [](const Vector2d& a, const Vector2d& b) {
+            return a.x() * b.y() - a.y() * b.x();
+        };
+        const auto wayTo = [](const Point2d& from, const Point2d& to) {
+            return (to - from) * (1 / lengthOf(to - from));
+        };
+        // For each millimetre of the radius of a corner, how far before it that starts.
+        const auto tangentOf = [&](const Vector2d& in, const Vector2d& out) {
+            return std::abs(cross(in, out)) / (1 + in.dot(out));
+        };
+        const double reach = lanes.reach();
+        for (const bool isLast : {false, true}) {
+            const WireWays& fans = isLast ? course.endFans : course.startFans;
+            if (fans.size() != lanes.count()) {
+                continue;
+            }
+            const double widest = (isLast ? isEndRound : course.isStartRound) ? radiusFor(WireCorners::SquareRound) : 0;
+            const std::size_t end = isLast ? spine.points.size() - 1 : 0, at = isLast ? end - 1 : 1, after = isLast ? at - 1 : 2;
+            const double radius = spine.radii[at];
+            if (radius <= reach) {
+                continue;
+            }
+            // Out from the row.
+            const Vector2d way = wayTo(spine.points[end], spine.points[at]), on = wayTo(spine.points[at], spine.points[after]);
+            const double tangent = tangentOf(way, on), side = cross(way, on) > 0 ? 1 : -1;
+            const Vector2d aside(-way.y(), way.x());
+            double innermost = 0;
+            std::vector<double> inwards;
+            for (const double offset : lanes.offsets) {
+                inwards.push_back((isLast ? -offset : offset) * side);
+                innermost = std::max(innermost, inwards.back());
+            }
+            double most = radius;
+            for (std::size_t i = 0; i < fans.size(); ++i) {
+                const auto& fan = fans[i];
+                if (fan.empty()) {
+                    continue;
+                }
+                // Where it turns into its lane, or else starts, and how round it can be there.
+                std::size_t turn = 0;
+                double own = 0, before = 0;
+                for (std::size_t j = fan.size(); turn == 0 && j-- > 1;) {
+                    const double size = lengthOf(fan[j] - fan[j - 1]);
+                    if (size > 1e-6 && std::abs(cross(wayTo(fan[j - 1], fan[j]), way)) > 1e-3) {
+                        turn = j;
+                        own = tangentOf(wayTo(fan[j - 1], fan[j]), way);
+                        before = std::min(widest, (j > 1 ? size / 2 : size) / own);
+                    }
+                }
+                const Point2d corner = spine.points[at] + aside * (inwards[i] * side) + way * (inwards[i] * -tangent);
+                const double length = way.dot(corner - fan[turn]);
+                double fits = (length - before * own) / tangent + inwards[i];
+                if (fits - innermost < before) {
+                    fits = (length + inwards[i] * tangent + innermost * own) / (tangent + own);
+                }
+                most = std::min(most, fits);
+            }
+            if (most >= radius - 1e-9) {
+                continue;
+            }
+            if (most <= innermost + 0.01) {
+                isRoom = false;
+                continue;
+            }
+            CornerPath tighter = spine;
+            std::vector<char> only(spine.points.size(), 0);
+            only[at] = 1;
+            roundCorners(tighter, only, most, 0, reach, room);
+            if (tighter.radii[at] > innermost) {
+                spine = std::move(tighter);
+            } else {
+                isRoom = false;
+            }
+        }
+        return isRoom;
+    }
+
     /// The wires of a bus along `course`, as `last` ends, its corners round where the whole of it has room in `room`; none if there isn't room for the wires.
     std::optional<WireRoutes> BusPath::laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room) const {
+        bool isTight = false;
+        auto wires = laidAlong(course, start, last, room, Corners::Shared, isTight);
+        if (!wires) {
+            wires = laidAlong(course, start, last, room, Corners::WholeFirst, isTight);
+        }
+        // Each by itself only where they can go together too: the bus may be gone on with from here, and there might be no room for that otherwise.
+        if (wires && isTight) {
+            if (auto each = laidAlong(course, start, last, room, Corners::EachWhereTight, isTight)) {
+                return each;
+            }
+        }
+        return wires;
+    }
+
+    /// As that, its corners only as `how` has them. `isTight` is set if the innermost of its wires goes hardly round any of them that is about one centre.
+    std::optional<WireRoutes> BusPath::laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room,
+                                                 Corners how, bool& isTight) const {
         const BusLanes& lanes = start.lanes;
         CornerPath spine = course.spine;
-        const std::vector<char>& curved = course.curved;
+        std::vector<char> curved = course.curved;
         const double reach = lanes.reach(), widest = std::ranges::max(lanes.half) * 2;
         // About the same centres, so that they stay as far apart; so none is so tight that the innermost has none.
         const double most = _radius.value_or(std::max(widest * curveWidths, leastCurve)) + reach;
+        // Its wires can go straight on from where it starts and ends, to where the first of them turns off: its corners there have that room too, if each wire has.
+        const auto roundOff = [&](CornerPath& path, const std::vector<char>& wanted) {
+            // Those that each go their own way are in no lanes.
+            if (start.isWhole || path.points.size() < 3 || how == Corners::WholeFirst) {
+                roundCorners(path, wanted, most, reach, reach, room);
+                return;
+            }
+            CornerPath longer = path;
+            bool isLonger = false;
+            for (const bool isLast : {false, true}) {
+                const WireWays& fans = isLast ? course.endFans : course.startFans;
+                Point2d& end = isLast ? longer.points.back() : longer.points.front();
+                const Point2d& next = isLast ? path.points[path.points.size() - 2] : path.points[1];
+                const Vector2d out = (end - next) * (1 / lengthOf(end - next));
+                double further = 0;
+                for (const auto& fan : fans) {
+                    if (!fan.empty()) {
+                        further = std::max(further, out.dot(fan.front() - end));
+                    }
+                }
+                end = end + out * further;
+                isLonger = isLonger || further > 0;
+            }
+            if (isLonger) {
+                roundCorners(longer, wanted, most, reach, reach, room);
+                longer.points.front() = path.points.front();
+                longer.points.back() = path.points.back();
+                if (leaveRoomToTurn(longer, course, lanes, isRound(last.corners), room)) {
+                    path = std::move(longer);
+                    return;
+                }
+            }
+            roundCorners(path, wanted, most, reach, reach, room);
+            leaveRoomToTurn(path, course, lanes, isRound(last.corners), room);
+        };
         CornerPath joined = spine;
         std::vector<char> joinedCurved = curved;
         joinCorners(joined, joinedCurved, reach);
-        roundCorners(joined, joinedCurved, most, reach, reach, room);
+        roundOff(joined, joinedCurved);
         // Those joined have to be round, or go further than the way found.
         if (joined.points.size() < spine.points.size() && std::ranges::all_of(std::views::iota(std::size_t(1), joined.points.size() - 1), [&](std::size_t i) {
                 return joined.radii[i] > 0 || std::ranges::find(spine.points, joined.points[i]) != spine.points.end();
             })) {
             spine = std::move(joined);
+            curved = std::move(joinedCurved);
         } else {
-            roundCorners(spine, curved, most, reach, reach, room);
+            roundOff(spine, curved);
+        }
+        // Where the innermost would hardly be round, there being no room for the outermost to go as far round as that takes, each goes round by itself.
+        const double widestOfEach = radiusFor(WireCorners::SquareRound);
+        std::vector<char> isEachRound(spine.points.size(), 0);
+        for (std::size_t i = 1; i + 1 < spine.points.size() && !start.isWhole; ++i) {
+            const Vector2d in = spine.points[i] - spine.points[i - 1], out = spine.points[i + 1] - spine.points[i];
+            const double side = in.x() * out.y() - in.y() * out.x() > 0 ? 1 : -1;
+            double innermost = 0;
+            for (const double offset : lanes.offsets) {
+                innermost = std::max(innermost, offset * side);
+            }
+            if (curved[i] && spine.radii[i] - innermost < widestOfEach / 2) {
+                isTight = true;
+                if (how == Corners::EachWhereTight) {
+                    spine.radii[i] = 0;
+                    isEachRound[i] = 1;
+                }
+            }
         }
 
         std::vector<CornerPath> wires;
@@ -2247,6 +2402,8 @@ namespace qicad::routing::detail {
             std::vector<char> round;
             const auto add = [&](const Point2d& point, double radius, bool isRound) {
                 if (!wire.points.empty() && lengthOf(point - wire.points.back()) <= 1e-6) {
+                    // Where it leaves its lane right at the end of that, it turns there all the same.
+                    round.back() = static_cast<char>(round.back() || isRound);
                     return;
                 }
                 wire.points.push_back(point);
@@ -2257,7 +2414,7 @@ namespace qicad::routing::detail {
                 add(point, 0, course.isStartRound);
             }
             for (std::size_t j = 0; j < lane->points.size(); ++j) {
-                add(lane->points[j], lane->radii[j], false);
+                add(lane->points[j], lane->radii[j], lane->points.size() == isEachRound.size() && isEachRound[j]);
             }
             if (!course.endFans.empty() && !course.endFans[i].empty()) {
                 for (const Point2d& point : course.endFans[i] | std::views::reverse) {
