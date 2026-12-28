@@ -1813,6 +1813,21 @@ namespace qicad {
         /// layer takes in only the zones on it.  Nothing else that is not an item
         /// affects a fill but through text.
         ///
+        /// The DesignRules job likewise checks only what an edit could change, and
+        /// takes over the rest, so its report is exactly what checking the whole
+        /// board would make.  An item, or a pair of items, is checked again if either
+        /// was edited, or if a fill it is measured against was refilled differently
+        /// near the other; what is near the edge, if the edge was edited; a track end,
+        /// a thermal relief or a via's connections, if anything there was; and the
+        /// slivers of a layer, if anything on it was.  What joins a net, and the
+        /// lengths of routes, are worked out from the whole board every time.
+        ///
+        /// The whole board is checked again after a change to the standard inputs or
+        /// to anything of the board but its items, after an edit to more than half of
+        /// them, and where the report has warnings of items it could not measure;
+        /// and, when there are custom rules, after an edit to a group, to nets or
+        /// their order, or to a footprint when component classes come from sheets.
+        ///
         /// The TextSubstitution job expands text the same way, only where an input
         /// has changed: its own item, or what its expansion was seen to read, such
         /// as the footprint a `${R1:VALUE}` names, the title block or the drill

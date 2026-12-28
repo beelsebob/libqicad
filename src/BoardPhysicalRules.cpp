@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
@@ -569,10 +570,13 @@ namespace qicad::detail {
         const std::vector<std::string>& stack;
         /// By position in the stack: what to compare there, and the bodies of its tables.
         std::vector<std::vector<Pair>> onCopper;
+        std::vector<KeptWork> onCopperWork;
         std::vector<LayerCopper> tables;
         /// By position in the stack: the zones with a fill there.
         std::vector<std::vector<board::ItemReference>> zones;
+        std::vector<KeptWork> zoneWork;
         std::vector<OtherLayer> otherLayers;
+        std::vector<KeptWork> otherWork;
         std::vector<Error> warnings;
 
         /// What is on a layer of the item at `reference`.
@@ -697,6 +701,8 @@ namespace qicad::detail {
         data.onCopper.resize(stack.size());
         data.tables.resize(stack.size());
         data.zones.resize(stack.size());
+        data.onCopperWork.resize(stack.size());
+        data.zoneWork.resize(stack.size());
         const std::optional<double> largest = inputs.clearances.largestRuleValue(ConstraintType::PhysicalClearance);
         if (!inputs.rules.checks.contains(Check::PhysicalClearance) || !largest || *largest <= 0.0) {
             return;
@@ -752,6 +758,9 @@ namespace qicad::detail {
                     }
                 }
             }
+            data.onCopperWork[l] = KeptWork(inputs, RuleWork::Physical, stack[l], pairs.size(), [&pairs](std::size_t k) { return WorkKey{pairs[k].a, pairs[k].b}; });
+            // One twice, which stands only if none of its fill there has changed.
+            data.zoneWork[l] = KeptWork(inputs, RuleWork::PhysicalWithin, stack[l], data.zones[l].size(), [&zones = data.zones[l]](std::size_t k) { return WorkKey{zones[k], zones[k]}; });
         });
 
         // Elsewhere, only what is placed on the layer: a pad's aperture and a zone are no
@@ -763,6 +772,9 @@ namespace qicad::detail {
             OtherLayer other{layer.name, tableBodiesOn(inputs, layer.name, data.warnings), {}};
             pairsOn(layer.name, other.tables, [](CopperKind kind) { return kind == CopperKind::Graphic || kind == CopperKind::Text; }, other.pairs);
             data.otherLayers.push_back(std::move(other));
+        }
+        for (const auto& other : data.otherLayers) {
+            data.otherWork.emplace_back(inputs, RuleWork::PhysicalOther, other.name, other.pairs.size(), [&pairs = other.pairs](std::size_t k) { return WorkKey{pairs[k].a, pairs[k].b}; });
         }
     }
 
@@ -785,31 +797,37 @@ namespace qicad::detail {
     std::vector<std::size_t> PhysicalChecks::itemsOn(std::size_t layer) const {
         std::vector<std::size_t> out;
         out.reserve(_data->onCopper[layer].size() * 2 + _data->zones[layer].size());
-        for (const auto& pair : _data->onCopper[layer]) {
-            out.push_back(pair.a.item);
-            out.push_back(pair.b.item);
+        for (std::size_t k = 0; k < _data->onCopper[layer].size(); ++k) {
+            if (!_data->onCopperWork[layer].stands(k)) {
+                out.push_back(_data->onCopper[layer][k].a.item);
+                out.push_back(_data->onCopper[layer][k].b.item);
+            }
         }
-        for (const auto& zone : _data->zones[layer]) {
-            out.push_back(zone.item);
+        for (std::size_t k = 0; k < _data->zones[layer].size(); ++k) {
+            if (!_data->zoneWork[layer].stands(k)) {
+                out.push_back(_data->zones[layer][k].item);
+            }
         }
         return out;
     }
 
     bool PhysicalChecks::compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const {
-        const Data& data = *_data;
+        Data& data = *_data;
         const auto& pairs = data.onCopper[layer];
         const auto& zones = data.zones[layer];
         return inBatches(
-                   data.inputs, report, pairs.size(),
+                   data.inputs, report, data.onCopperWork[layer],
                    [&](std::size_t k, std::vector<drc::Violation>& found) { data.compare(pairs[k], data.stack[layer], data.tables[layer], copper, found); }, advanced) &&
                inBatches(
-                   data.inputs, report, zones.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.compareWithin(zones[k], data.stack[layer], copper, found); }, advanced);
+                   data.inputs, report, data.zoneWork[layer], [&](std::size_t k, std::vector<drc::Violation>& found) { data.compareWithin(zones[k], data.stack[layer], copper, found); }, advanced);
     }
 
     bool PhysicalChecks::checkRest(drc::Report& report, const Advanced& advanced) const {
-        const Data& data = *_data;
+        Data& data = *_data;
         report.warnings.insert(report.warnings.end(), data.warnings.begin(), data.warnings.end());
-        for (const auto& other : data.otherLayers) {
+        for (std::size_t o = 0; o < data.otherLayers.size(); ++o) {
+            const OtherLayer& other = data.otherLayers[o];
+            KeptWork& work = data.otherWork[o];
             if (other.pairs.empty()) {
                 continue;
             }
@@ -818,15 +836,17 @@ namespace qicad::detail {
             }
             std::vector<std::size_t> items;
             items.reserve(other.pairs.size() * 2);
-            for (const auto& pair : other.pairs) {
-                items.push_back(pair.a.item);
-                items.push_back(pair.b.item);
+            for (std::size_t k = 0; k < other.pairs.size(); ++k) {
+                if (!work.stands(k)) {
+                    items.push_back(other.pairs[k].a.item);
+                    items.push_back(other.pairs[k].b.item);
+                }
             }
             std::ranges::sort(items);
             items.erase(std::ranges::unique(items).begin(), items.end());
             const LayerCopper shapes = copperOn(data.inputs, other.name, items, report.warnings);
             if (!inBatches(
-                    data.inputs, report, other.pairs.size(),
+                    data.inputs, report, work,
                     [&](std::size_t k, std::vector<drc::Violation>& found) { data.compare(other.pairs[k], other.name, other.tables, shapes, found); }, advanced)) {
                 return false;
             }

@@ -40,6 +40,7 @@ change to a large board takes a small fraction of the time of a full fill.
 Checks a board against its net classes, board settings and custom rules, much faster than KiCad
 does. Each violation says what was measured, what was needed and which rule asked for it, as data,
 readable text, JSON or a KiCad-style report. Any check that could not be run is listed too.
+A board kept open is checked again only where an edit could have changed something.
 
 ### Mass modification
 

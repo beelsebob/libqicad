@@ -24,6 +24,7 @@
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "QiCad/Board.hpp"
@@ -313,6 +314,7 @@ namespace qicad::detail {
             /// What is compared on it otherwise than as what is drawn there: the bodies of its
             /// tables, or on a courtyard layer, each footprint's enclosed courtyard.
             LayerCopper bodies;
+            KeptWork work{};
         };
 
         /// One record of a padstack, as a land check takes it.
@@ -391,12 +393,14 @@ namespace qicad::detail {
         /// By position in the stack: what to compare there, and what is there of tables, which
         /// a physical clearance takes apart.
         std::vector<std::vector<HoleAndCopper>> against;
+        std::vector<KeptWork> againstWork;
         std::vector<LayerCopper> tables;
         std::vector<Error> warnings;
         /// The same for the layers that are not copper.
         std::vector<OtherLayer> otherLayers;
         /// Positions in `holes` of each pair to compare, the earlier first.
         std::vector<std::pair<std::size_t, std::size_t>> holePairs;
+        KeptWork holePairWork;
         /// Each run of `holes` of one top-level item whose lands are to be measured.
         std::vector<std::pair<std::size_t, std::size_t>> landGroups;
         /// Positions in `holes` of each stack's top microvia, and how deep it goes down
@@ -415,6 +419,18 @@ namespace qicad::detail {
         [[nodiscard]] std::optional<std::size_t> holeAt(const board::ItemReference& reference) const {
             const auto found = std::ranges::lower_bound(holes, reference, {}, &DrilledHole::reference);
             return found != holes.end() && found->reference == reference ? std::optional(static_cast<std::size_t>(found - holes.begin())) : std::nullopt;
+        }
+
+        /// `pairs`, on `layer`, as work to do.
+        [[nodiscard]] KeptWork workOf(RuleWork work, const std::string& layer, const std::vector<HoleAndCopper>& pairs) const {
+            const auto keyOf = [this, &pairs](std::size_t k) { return WorkKey{holes[pairs[k].hole].reference, pairs[k].copper}; };
+            return KeptWork(inputs, work, layer, pairs.size(), keyOf, [&](std::size_t k) -> std::optional<DrcScope::Was> {
+                const WorkKey key = keyOf(k);
+                auto was = inputs.scope->was(key.a, layer, key.b, layer);
+                // A hole opened up reaches beyond where the index has it, so may be near a change
+                // it is not seen to be near.
+                return was && was->refilled && holes[pairs[k].hole].largest ? std::nullopt : was;
+            });
         }
 
         /// The project's limit `name`, as a minimum, if it gives one.
@@ -870,6 +886,7 @@ namespace qicad::detail {
         const bool deep = data.runs(Check::MicroviaStackDepth) && ruled(ConstraintType::MicroviaStackDepth);
         const bool stacks = deep || data.runs(Check::MicroviaStackNotFilled);
         data.against.resize(stack.size());
+        data.againstWork.resize(stack.size());
         data.tables.resize(stack.size());
         if (std::ranges::none_of(inputs.rules.checks, [](const auto& entry) { return covers(entry.first); })) {
             return;
@@ -938,6 +955,7 @@ namespace qicad::detail {
                         }
                     }
                 }
+                data.againstWork[l] = data.workOf(RuleWork::HoleAndCopper, stack[l], pairs);
             });
         }
         if (data.physical && !stack.empty()) {
@@ -987,6 +1005,9 @@ namespace qicad::detail {
                 }
                 data.otherLayers.push_back(std::move(other));
             }
+            for (auto& other : data.otherLayers) {
+                other.work = data.workOf(RuleWork::HoleAndOther, other.name, other.pairs);
+            }
         }
 
         // Holes against holes, with a copper layer in common, other than two microvias.
@@ -1010,6 +1031,9 @@ namespace qicad::detail {
                     data.holePairs.emplace_back(i, j);
                 }
             }
+            data.holePairWork = KeptWork(inputs, RuleWork::HolePair, {}, data.holePairs.size(), [&data](std::size_t k) {
+                return WorkKey{data.holes[data.holePairs[k].first].reference, data.holes[data.holePairs[k].second].reference};
+            });
         }
 
         // What is measured of the lands, by item, as a footprint's are found together.
@@ -1113,8 +1137,11 @@ namespace qicad::detail {
 
     std::vector<std::size_t> HoleChecks::itemsOn(std::size_t layer) const {
         std::vector<std::size_t> out;
-        out.reserve(_data->against[layer].size());
-        for (const auto& pair : _data->against[layer]) {
+        for (std::size_t k = 0; k < _data->against[layer].size(); ++k) {
+            if (_data->againstWork[layer].stands(k)) {
+                continue;
+            }
+            const auto& pair = _data->against[layer][k];
             out.push_back(pair.copper.item);
             // The lands of its net tie say where others may reach it.
             if (_data->holes[pair.hole].inNetTie) {
@@ -1125,18 +1152,18 @@ namespace qicad::detail {
     }
 
     bool HoleChecks::compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const {
-        const Data& data = *_data;
+        Data& data = *_data;
         const auto& pairs = data.against[layer];
         return inBatches(
-            data.inputs, report, pairs.size(),
+            data.inputs, report, data.againstWork[layer],
             [&](std::size_t k, std::vector<drc::Violation>& found) { data.compare(pairs[k], data.stack[layer], layer, true, data.tables[layer], copper, found); }, advanced);
     }
 
     bool HoleChecks::checkRest(drc::Report& report, const Advanced& advanced) const {
-        const Data& data = *_data;
+        Data& data = *_data;
         const DrcInputs& inputs = data.inputs;
         report.warnings.insert(report.warnings.end(), data.warnings.begin(), data.warnings.end());
-        for (const auto& other : data.otherLayers) {
+        for (auto& other : data.otherLayers) {
             if (other.pairs.empty()) {
                 continue;
             }
@@ -1145,22 +1172,22 @@ namespace qicad::detail {
             }
             std::vector<std::size_t> items;
             items.reserve(other.pairs.size());
-            for (const auto& pair : other.pairs) {
-                if (!other.bodies.contains(pair.copper)) {
-                    items.push_back(pair.copper.item);
+            for (std::size_t k = 0; k < other.pairs.size(); ++k) {
+                if (!other.work.stands(k) && !other.bodies.contains(other.pairs[k].copper)) {
+                    items.push_back(other.pairs[k].copper.item);
                 }
             }
             std::ranges::sort(items);
             items.erase(std::ranges::unique(items).begin(), items.end());
             const LayerCopper shapes = copperOn(inputs, other.name, items, report.warnings);
             if (!inBatches(
-                    inputs, report, other.pairs.size(),
+                    inputs, report, other.work,
                     [&](std::size_t k, std::vector<drc::Violation>& found) { data.compare(other.pairs[k], other.name, other.nearest, false, other.bodies, shapes, found); }, advanced)) {
                 return false;
             }
         }
         if (!inBatches(
-                inputs, report, data.holePairs.size(),
+                inputs, report, data.holePairWork,
                 [&](std::size_t k, std::vector<drc::Violation>& found) { data.compareHoles(data.holePairs[k], found); }, advanced)) {
             return false;
         }

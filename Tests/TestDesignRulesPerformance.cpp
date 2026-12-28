@@ -489,6 +489,39 @@ TEST_CASE("performance: routes' lengths and differential pairs grow in step with
     CHECK(largest < smaller * 10.0 + 0.05 * slowdown);
 }
 
+TEST_CASE("performance: checking again after an edit takes much less than checking it all") {
+    const auto parsedProject = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    REQUIRE_OK(parsedProject);
+    qicad::Environment environment;
+    environment.project = &*parsedProject;
+    auto parsed = qicad::Board::parse(gridBoard(1600, rectangleAround(16)));
+    REQUIRE_OK(parsed);
+    qicad::Board& board = *parsed;
+    board.setStandardInputs(environment, nullptr);
+    // The fills first, so that only the checks are timed.
+    const auto check = [&] {
+        REQUIRE_OK(board.runJob<qicad::board::JobKind::ZoneFill>());
+        const auto start = std::chrono::steady_clock::now();
+        REQUIRE_OK(board.runJob<qicad::board::JobKind::DesignRules>());
+        return secondsSince(start);
+    };
+    const double whole = check();
+    double again = 1e9;
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE_OK(board.transaction("Add a track", [&](qicad::Mutable<qicad::Board>& change) {
+            qicad::board::SegmentItem segment{qicad::geo::RigidTransform{{502.5 + 10.0 * i, 79.5}}, "F.Cu"};
+            segment.end = qicad::Vector2d{1.0, 0.0};
+            segment.width = 0.2;
+            segment.net = qicad::NetName{"N7"};
+            change.addItem(segment);
+        }));
+        again = std::min(again, check());
+    }
+    std::cout << "    1600 cells: all of it " << whole * 1e3 << " ms, after an edit " << again * 1e3 << " ms\n";
+    CHECK(again < 0.75 * whole);
+    CHECK(again < 0.5 * slowdown);
+}
+
 TEST_CASE("performance: shorts against a large stale fill") {
     const auto parsedProject = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
     REQUIRE_OK(parsedProject);

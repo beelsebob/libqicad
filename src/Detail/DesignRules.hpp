@@ -33,6 +33,9 @@ namespace qicad {
 
     namespace detail {
 
+        class DrcScope;
+        struct DrcState;
+
         /// What a report was made from, for Board::isCurrent().
         struct DrcJob {
             std::uint64_t revision = 0;
@@ -57,6 +60,10 @@ namespace qicad {
             const std::atomic<bool>* stop = nullptr;
             /// Null for no one to tell.
             const drc::ProgressCallback* progress = nullptr;
+            /// What stands from the last check, whose outcomes are taken over; null to check everything.
+            const DrcScope* scope = nullptr;
+            /// Where to keep what is found for the next check to build on; null not to.
+            DrcState* keeping = nullptr;
         };
 
         /// The checks of `inputs.rules` applied to `inputs.board`; on being told to
@@ -604,12 +611,15 @@ namespace qicad {
             [[nodiscard]] std::size_t total() const noexcept;
 
             /// The top-level items whose copper compareOn() needs on `layer`, a position
-            /// in the stack: all of it.
+            /// in the stack: all of it, or none where the layer is not to be scanned again.
             [[nodiscard]] std::vector<std::size_t> itemsOn(std::size_t layer) const;
 
-            /// Scans the copper on `layer`, which `copper` holds, for slivers; false on being
+            /// Takes what checkRest() needs of the copper on `layer`, which `copper` holds.
+            void collectOn(std::size_t layer, const LayerCopper& copper) const;
+
+            /// Scans the copper collected, its layers side by side, for slivers; false on being
             /// told to stop.
-            [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
+            [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
 
         private:
             struct Data;

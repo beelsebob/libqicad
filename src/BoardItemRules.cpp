@@ -4,7 +4,6 @@
 /// to anything, and how narrow each net's copper gets.
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +22,7 @@
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "Detail/Layers.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/DimensionText.hpp"
@@ -116,12 +116,14 @@ namespace qicad::detail {
         /// A via, and how many layers it has been found connected on so far.
         struct Via {
             board::ItemReference reference;
-            std::atomic<std::size_t> connected{0};
+            std::size_t connected = 0;
         };
 
         /// A via, on a layer of its span, and what there might connect to it.
         struct ViaOnLayer {
             std::size_t via = 0;
+            /// Around it there, and what only meets it.
+            geo::Box2d box;
             std::vector<board::ItemReference> near;
         };
 
@@ -588,14 +590,17 @@ namespace qicad::detail {
         std::vector<Via> vias;
         /// By position in the stack.
         std::vector<std::vector<ViaOnLayer>> viasOn;
+        std::vector<KeptWork> viaWork;
         std::vector<Keepout> keepouts;
         std::vector<std::vector<InKeepout>> inKeepouts;
+        std::vector<KeptWork> keepoutWork;
         std::vector<FootprintInKeepout> footprintsInKeepouts;
         /// By keepout: the layers a footprint is tested on against it.
         std::vector<std::vector<std::string>> keepoutLayers;
         /// By position in the stack: what is to be looked at for necks, and each minimum anything
         /// asks, as each has a search of its own.
         std::vector<std::vector<NetOnLayer>> netsOn;
+        std::vector<KeptWork> netWork;
         std::vector<double> connectionMinimums;
         /// What could not be drawn or found, while looking at items on several threads.
         mutable std::mutex problemsHeld;
@@ -867,14 +872,13 @@ namespace qicad::detail {
             }
         }
 
-        /// Notes whether a via is connected on the layer `copper` is of: if it has a land there,
+        /// Whether a via is connected on the layer `copper` is of: if it has a land there,
         /// touching copper of its own net that can connect, lands whole across their holes as
         /// what connects takes them.
-        void lookAtVia(const ViaOnLayer& on, const LayerCopper& copper) {
-            Via& via = vias[on.via];
-            const auto land = copper.find(via.reference);
-            if (land == copper.end() || via.connected.load(std::memory_order_relaxed) >= 2) {
-                return;
+        [[nodiscard]] bool connects(const ViaOnLayer& on, const LayerCopper& copper) const {
+            const auto land = copper.find(vias[on.via].reference);
+            if (land == copper.end()) {
+                return false;
             }
             const LayerItem solid = holeItem(solidLand(land->second.shape));
             for (const board::ItemReference& reference : on.near) {
@@ -884,10 +888,10 @@ namespace qicad::detail {
                 }
                 const bool holed = other->second.kind == CopperKind::Land && hasHole(other->second.shape);
                 if (holed ? touching(solid, holeItem(solidLand(other->second.shape))) : touching(solid, other->second)) {
-                    via.connected.fetch_add(1, std::memory_order_relaxed);
-                    return;
+                    return true;
                 }
             }
+            return false;
         }
 
         /// Adds a violation if `body`, the item at `reference`, meets `keepout`, and says if it did:
@@ -1149,7 +1153,7 @@ namespace qicad::detail {
         }
 
         void reportVia(const Via& via, std::vector<drc::Violation>& found) const {
-            if (via.connected.load(std::memory_order_relaxed) >= 2) {
+            if (via.connected >= 2) {
                 return;
             }
             const auto rule = inputs.clearances.ruleSelecting(ConstraintType::ViaDangling, via.reference);
@@ -1184,6 +1188,9 @@ namespace qicad::detail {
         data.viasOn.resize(stack.size());
         data.inKeepouts.resize(stack.size());
         data.netsOn.resize(stack.size());
+        data.viaWork.resize(stack.size());
+        data.keepoutWork.resize(stack.size());
+        data.netWork.resize(stack.size());
 
         const bool trackSizes = data.runs(Check::TrackSegmentLength) || data.runs(Check::TrackWidth);
         const bool angles = data.runs(Check::TrackAngle) && resolver.hasRule(ConstraintType::TrackAngle);
@@ -1302,8 +1309,8 @@ namespace qicad::detail {
                         // another net: a track, routed arc, board graphic or a via not free; so a
                         // via not free keeps everything named it touches, and a free one the
                         // tracks, routed arcs, graphics and vias not free it does.
-                        ViaOnLayer on{via->second, {}};
                         const Vector2d margin{meeting, meeting};
+                        ViaOnLayer on{via->second, geo::Box2d{entry.box.start - margin, entry.box.end + margin}, {}};
                         const bool named = !index.netName(entry.net).empty();
                         const bool free = qicad::get<board::ViaItem>(board.items()[entry.reference.item]).free.value_or(false);
                         for (const auto& other : index.overlapping(layer, geo::Box2d{entry.box.start - margin, entry.box.end + margin})) {
@@ -1374,6 +1381,35 @@ namespace qicad::detail {
                 }
             }
         }
+        const DrcScope* scope = inputs.scope;
+        threadPool().forEach(stack.size(), [&](std::size_t l) {
+            const std::string& layer = stack[l];
+            // A via touches one thing of many, any of which may have gone.
+            const auto viaOf = [&data, l](std::size_t k) { return WorkKey{data.vias[data.viasOn[l][k].via].reference, data.vias[data.viasOn[l][k].via].reference}; };
+            data.viaWork[l] = KeptWork(inputs, RuleWork::ViaConnection, layer, data.viasOn[l].size(), viaOf, [&, viaOf](std::size_t k) -> std::optional<DrcScope::Was> {
+                const WorkKey key = viaOf(k);
+                return scope->stands(key.a) && !scope->disturbed(layer, data.viasOn[l][k].box) ? scope->was(key.a, layer, key.b, layer) : std::nullopt;
+            });
+            // How a fill overlaps a keepout is a matter of all of it.
+            const auto inOf = [&data, l](std::size_t k) { return WorkKey{data.keepouts[data.inKeepouts[l][k].keepout].reference, data.inKeepouts[l][k].reference}; };
+            data.keepoutWork[l] = KeptWork(inputs, RuleWork::Keepout, layer, data.inKeepouts[l].size(), inOf, [&, inOf](std::size_t k) -> std::optional<DrcScope::Was> {
+                const WorkKey key = inOf(k);
+                return scope->fillStands(key.b, layer) ? scope->was(key.a, layer, key.b, layer) : std::nullopt;
+            });
+            // A net's copper is made one shape, so stands only if all of it does, and none of it
+            // has gone, which how many items it was made of says.
+            const auto netOfAll = [&data, l](std::size_t k) { return WorkKey{data.netsOn[l][k].items.front(), data.netsOn[l][k].items.back()}; };
+            data.netWork[l] = KeptWork(inputs, RuleWork::Necks, layer, data.netsOn[l].size(), netOfAll, [&, netOfAll](std::size_t k) -> std::optional<DrcScope::Was> {
+                const auto& items = data.netsOn[l][k].items;
+                if (!std::ranges::all_of(items, [&](const board::ItemReference& reference) { return scope->stands(reference) && scope->fillStands(reference, layer); })) {
+                    return std::nullopt;
+                }
+                const WorkKey key = netOfAll(k);
+                const WorkKey before{scope->before(key.a), scope->before(key.b)};
+                const Outcome* outcome = scope->find(RuleWork::Necks, layer, before);
+                return outcome && outcome->value == static_cast<std::int64_t>(items.size()) ? std::optional(DrcScope::Was{before}) : std::nullopt;
+            });
+        });
         // Footprints against a keepout that does not allow them, but the one holding it.
         data.keepoutLayers.resize(data.keepouts.size());
         for (std::size_t k = 0; k < data.keepouts.size(); ++k) {
@@ -1414,17 +1450,26 @@ namespace qicad::detail {
     std::vector<std::size_t> ItemChecks::itemsOn(std::size_t layer) const {
         const Data& data = *_data;
         std::vector<std::size_t> out;
-        for (const ViaOnLayer& on : data.viasOn[layer]) {
+        for (std::size_t k = 0; k < data.viasOn[layer].size(); ++k) {
+            const ViaOnLayer& on = data.viasOn[layer][k];
+            if (data.viaWork[layer].stands(k)) {
+                continue;
+            }
             out.push_back(data.vias[on.via].reference.item);
             for (const auto& reference : on.near) {
                 out.push_back(reference.item);
             }
         }
-        for (const InKeepout& in : data.inKeepouts[layer]) {
-            out.push_back(in.reference.item);
+        for (std::size_t k = 0; k < data.inKeepouts[layer].size(); ++k) {
+            if (!data.keepoutWork[layer].stands(k)) {
+                out.push_back(data.inKeepouts[layer][k].reference.item);
+            }
         }
-        for (const NetOnLayer& net : data.netsOn[layer]) {
-            for (const auto& reference : net.items) {
+        for (std::size_t k = 0; k < data.netsOn[layer].size(); ++k) {
+            if (data.netWork[layer].stands(k)) {
+                continue;
+            }
+            for (const auto& reference : data.netsOn[layer][k].items) {
                 out.push_back(reference.item);
             }
         }
@@ -1436,12 +1481,23 @@ namespace qicad::detail {
         const auto& vias = data.viasOn[layer];
         const auto& inKeepouts = data.inKeepouts[layer];
         const auto& nets = data.netsOn[layer];
+        KeptWork& viaWork = data.viaWork[layer];
+        if (!inBatches(
+                data.inputs, report, viaWork, [&](std::size_t k, std::vector<drc::Violation>&) { viaWork.note(k, data.connects(vias[k], copper) ? 1 : 0); }, advanced)) {
+            return false;
+        }
+        for (std::size_t k = 0; k < vias.size(); ++k) {
+            data.vias[vias[k].via].connected += viaWork.value(k) != 0 ? 1U : 0U;
+        }
         return inBatches(
-                   data.inputs, report, vias.size(), [&](std::size_t k, std::vector<drc::Violation>&) { data.lookAtVia(vias[k], copper); }, advanced) &&
+                   data.inputs, report, data.keepoutWork[layer], [&](std::size_t k, std::vector<drc::Violation>& found) { data.lookInKeepout(inKeepouts[k], layer, copper, found); }, advanced) &&
                inBatches(
-                   data.inputs, report, inKeepouts.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.lookInKeepout(inKeepouts[k], layer, copper, found); }, advanced) &&
-               inBatches(
-                   data.inputs, report, nets.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.lookAtNet(nets[k], data.stack[layer], copper, found); }, advanced);
+                   data.inputs, report, data.netWork[layer],
+                   [&](std::size_t k, std::vector<drc::Violation>& found) {
+                       data.lookAtNet(nets[k], data.stack[layer], copper, found);
+                       data.netWork[layer].note(k, static_cast<std::int64_t>(nets[k].items.size()));
+                   },
+                   advanced);
     }
 
     bool ItemChecks::checkRest(drc::Report& report, const Advanced& advanced) const {
@@ -1449,6 +1505,10 @@ namespace qicad::detail {
         if (data.runs(Check::AssertionFailure) && data.inputs.clearances.assertionsUntestable()) {
             report.skipped.insert({Check::AssertionFailure, drc::Unavailability::NeedsGeneratedData});
         }
+        KeptWork textWork(data.inputs, RuleWork::Text, {}, data.texts.size(), [&](std::size_t k) { return WorkKey{data.texts[k], data.texts[k]}; });
+        KeptWork footprintWork(data.inputs, RuleWork::FootprintInKeepout, {}, data.footprintsInKeepouts.size(), [&](std::size_t k) {
+            return WorkKey{data.keepouts[data.footprintsInKeepouts[k].keepout].reference, board::ItemReference{data.footprintsInKeepouts[k].footprint, std::nullopt}};
+        });
         const bool done =
             inBatches(
                 data.inputs, report, data.tracks.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkTrack(data.tracks[k], found); },
@@ -1457,7 +1517,7 @@ namespace qicad::detail {
                 data.inputs, report, data.joints.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkJoint(data.joints[k], found); },
                 advanced) &&
             inBatches(
-                data.inputs, report, data.texts.size(),
+                data.inputs, report, textWork,
                 [&](std::size_t k, std::vector<drc::Violation>& found) {
                     data.checkText(data.texts[k], found);
                     data.checkLine(data.texts[k], found);
@@ -1467,7 +1527,7 @@ namespace qicad::detail {
                 data.inputs, report, data.items.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkRules(data.items[k], found); },
                 advanced) &&
             inBatches(
-                data.inputs, report, data.footprintsInKeepouts.size(),
+                data.inputs, report, footprintWork,
                 [&](std::size_t k, std::vector<drc::Violation>& found) { data.lookForFootprint(data.footprintsInKeepouts[k], found); }, advanced) &&
             inBatches(
                 data.inputs, report, data.vias.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.reportVia(data.vias[k], found); },

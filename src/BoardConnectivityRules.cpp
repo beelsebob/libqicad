@@ -21,6 +21,7 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "Detail/Layers.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/ZoneSettings.hpp"
@@ -138,6 +139,8 @@ namespace qicad::detail {
             /// How many vectors a custom pad's thermal template has there, which it then needs:
             /// none for a pad without one.
             std::size_t vectors = 0;
+            /// Around all that is looked at of it.
+            geo::Box2d box{};
         };
 
         /// What there is to do on one layer.
@@ -148,6 +151,11 @@ namespace qicad::detail {
             /// By position among Data::ends.
             std::vector<std::size_t> ends;
             std::vector<ThermalPad> thermals;
+            /// Each pair's value is 1 if it touches; each start of a track's, which of its ends are
+            /// joined, 1 for the start and 2 for the end; and each thermal relief's, spokesTo().
+            KeptWork pairWork{};
+            KeptWork endWork{};
+            KeptWork thermalWork{};
         };
 
         /// A point a link between groups runs from, on the nanometre grid: a pad's or via's
@@ -367,6 +375,50 @@ namespace qicad::detail {
 
         [[nodiscard]] bool runs(Check check) const { return inputs.rules.checks.contains(check); }
 
+        /// What the outcomes for `node` are kept under: a part of a fill as if a cell of its zone.
+        [[nodiscard]] board::ItemReference keyOf(std::size_t node) const {
+            board::ItemReference out = nodes[node].reference;
+            out.cell = nodes[node].polygon;
+            return out;
+        }
+
+        /// Whether the pair of `pair` on `layer` stands, and as what.
+        [[nodiscard]] std::optional<DrcScope::Was> wasPair(const Pair& pair, const std::string& layer) const {
+            auto was = inputs.scope->was(nodes[pair.a].reference, layer, nodes[pair.b].reference, layer);
+            for (const auto& [node, key] : {std::pair{pair.a, was ? &was->key.a : nullptr}, std::pair{pair.b, was ? &was->key.b : nullptr}}) {
+                if (!was || !nodes[node].polygon) {
+                    continue;
+                }
+                const auto part = inputs.scope->partBefore(nodes[node].reference, layer, *nodes[node].polygon);
+                if (!part) {
+                    return std::nullopt;
+                }
+                key->cell = part;
+            }
+            return was;
+        }
+
+        /// Which of `thermal`'s parts of its fill are of `single`, as one number, by their polygons as
+        /// they are, or with `before`, as they were on `layer`; none if one of them was not there.
+        [[nodiscard]] std::optional<std::int64_t> spokesTo(const ThermalPad& thermal, const std::set<std::size_t>& single, const std::string* before) const {
+            std::vector<std::size_t> polygons;
+            for (const std::size_t part : thermal.parts) {
+                if (single.contains(part)) {
+                    const auto polygon = before ? inputs.scope->partBefore(thermal.zone, *before, *nodes[part].polygon) : nodes[part].polygon;
+                    if (!polygon) {
+                        return std::nullopt;
+                    }
+                    polygons.push_back(*polygon);
+                }
+            }
+            std::ranges::sort(polygons);
+            std::int64_t out = 0;
+            for (const std::size_t polygon : polygons) {
+                out = out * 1'000'003 + static_cast<std::int64_t>(polygon) + 1;
+            }
+            return out;
+        }
+
         /// The shape of a part of a fill, on the board.
         [[nodiscard]] BRep2d partShape(const Node& node) const {
             const Board& board = inputs.board;
@@ -416,11 +468,12 @@ namespace qicad::detail {
         /// Notes whether the ends of the track whose start is `at` connect: whether copper of what
         /// is near touches the disc of its track's width round each, or for a track of no width,
         /// holds the point.  One track, routed arc or graphic touching both joins one end alone.
-        void lookAtEnd(std::size_t at, const LayerCopper& copper, const std::map<std::size_t, LayerItem>& made) {
+        /// Says which do: 1 for the start, and 2 for the end.
+        [[nodiscard]] std::int64_t endsJoined(std::size_t at, const LayerCopper& copper, const std::map<std::size_t, LayerItem>& made) const {
             // Both ends of a track are judged together, from its start, which comes just before its end.
             const End& start = ends[at];
             if (start.end || at + 1 >= ends.size() || ends[at + 1].track != start.track || !ends[at + 1].end) {
-                return;
+                return 0;
             }
             const End& finish = ends[at + 1];
             // What each end's disc touches, of what might connect it.
@@ -474,8 +527,7 @@ namespace qicad::detail {
                 };
                 (distance(start.point) < distance(finish.point) ? startJoined : finishJoined) = true;
             }
-            endConnected[at] = startJoined ? 1 : 0;
-            endConnected[at + 1] = finishJoined ? 1 : 0;
+            return (startJoined ? 1 : 0) + (finishJoined ? 2 : 0);
         }
 
         /// Adds a `starved_thermal` violation if `thermal`'s pad has fewer spokes to its zone on
@@ -971,12 +1023,54 @@ namespace qicad::detail {
                                 thermal.bridges.push_back(*bridge);
                             }
                         }
+                        thermal.box = geo::Box2d{entry.box.min() - across, entry.box.max() + across};
+                        for (const Bridge& bridge : thermal.bridges) {
+                            for (const Point2d& point : bridge.points) {
+                                thermal.box = geo::Box2d{Point2d{std::min(thermal.box.start.x(), point.x() - meeting), std::min(thermal.box.start.y(), point.y() - meeting)},
+                                                         Point2d{std::max(thermal.box.end.x(), point.x() + meeting), std::max(thermal.box.end.y(), point.y() + meeting)}};
+                            }
+                        }
                         work.thermals.push_back(std::move(thermal));
                     }
                 }
             }
         }
         data.endConnected.assign(data.ends.size(), 0);
+        const DrcScope* scope = inputs.scope;
+        for (std::size_t l = 0; l < stack.size(); ++l) {
+            LayerWork& work = data.layers[l];
+            const std::string& layer = stack[l];
+            work.pairWork = KeptWork(inputs, RuleWork::Connection, layer, work.pairs.size(), [&](std::size_t k) { return WorkKey{data.keyOf(work.pairs[k].a), data.keyOf(work.pairs[k].b)}; },
+                                     [&](std::size_t k) { return data.wasPair(work.pairs[k], layer); });
+            // An end is joined by any one thing of many, any of which may have gone.
+            const auto endOf = [&](std::size_t k) {
+                const End& end = data.ends[work.ends[k]];
+                const board::ItemReference& track = data.nodes[end.track].reference;
+                return WorkKey{track, board::ItemReference{track.item, std::nullopt, end.end ? 1U : 0U}};
+            };
+            work.endWork = KeptWork(inputs, RuleWork::TrackEnds, layer, work.ends.size(), endOf, [&, endOf](std::size_t k) -> std::optional<DrcScope::Was> {
+                const WorkKey key = endOf(k);
+                if (!scope->stands(key.a)) {
+                    return std::nullopt;
+                }
+                const End& end = data.ends[work.ends[k]];
+                const auto disturbed = [&](const End& one) {
+                    const Vector2d margin = Vector2d{one.radius, one.radius} + meets;
+                    return scope->disturbed(layer, geo::Box2d{one.point - margin, one.point + margin});
+                };
+                // What joins both ends joins one of them, so they are judged together.
+                const std::size_t other = end.end ? work.ends[k] - 1 : work.ends[k] + 1;
+                return disturbed(end) || disturbed(data.ends[other]) ? std::nullopt : scope->was(key.a, layer, key.b, layer);
+            });
+            const auto thermalOf = [&](std::size_t k) { return WorkKey{work.thermals[k].zone, work.thermals[k].pad}; };
+            work.thermalWork = KeptWork(inputs, RuleWork::Thermal, layer, work.thermals.size(), thermalOf, [&, thermalOf](std::size_t k) -> std::optional<DrcScope::Was> {
+                const WorkKey key = thermalOf(k);
+                if (!scope->stands(key.a) || !scope->stands(key.b) || scope->disturbed(layer, work.thermals[k].box)) {
+                    return std::nullopt;
+                }
+                return DrcScope::Was{{scope->before(key.a), scope->before(key.b)}};
+            });
+        }
         if (unconnected) {
             std::set<std::string> nets;
             for (const Node& node : data.nodes) {
@@ -1010,16 +1104,24 @@ namespace qicad::detail {
                 out.push_back(data.nodes[node].reference.item);
             }
         };
-        for (const Pair& pair : work.pairs) {
-            add(pair.a);
-            add(pair.b);
-        }
-        for (const std::size_t at : work.ends) {
-            for (const std::size_t node : data.ends[at].near) {
-                add(node);
+        for (std::size_t k = 0; k < work.pairs.size(); ++k) {
+            if (!work.pairWork.stands(k)) {
+                add(work.pairs[k].a);
+                add(work.pairs[k].b);
             }
         }
-        for (const ThermalPad& thermal : work.thermals) {
+        for (std::size_t k = 0; k < work.ends.size(); ++k) {
+            if (!work.endWork.stands(k)) {
+                for (const std::size_t node : data.ends[work.ends[k]].near) {
+                    add(node);
+                }
+            }
+        }
+        for (std::size_t k = 0; k < work.thermals.size(); ++k) {
+            if (work.thermalWork.stands(k)) {
+                continue;
+            }
+            const ThermalPad& thermal = work.thermals[k];
             out.push_back(thermal.pad.item);
             out.push_back(thermal.zone.item);
             for (const std::size_t part : thermal.parts) {
@@ -1039,59 +1141,63 @@ namespace qicad::detail {
 
     bool ConnectivityChecks::compareOn(std::size_t l, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const {
         Data& data = *_data;
-        const LayerWork& work = data.layers[l];
+        LayerWork& work = data.layers[l];
         const std::string& layer = data.stack[l];
         const DrcInputs& inputs = data.inputs;
 
         // The parts of fills here, as the board has them, and lands with holes whole across them,
         // as ordinary connectivity takes them: made where they stay.
-        std::map<std::size_t, LayerItem> made;
-        std::set<std::size_t> needed;
-        const auto need = [&](std::size_t node) {
-            if (data.nodes[node].polygon) {
-                if (!data.nodes[node].alone || !copper.contains(data.nodes[node].reference)) {
-                    needed.insert(node);
+        const auto madeFrom = [&](const std::set<std::size_t>& nodes, const LayerCopper& from) {
+            std::map<std::size_t, LayerItem> out;
+            std::vector<std::size_t> making;
+            for (const std::size_t at : nodes) {
+                const Node& node = data.nodes[at];
+                const auto item = from.find(node.reference);
+                const bool holed = !node.polygon && item != from.end() && item->second.kind == CopperKind::Land && hasHole(item->second.shape);
+                if (holed || (node.polygon && (!node.alone || item == from.end()))) {
+                    out[at];
+                    making.push_back(at);
                 }
-            } else if (const auto item = copper.find(data.nodes[node].reference); item != copper.end() && item->second.kind == CopperKind::Land && hasHole(item->second.shape)) {
-                needed.insert(node);
             }
+            threadPool().forEach(making.size(), [&](std::size_t k) {
+                const Node& node = data.nodes[making[k]];
+                if (node.polygon) {
+                    prepareItem(out.at(making[k]), data.partShape(node), CopperKind::Zone);
+                } else {
+                    prepareItem(out.at(making[k]), solidLand(from.at(node.reference).shape), CopperKind::Land);
+                }
+            });
+            return out;
         };
-        for (const Pair& pair : work.pairs) {
-            need(pair.a);
-            need(pair.b);
-        }
-        for (const std::size_t at : work.ends) {
-            for (const std::size_t node : data.ends[at].near) {
-                need(node);
+        // Those of what is to be compared, and not of what stands.
+        std::set<std::size_t> needed;
+        for (std::size_t k = 0; k < work.pairs.size(); ++k) {
+            if (!work.pairWork.stands(k)) {
+                needed.insert(work.pairs[k].a);
+                needed.insert(work.pairs[k].b);
             }
         }
-        for (const ThermalPad& thermal : work.thermals) {
-            for (const std::size_t part : thermal.parts) {
-                need(part);
+        for (std::size_t k = 0; k < work.ends.size(); ++k) {
+            if (!work.endWork.stands(k)) {
+                needed.insert(data.ends[work.ends[k]].near.begin(), data.ends[work.ends[k]].near.end());
             }
         }
-        for (const std::size_t node : needed) {
-            made[node];
-        }
-        const std::vector<std::size_t> making(needed.begin(), needed.end());
-        threadPool().forEach(making.size(), [&](std::size_t k) {
-            const Node& node = data.nodes[making[k]];
-            if (node.polygon) {
-                prepareItem(made.at(making[k]), data.partShape(node), CopperKind::Zone);
-            } else {
-                prepareItem(made.at(making[k]), solidLand(copper.at(node.reference).shape), CopperKind::Land);
+        for (std::size_t k = 0; k < work.thermals.size(); ++k) {
+            if (!work.thermalWork.stands(k)) {
+                needed.insert(work.thermals[k].parts.begin(), work.thermals[k].parts.end());
             }
-        });
+        }
+        const std::map<std::size_t, LayerItem> made = madeFrom(needed, copper);
 
         // What connects: whatever of one net touches, at an edge or a point being enough.
-        std::vector<char> joined(work.pairs.size());
+        const auto joined = [&](std::size_t k) { return work.pairWork.value(k) != 0; };
         const auto compare = [&](std::size_t k, std::vector<drc::Violation>&) {
             const Pair& pair = work.pairs[k];
             const LayerItem* a = data.bodyOf(pair.a, copper, made);
             const LayerItem* b = data.bodyOf(pair.b, copper, made);
-            joined[k] = a && b && touching(*a, *b);
+            work.pairWork.note(k, a && b && touching(*a, *b) ? 1 : 0);
         };
-        if (!inBatches(inputs, report, work.pairs.size(), compare, advanced)) {
+        if (!inBatches(inputs, report, work.pairWork, compare, advanced)) {
             return false;
         }
 
@@ -1105,7 +1211,7 @@ namespace qicad::detail {
         // What each part is joined to, items and parts.
         std::vector<std::set<std::size_t>> partners(work.parts.size());
         for (std::size_t k = 0; k < work.pairs.size(); ++k) {
-            if (!joined[k]) {
+            if (!joined(k)) {
                 continue;
             }
             const Pair& pair = work.pairs[k];
@@ -1159,7 +1265,7 @@ namespace qicad::detail {
         }
         advanced(work.parts.size() - islands.size());
 
-        const auto lookAtEnd = [&](std::size_t k, std::vector<drc::Violation>&) { data.lookAtEnd(work.ends[k], copper, made); };
+        const auto lookAtEnd = [&](std::size_t k, std::vector<drc::Violation>&) { work.endWork.note(k, data.endsJoined(work.ends[k], copper, made)); };
         // A part joined to exactly one other thing, for thermals: a pad's spokes to it count only
         // where it has no others.
         std::set<std::size_t> single;
@@ -1168,8 +1274,45 @@ namespace qicad::detail {
                 single.insert(work.parts[k]);
             }
         }
-        const auto lookAtThermal = [&](std::size_t k, std::vector<drc::Violation>& found) { data.lookAtThermal(work.thermals[k], layer, copper, made, single, found); };
-        return inBatches(inputs, report, work.ends.size(), lookAtEnd, advanced) && inBatches(inputs, report, work.thermals.size(), lookAtThermal, advanced);
+        if (!inBatches(inputs, report, work.endWork, lookAtEnd, advanced)) {
+            return false;
+        }
+        for (std::size_t k = 0; k < work.ends.size(); ++k) {
+            const std::size_t at = work.ends[k];
+            if (!data.ends[at].end && at + 1 < data.ends.size()) {
+                data.endConnected[at] = (work.endWork.value(k) & 1) != 0 ? 1 : 0;
+                data.endConnected[at + 1] = (work.endWork.value(k) & 2) != 0 ? 1 : 0;
+            }
+        }
+        // A relief that stands but for which parts are joined to one thing alone, which can change
+        // from afar, is looked at after all, with what was not drawn for it.
+        std::vector<std::size_t> late;
+        std::set<std::size_t> lateParts;
+        for (std::size_t k = 0; k < work.thermals.size(); ++k) {
+            if (work.thermalWork.stands(k) && data.spokesTo(work.thermals[k], single, &layer) != work.thermalWork.value(k)) {
+                work.thermalWork.recheck(k);
+                late.push_back(work.thermals[k].pad.item);
+                late.push_back(work.thermals[k].zone.item);
+                for (const Bridge& bridge : work.thermals[k].bridges) {
+                    late.push_back(bridge.reference.item);
+                }
+                lateParts.insert(work.thermals[k].parts.begin(), work.thermals[k].parts.end());
+            }
+        }
+        // All of what those need, so that each relief has it in one place or the other.
+        std::ranges::sort(late);
+        late.erase(std::ranges::unique(late).begin(), late.end());
+        const LayerCopper lateCopper = late.empty() ? LayerCopper{} : copperOn(inputs, layer, late, report.warnings);
+        const std::map<std::size_t, LayerItem> lateMade = madeFrom(lateParts, lateCopper);
+        const auto lookAtThermal = [&](std::size_t k, std::vector<drc::Violation>& found) {
+            const ThermalPad& thermal = work.thermals[k];
+            const bool isLate = std::ranges::binary_search(late, thermal.pad.item) && std::ranges::binary_search(late, thermal.zone.item) &&
+                                std::ranges::all_of(thermal.bridges, [&](const Bridge& bridge) { return std::ranges::binary_search(late, bridge.reference.item); }) &&
+                                std::ranges::all_of(thermal.parts, [&](std::size_t part) { return lateParts.contains(part); });
+            data.lookAtThermal(thermal, layer, isLate ? lateCopper : copper, isLate ? lateMade : made, single, found);
+            work.thermalWork.note(k, *data.spokesTo(thermal, single, nullptr));
+        };
+        return inBatches(inputs, report, work.thermalWork, lookAtThermal, advanced);
     }
 
     bool ConnectivityChecks::checkRest(drc::Report& report, const Advanced& advanced) const {
