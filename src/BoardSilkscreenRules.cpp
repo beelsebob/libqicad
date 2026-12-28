@@ -16,6 +16,7 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
@@ -189,9 +190,10 @@ namespace qicad::detail {
         }
 
         /// The openings in the mask of `side`, by item, as maskOpenings() and viaOpenings() make them.
-        [[nodiscard]] std::map<board::ItemReference, LayerItem> openingsOn(const Side& side, std::vector<Error>& found) const {
+        /// Those of the pads, graphics and the like are drawn for the top-level `items`.
+        [[nodiscard]] std::map<board::ItemReference, LayerItem> openingsOn(const Side& side, const std::vector<std::size_t>& items, std::vector<Error>& found) const {
             const bool hasCopper = std::ranges::find(stack, side.copper) != stack.end();
-            LayerCopper out = maskOpenings(inputs, side.mask, hasCopper ? side.copper : std::string(), side.maskItems, found);
+            LayerCopper out = maskOpenings(inputs, side.mask, hasCopper ? side.copper : std::string(), items, found);
             for (const auto& [reference, via] : side.vias) {
                 out.emplace(reference, via);
             }
@@ -616,27 +618,95 @@ namespace qicad::detail {
             if (stopped(data.inputs)) {
                 return false;
             }
-            const LayerCopper silk = copperOn(data.inputs, side.silk, side.silkItems, report.warnings);
-            const std::map<board::ItemReference, LayerItem> openings = side.openingPairs.empty() ? std::map<board::ItemReference, LayerItem>{} : data.openingsOn(side, report.warnings);
+            const DrcInputs& inputs = data.inputs;
+            const DrcScope* scope = inputs.scope;
+            const auto pairWork = [&](RuleWork work, const std::string& on, const std::vector<Pair>& pairs, const std::string& other) {
+                const auto keyOf = [&pairs](std::size_t k) { return WorkKey{pairs[k].a, pairs[k].b}; };
+                return KeptWork(inputs, work, on, pairs.size(), keyOf, [&](std::size_t k) { return scope->was(pairs[k].a, side.silk, pairs[k].b, other); });
+            };
+            KeptWork silkWork = pairWork(RuleWork::Silkscreen, side.silk, side.silkPairs, side.silk);
+            KeptWork openingWork = pairWork(RuleWork::SilkscreenOpening, side.silk, side.openingPairs, side.mask);
+            // Which of the edge's shapes is nearest is a matter of them all.
+            KeptWork edgeWork(inputs, RuleWork::SilkscreenEdge, side.silk, side.nearEdge.size(), [&](std::size_t k) { return WorkKey{side.nearEdge[k].silk, side.nearEdge[k].silk}; },
+                              [&](std::size_t k) {
+                                  return scope->edgeStands() ? scope->was(side.nearEdge[k].silk, side.silk, side.nearEdge[k].silk, side.silk) : std::nullopt;
+                              });
+            std::vector<KeptWork> targetWork;
+            targetWork.reserve(side.targets.size());
+            for (const Target& target : side.targets) {
+                targetWork.push_back(pairWork(RuleWork::SilkscreenTarget, side.silk + " " + target.layer, target.pairs, target.layer));
+            }
+            // What the entries that do not stand are of.
+            std::vector<std::size_t> silkItems = side.silkItems;
+            std::vector<std::size_t> maskItems = side.maskItems;
+            const auto tidy = [](std::vector<std::size_t>& items) {
+                std::ranges::sort(items);
+                items.erase(std::ranges::unique(items).begin(), items.end());
+            };
+            if (scope) {
+                silkItems.clear();
+                maskItems.clear();
+                for (std::size_t k = 0; k < side.silkPairs.size(); ++k) {
+                    if (!silkWork.stands(k)) {
+                        silkItems.push_back(side.silkPairs[k].a.item);
+                        silkItems.push_back(side.silkPairs[k].b.item);
+                    }
+                }
+                for (std::size_t k = 0; k < side.openingPairs.size(); ++k) {
+                    if (!openingWork.stands(k)) {
+                        silkItems.push_back(side.openingPairs[k].a.item);
+                        if (!side.vias.contains(side.openingPairs[k].b)) {
+                            maskItems.push_back(side.openingPairs[k].b.item);
+                        }
+                    }
+                }
+                for (std::size_t k = 0; k < side.nearEdge.size(); ++k) {
+                    if (!edgeWork.stands(k)) {
+                        silkItems.push_back(side.nearEdge[k].silk.item);
+                    }
+                }
+                for (std::size_t t = 0; t < side.targets.size(); ++t) {
+                    for (std::size_t k = 0; k < side.targets[t].pairs.size(); ++k) {
+                        if (!targetWork[t].stands(k)) {
+                            silkItems.push_back(side.targets[t].pairs[k].a.item);
+                        }
+                    }
+                }
+                tidy(silkItems);
+                tidy(maskItems);
+            }
+            const LayerCopper silk = copperOn(inputs, side.silk, silkItems, report.warnings);
+            const std::map<board::ItemReference, LayerItem> openings = side.openingPairs.empty() ? std::map<board::ItemReference, LayerItem>{} : data.openingsOn(side, maskItems, report.warnings);
             if (!inBatches(
-                    data.inputs, report, side.silkPairs.size(),
+                    data.inputs, report, silkWork,
                     [&](std::size_t k, std::vector<drc::Violation>& found) { data.compareWith(Check::SilkscreenOverlap, side, side.silkPairs[k], silk, nullptr, side.silk, found); },
                     advanced) ||
                 !inBatches(
-                    data.inputs, report, side.openingPairs.size(),
+                    data.inputs, report, openingWork,
                     [&](std::size_t k, std::vector<drc::Violation>& found) { data.compareOpening(side, side.openingPairs[k], silk, openings, found); }, advanced) ||
                 !inBatches(
-                    data.inputs, report, side.nearEdge.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.compareEdge(side, side.nearEdge[k], silk, found); },
+                    data.inputs, report, edgeWork, [&](std::size_t k, std::vector<drc::Violation>& found) { data.compareEdge(side, side.nearEdge[k], silk, found); },
                     advanced)) {
                 return false;
             }
-            for (const Target& target : side.targets) {
+            for (std::size_t t = 0; t < side.targets.size(); ++t) {
+                const Target& target = side.targets[t];
                 if (stopped(data.inputs)) {
                     return false;
                 }
-                const LayerCopper drawn = copperOn(data.inputs, target.layer, target.items, report.warnings);
+                std::vector<std::size_t> items = target.items;
+                if (scope) {
+                    items.clear();
+                    for (std::size_t k = 0; k < target.pairs.size(); ++k) {
+                        if (!targetWork[t].stands(k)) {
+                            items.push_back(target.pairs[k].b.item);
+                        }
+                    }
+                    tidy(items);
+                }
+                const LayerCopper drawn = copperOn(data.inputs, target.layer, items, report.warnings);
                 if (!inBatches(
-                        data.inputs, report, target.pairs.size(),
+                        data.inputs, report, targetWork[t],
                         [&](std::size_t k, std::vector<drc::Violation>& found) { data.compareTarget(side, target, target.pairs[k], silk, drawn, found); }, advanced)) {
                     return false;
                 }

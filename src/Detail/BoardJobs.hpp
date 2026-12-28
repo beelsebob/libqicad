@@ -30,6 +30,7 @@
 namespace qicad::detail {
 
     /// What Board's internal jobs read of it that Board does not make public.
+    struct CheckedRules;
     struct FilledZones;
 
     /// Reaches what a Board keeps to itself, for its jobs.
@@ -46,10 +47,14 @@ namespace qicad::detail {
         [[nodiscard]] static bool layersChangedSince(const Board& board, std::uint64_t revision) { return board.listChangedAt(&board::Content::layers) > revision; }
         /// Whether anything but the comments has changed since `revision`.
         [[nodiscard]] static bool contentChangedSince(const Board& board, std::uint64_t revision);
+        /// Whether anything but the items and the comments has changed since `revision`.
+        [[nodiscard]] static bool otherThanItemsChangedSince(const Board& board, std::uint64_t revision);
         /// The zones' latest fills, to keep while reading them on another thread.
         [[nodiscard]] static std::shared_ptr<const board::ZoneFills> latestFills(const Board& board);
         /// The ZoneFill job's last result, if it is the latest fill.
         [[nodiscard]] static std::shared_ptr<const FilledZones> lastFill(const Board& board);
+        /// What the DesignRules job last made, if anything.
+        [[nodiscard]] static std::shared_ptr<const CheckedRules> lastCheck(const Board& board);
         /// The lands of `item`'s pads and vias on the copper layer `layer` that its
         /// padstack gives it, as Board::copperShapes() finds them but with their own holes
         /// left undrilled and none removed for want of a connection.
@@ -152,10 +157,22 @@ namespace qicad::detail {
                                   const BoardClearances& clearances);
     };
 
+    struct DrcState;
+
+    /// What the checks found, and what they keep for the next to build on.
+    struct CheckedRules {
+        /// Shared apart from the rest, as it may be held long after what the next check builds on.
+        std::shared_ptr<const drc::Report> report;
+        /// Null for nothing to build on.
+        std::shared_ptr<const DrcState> state;
+        /// Whether the check was built on the last rather than made afresh.
+        bool partial = false;
+    };
+
     /// The board checked against its design rules.
     template <>
     struct JobTraits<board::JobKind::DesignRules> {
-        using Output = drc::Report;
+        using Output = CheckedRules;
         static constexpr std::array needs{board::JobKind::Snapshot, board::JobKind::TextSubstitution, board::JobKind::SpatialIndex, board::JobKind::Clearances,
                                           board::JobKind::ZoneFill};
         /// What the checks found.

@@ -14,6 +14,7 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
@@ -401,12 +402,16 @@ namespace qicad::detail {
         }
         for (std::size_t side = 0; side < 2; ++side) {
             const auto& pairs = data.pairs[side];
+            KeptWork work(data.inputs, RuleWork::Courtyards, courtyardLayers[side], pairs.size(),
+                          [&](std::size_t k) { return WorkKey{data.courtyards[side][pairs[k].first].footprint, data.courtyards[side][pairs[k].second].footprint}; });
             if (!inBatches(
-                    data.inputs, report, pairs.size(), [&](std::size_t k, std::vector<drc::Violation>& out) { data.compare(side, pairs[k], out); }, advanced)) {
+                    data.inputs, report, work, [&](std::size_t k, std::vector<drc::Violation>& out) { data.compare(side, pairs[k], out); }, advanced)) {
                 return false;
             }
         }
-        return inBatches(data.inputs, report, data.holes.size(), [&](std::size_t k, std::vector<drc::Violation>& out) { data.compare(data.holes[k], out); }, advanced);
+        KeptWork work(data.inputs, RuleWork::HoleInCourtyard, {}, data.holes.size(),
+                      [&](std::size_t k) { return WorkKey{data.holes[k].pad, board::ItemReference{data.holes[k].footprint, std::nullopt}}; });
+        return inBatches(data.inputs, report, work, [&](std::size_t k, std::vector<drc::Violation>& out) { data.compare(data.holes[k], out); }, advanced);
     }
 
 }  // namespace qicad::detail

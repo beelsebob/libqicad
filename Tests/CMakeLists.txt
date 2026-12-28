@@ -104,6 +104,7 @@ add_executable(qicad_tests
     TestDesignRuleLengths.cpp
     TestDesignRuleMask.cpp
     TestDesignRuleReport.cpp
+    TestDesignRulesJob.cpp
     TestDesignRules.cpp
     TestJobs.cpp
     TestJobTokens.cpp

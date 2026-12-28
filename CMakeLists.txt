@@ -278,6 +278,7 @@ add_library(qicad
     src/BoardEdgeRules.cpp
     src/BoardSliverRules.cpp
     src/BoardHoleRules.cpp
+    src/BoardKeptRules.cpp
     src/BoardItemRules.cpp
     src/BoardPadRules.cpp
     src/BoardPhysicalRules.cpp

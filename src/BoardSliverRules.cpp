@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -16,6 +15,8 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
+#include "Detail/ThreadPool.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/SpatialIndex.hpp"
 #include "QiCad/DesignRules.hpp"
@@ -53,7 +54,9 @@ namespace qicad::detail {
             return out;
         }
 
-        double cross(const Vector2d& a, const Vector2d& b) noexcept { return a.x() * b.y() - a.y() * b.x(); }
+        double cross(const Vector2d& a, const Vector2d& b) noexcept {
+            return a.x() * b.y() - a.y() * b.x();
+        }
 
         /// The way `edge` runs at `s`, of unit length; nothing where it does not run there.
         std::optional<Vector2d> headingAt(const BRep2d::Edge& edge, double s) {
@@ -93,9 +96,18 @@ namespace qicad::detail {
     struct SliverChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;
-        bool runs = false;
-        /// Whether each layer of the stack has copper to scan.
-        std::vector<bool> hasCopper;
+        /// The layers of the stack with copper to scan, by position.
+        std::vector<std::size_t> layers;
+        KeptWork work;
+        /// By position in `layers`: the copper of one to be scanned again.
+        std::vector<std::vector<BRep2d>> shapes;
+
+        /// Where `layer` is among those to be scanned again.
+        [[nodiscard]] std::optional<std::size_t> scanned(std::size_t layer) const {
+            const auto at = std::ranges::lower_bound(layers, layer);
+            const auto k = static_cast<std::size_t>(at - layers.begin());
+            return at != layers.end() && *at == layer && !work.stands(k) ? std::optional(k) : std::nullopt;
+        }
 
         /// The sharp points of `loop`, an outline of copper turning as `turning` does (the sign
         /// of an outline's area).  *This library keeps curves, so the native test of a polygon's
@@ -150,7 +162,8 @@ namespace qicad::detail {
                 // other, by how far apart the arms are shortestPiece from the point, to the second
                 // order, so that where they leave as one, or as near as rounding leaves them, how
                 // they bend decides.
-                const double side = cross(*inHeading, *onHeading) + shortestPiece / 2.0 * (cross(*onHeading, bendAt(in, 1.0)) - cross(*onHeading, bendAt(on, 0.0)));
+                const double side =
+                    cross(*inHeading, *onHeading) + shortestPiece / 2.0 * (cross(*onHeading, bendAt(in, 1.0)) - cross(*onHeading, bendAt(on, 0.0)));
                 if (side * turning > 0.0) {
                     out.push_back(point);
                 }
@@ -164,24 +177,34 @@ namespace qicad::detail {
     }
 
     SliverChecks::SliverChecks(const DrcInputs& inputs, const std::vector<std::string>& stack) : _data(std::make_unique<Data>(inputs, stack)) {
-        _data->runs = inputs.rules.checks.contains(Check::CopperSliver);
-        _data->hasCopper.assign(stack.size(), false);
-        if (_data->runs) {
-            for (std::size_t l = 0; l < stack.size(); ++l) {
-                _data->hasCopper[l] = !inputs.index.entries(stack[l]).empty();
+        Data& data = *_data;
+        if (!inputs.rules.checks.contains(Check::CopperSliver)) {
+            return;
+        }
+        for (std::size_t l = 0; l < stack.size(); ++l) {
+            if (!inputs.index.entries(stack[l]).empty()) {
+                data.layers.push_back(l);
             }
         }
+        data.shapes.resize(data.layers.size());
+        // All the copper of a layer is made one shape, so a layer stands only if all of it does.
+        const auto layerOf = [&data](std::size_t k) {
+            return WorkKey{{data.layers[k], std::nullopt}, {data.layers[k], std::nullopt}};
+        };
+        data.work = KeptWork(inputs, RuleWork::Slivers, {}, data.layers.size(), layerOf, [&, layerOf](std::size_t k) {
+            return inputs.scope->layerStands(stack[data.layers[k]]) ? std::optional(DrcScope::Was{layerOf(k)}) : std::nullopt;
+        });
     }
 
     SliverChecks::~SliverChecks() = default;
 
     std::size_t SliverChecks::total() const noexcept {
-        return static_cast<std::size_t>(std::ranges::count(_data->hasCopper, true));
+        return _data->layers.size();
     }
 
     std::vector<std::size_t> SliverChecks::itemsOn(std::size_t layer) const {
         std::vector<std::size_t> out;
-        if (!_data->runs) {
+        if (!_data->scanned(layer)) {
             return out;
         }
         for (const auto& entry : _data->inputs.index.entries(_data->stack[layer])) {
@@ -190,16 +213,13 @@ namespace qicad::detail {
         return out;
     }
 
-    bool SliverChecks::compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const {
-        const Data& data = *_data;
-        if (!data.runs || !data.hasCopper[layer]) {
-            return true;
-        }
-        if (stopped(data.inputs)) {
-            return false;
+    void SliverChecks::collectOn(std::size_t layer, const LayerCopper& copper) const {
+        const auto k = _data->scanned(layer);
+        if (!k) {
+            return;
         }
         // All the copper on the layer, whatever its net: but rule areas, which have none.
-        std::vector<BRep2d> shapes;
+        std::vector<BRep2d>& shapes = _data->shapes[*k];
         shapes.reserve(copper.size());
         for (const auto& [reference, item] : copper) {
             // A land whole across its hole, as a pad or via is drawn; anything else as it is.
@@ -209,34 +229,43 @@ namespace qicad::detail {
                 shapes.push_back(item.shape);
             }
         }
-        // Joined as fills are, at half the file's grid: copper drawn against copper merges with
-        // it, but a gap of a nanometre between is kept, and the point of copper beside one can
-        // be a sliver, as it is to KiCad.
-        const BRep2d merged = BRep2d::united(std::span<const BRep2d>(shapes), fillTolerance);
-        const std::string& name = data.stack[layer];
-        std::vector<drc::Violation> found;
-        for (const BRep2d::Loop& loop : merged.loops) {
-            const double area = loop.signedArea();
-            // Outlines of copper, not of the holes in it, and only those that close, as all should.
-            if (area <= 0.0 || !loop.closed(2 * fillTolerance)) {
-                continue;
+    }
+
+    bool SliverChecks::checkRest(drc::Report& report, const Advanced& advanced) const {
+        Data& data = *_data;
+        // Joined as fills are, at half the file's grid: copper drawn against copper merges with it,
+        // but a gap of a nanometre between is kept, and the point of copper beside one can be a
+        // sliver, as it is to KiCad.
+        std::vector<BRep2d> merged(data.layers.size());
+        threadPool().forEach(data.layers.size(), [&](std::size_t k) {
+            if (!stopped(data.inputs)) {
+                merged[k] = BRep2d::united(std::span<const BRep2d>(data.shapes[k]), fillTolerance);
             }
-            for (const Point2d& point : Data::sharpPoints(loop, area)) {
-                const Reporting reporting = reportingOf(data.inputs, Check::CopperSliver, std::nullopt);
-                drc::Violation violation;
-                violation.check = Check::CopperSliver;
-                violation.severity = reporting.severity;
-                violation.locations = {drc::Location{std::nullopt, point, name, std::nullopt}};
-                violation.marker = markerOf(Check::CopperSliver, point, {});
-                if (const auto marked = drc::markerLayer(name)) {
-                    violation.marker->layer = std::string(*marked);
+            data.shapes[k] = {};
+        });
+        const auto scan = [&](std::size_t k, std::vector<drc::Violation>& found) {
+            const std::string& name = data.stack[data.layers[k]];
+            for (const BRep2d::Loop& loop : merged[k].loops) {
+                const double area = loop.signedArea();
+                // Outlines of copper, not of the holes in it, and only those that close, as all should.
+                if (area <= 0.0 || !loop.closed(2 * fillTolerance)) {
+                    continue;
                 }
-                finish(data.inputs, std::move(violation), reporting.excluded, found);
+                for (const Point2d& point : Data::sharpPoints(loop, area)) {
+                    const Reporting reporting = reportingOf(data.inputs, Check::CopperSliver, std::nullopt);
+                    drc::Violation violation;
+                    violation.check = Check::CopperSliver;
+                    violation.severity = reporting.severity;
+                    violation.locations = {drc::Location{std::nullopt, point, name, std::nullopt}};
+                    violation.marker = markerOf(Check::CopperSliver, point, {});
+                    if (const auto marked = drc::markerLayer(name)) {
+                        violation.marker->layer = std::string(*marked);
+                    }
+                    finish(data.inputs, std::move(violation), reporting.excluded, found);
+                }
             }
-        }
-        report.violations.insert(std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
-        advanced(1);
-        return true;
+        };
+        return inBatches(data.inputs, report, data.work, scan, advanced);
     }
 
 }  // namespace qicad::detail

@@ -131,8 +131,13 @@ As it came out, in `src/BoardDesignRules.cpp`, its conventions listed under
   of it when step 5 needs it.
 - Not yet: `Report::skipped` says `NotImplemented` for every other check, rather
   than why it could not run (`NeedsSchematic` and so on), which will matter as those
-  checks arrive. The `DesignRules` job checks the whole board after every edit;
-  making it incremental, as the `ZoneFill` job is, is future work.
+  checks arrive.
+- The `DesignRules` job checks again only what an edit could change
+  (`src/Detail/KeptRules.hpp`). A new check family whose work is a list of items or
+  pairs should run it through `KeptWork`, saying when an entry stands; one that looks at
+  the whole board reruns each time. `TestDesignRulesJob.cpp` holds the job, through random
+  edits, to what a whole check reports. Requests (`checkDesignRules()`) always check
+  everything.
 
 ## 5. Holes (done)
 

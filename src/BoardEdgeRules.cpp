@@ -19,6 +19,7 @@
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
@@ -250,6 +251,7 @@ namespace qicad::detail {
         Requirement fallback;
         /// By position in the stack: the items to look at there, and the bodies of its tables.
         std::vector<std::vector<ItemNearEdge>> onLayer;
+        std::vector<KeptWork> layerWork;
         std::vector<LayerCopper> tableBodies;
         /// What is known so far of the items that may be outside.
         std::map<board::ItemReference, SeenOutside> seenOutside;
@@ -465,6 +467,7 @@ namespace qicad::detail {
         Data& data = *_data;
         const Board& board = inputs.board;
         data.onLayer.resize(stack.size());
+        data.layerWork.resize(stack.size());
         data.tableBodies.resize(stack.size());
         data.clearance = data.runs(Check::CopperEdgeClearance);
         data.outside = data.runs(Check::CopperOutsideBoard);
@@ -650,6 +653,13 @@ namespace qicad::detail {
                 for (auto& [reference, shapes] : near) {
                     items.push_back({reference, std::move(shapes)});
                 }
+                // Which obstacle is nearest is a matter of them all, and whether it is outside one of
+                // the whole outline; and one item twice stands only if none of its fill has changed.
+                const auto keyOf = [&items](std::size_t k) { return WorkKey{items[k].reference, items[k].reference}; };
+                data.layerWork[l] = KeptWork(inputs, RuleWork::Edge, stack[l], items.size(), keyOf, [&, keyOf](std::size_t k) {
+                    const WorkKey key = keyOf(k);
+                    return inputs.scope->edgeStands() ? inputs.scope->was(key.a, stack[l], key.b, stack[l]) : std::nullopt;
+                });
             });
         }
     }
@@ -667,8 +677,10 @@ namespace qicad::detail {
     std::vector<std::size_t> EdgeChecks::itemsOn(std::size_t layer) const {
         std::vector<std::size_t> out;
         out.reserve(_data->onLayer[layer].size());
-        for (const auto& item : _data->onLayer[layer]) {
-            out.push_back(item.reference.item);
+        for (std::size_t k = 0; k < _data->onLayer[layer].size(); ++k) {
+            if (!_data->layerWork[layer].stands(k)) {
+                out.push_back(_data->onLayer[layer][k].reference.item);
+            }
         }
         return out;
     }
@@ -676,20 +688,22 @@ namespace qicad::detail {
     bool EdgeChecks::compareOn(std::size_t layer, const LayerCopper& copper, drc::Report&, const Advanced& advanced) const {
         Data& data = *_data;
         const auto& items = data.onLayer[layer];
-        std::vector<Whereabouts> whereabouts(items.size(), Whereabouts::Unknown);
+        KeptWork& work = data.layerWork[layer];
+        static_assert(static_cast<int>(Whereabouts::Unknown) == 0, "what is not noted is not known");
         drc::Report here;
         if (!inBatches(
-                data.inputs, here, items.size(),
-                [&](std::size_t k, std::vector<drc::Violation>& found) { whereabouts[k] = data.compare(items[k], layer, copper, found); }, advanced)) {
+                data.inputs, here, work,
+                [&](std::size_t k, std::vector<drc::Violation>& found) { work.note(k, static_cast<std::int64_t>(data.compare(items[k], layer, copper, found))); }, advanced)) {
             return false;
         }
         for (std::size_t k = 0; k < items.size(); ++k) {
-            if (whereabouts[k] != Whereabouts::Unknown) {
+            const auto whereabouts = static_cast<Whereabouts>(work.value(k));
+            if (whereabouts != Whereabouts::Unknown) {
                 auto [seen, first] = data.seenOutside.try_emplace(items[k].reference);
                 if (first) {
                     seen->second.firstLayer = layer;
                 }
-                seen->second.onBoard = seen->second.onBoard || whereabouts[k] == Whereabouts::OnBoard;
+                seen->second.onBoard = seen->second.onBoard || whereabouts == Whereabouts::OnBoard;
                 ++seen->second.layers;
             }
         }

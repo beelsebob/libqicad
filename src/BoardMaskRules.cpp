@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Board/SpatialIndex.hpp"
@@ -284,11 +285,11 @@ namespace qicad::detail {
             geo::Box2d box;
         };
 
-        /// Copper of another item that an opening reaches: what of it shows, if any does, as copper
-        /// nearer than the mask-to-copper clearance counts too.
-        struct Exposure {
-            board::ItemReference copper;
-            std::optional<BRep2d> region;
+        /// How two openings stand: apart, meeting, or apart by less than the board's least web.
+        enum class Pairing : std::int64_t {
+            Apart,
+            Meet,
+            TooNear,
         };
 
         /// What one opening, drawn, reaches.
@@ -298,13 +299,8 @@ namespace qicad::detail {
             /// naming the mask, rather than a simple aperture of the mask alone: a graphic, text, a zone's
             /// fill, or a pad with no copper here.
             bool own = false;
-            std::vector<Exposure> others{};
-        };
-
-        /// How two openings stand: meeting, or apart by less than the board's least web, and where.
-        struct Pairing {
-            bool meet = false;
-            std::optional<BRep2d> region;
+            /// Copper of other items: what shows, and what is nearer than the mask-to-copper clearance.
+            std::vector<board::ItemReference> others{};
         };
 
         /// One side of the board: its mask and outer copper, and what is to be compared there.
@@ -330,7 +326,11 @@ namespace qicad::detail {
             std::optional<board::ItemReference> aperture;
             board::ItemReference first;
             board::ItemReference second;
-            std::optional<BRep2d> region;
+            /// The two shapes whose overlap is where it is, of two found directly: an opening, and
+            /// another opening or else copper.
+            std::optional<board::ItemReference> opening{};
+            board::ItemReference other{};
+            bool otherIsCopper = false;
         };
 
     }  // namespace
@@ -396,54 +396,44 @@ namespace qicad::detail {
             return a != b && (first.empty() || first != netOf(board(), b)) && !exempt(a, b);
         }
 
-        /// What `opening`, owned by `owner`, reaches of the copper `near` it.
-        [[nodiscard]] Exposed exposedBy(const board::ItemReference& owner, const LayerItem& opening, const std::vector<board::ItemReference>& near,
-                                        const LayerCopper& copper) const {
-            Exposed out{true};
-            if (const auto own = copper.find(owner); own != copper.end()) {
-                out.own = overlapOf(opening, own->second).has_value();
+        /// Whether `opening` reaches `copper` of another item: showing some of it, or nearer to it than
+        /// the mask-to-copper clearance.
+        [[nodiscard]] bool reaches(const LayerItem& opening, const LayerItem& copper) const {
+            if (overlapOf(opening, copper)) {
+                return true;
             }
-            for (const board::ItemReference& reference : near) {
-                const auto other = copper.find(reference);
-                if (other == copper.end()) {
-                    continue;
-                }
-                if (std::optional<BRep2d> region = overlapOf(opening, other->second)) {
-                    out.others.push_back({reference, std::move(region)});
-                    continue;
-                }
-                // Nearer than the mask-to-copper clearance reaches it too; exactly that far does not.
-                if (toCopper > 0.0 && gapBetween(opening.box, other->second.box) < toCopper) {
-                    const std::optional<Separation> apart = separationOf(other->second, opening, toCopper);
-                    if (apart && (apart->contact || apart->distance < toCopper - arithmeticNoise)) {
-                        out.others.push_back({reference, std::nullopt});
-                    }
-                }
+            // Exactly that far does not.
+            if (toCopper > 0.0 && gapBetween(opening.box, copper.box) < toCopper) {
+                const std::optional<Separation> apart = separationOf(copper, opening, toCopper);
+                return apart && (apart->contact || apart->distance < toCopper - arithmeticNoise);
             }
-            return out;
+            return false;
         }
 
-        /// How the openings of a pair stand, if they meet or come nearer than the least web.
-        [[nodiscard]] std::optional<Pairing> pairingOf(const Side& side, std::size_t k, const std::vector<const LayerItem*>& shapes) const {
-            const auto [a, b] = side.pairs[k];
-            const LayerItem* first = shapes[a];
-            const LayerItem* second = shapes[b];
-            if (!first || !second) {
-                return std::nullopt;
-            }
+        /// How two openings stand to each other.
+        [[nodiscard]] Pairing pairingOf(const LayerItem& first, const LayerItem& second) const {
             const double within = std::max(width, meeting);
-            if (gapBetween(first->box, second->box) > within) {
-                return std::nullopt;
+            if (gapBetween(first.box, second.box) > within) {
+                return Pairing::Apart;
             }
-            const std::optional<Separation> apart = separationOf(*first, *second, within);
+            const std::optional<Separation> apart = separationOf(first, second, within);
             if (!apart) {
-                return std::nullopt;
+                return Pairing::Apart;
             }
             if (apart->contact) {
-                return Pairing{true, apart->overlap};
+                return Pairing::Meet;
             }
             // Exactly the width passes.
-            return apart->distance < width - arithmeticNoise ? std::optional(Pairing{false, std::nullopt}) : std::nullopt;
+            return apart->distance < width - arithmeticNoise ? Pairing::TooNear : Pairing::Apart;
+        }
+
+        /// The opening of the item at `reference` in the mask of `side`, if it is among those drawn.
+        [[nodiscard]] static const LayerItem* openingOf(const Side& side, const board::ItemReference& reference, const LayerCopper& openings) {
+            if (const auto via = side.vias.find(reference); via != side.vias.end()) {
+                return &via->second;
+            }
+            const auto opening = openings.find(reference);
+            return opening == openings.end() ? nullptr : &opening->second;
         }
 
         /// Adds the violation of `bridge`, on the side's mask at the middle of where its two items come
@@ -491,28 +481,36 @@ namespace qicad::detail {
                 violation.items.push_back({reference, uuid, drc::WholeItem{}, netOf(board(), reference)});
                 uuids.push_back(uuid);
             }
-            violation.locations = {drc::Location{std::nullopt, point, side.mask, bridge.region}};
+            // Where the opening overlaps what it was found to.
+            std::optional<BRep2d> region;
+            if (bridge.opening) {
+                const LayerItem* opening = openingOf(side, *bridge.opening, openings);
+                const auto shown = copper.find(bridge.other);
+                const LayerItem* met = !bridge.otherIsCopper ? openingOf(side, bridge.other, openings) : shown != copper.end() ? &shown->second : nullptr;
+                region = opening && met ? overlapOf(*opening, *met) : std::nullopt;
+            }
+            violation.locations = {drc::Location{std::nullopt, point, side.mask, std::move(region)}};
             // The mask layer is where it shows, not part of what it is: the marker has none.
             // A bridge carries no measurement: how near the openings came only made them a candidate.
             violation.marker = markerOf(Check::SolderMaskBridge, point, uuids);
             finish(inputs, std::move(violation), reporting.excluded, found);
         }
 
-        /// The bridges on `side`, from what each opening reaches and which openings meet or come too near.
-        void reportBridges(const Side& side, const std::vector<Exposed>& exposed, const std::vector<std::optional<Pairing>>& pairings,
-                           const LayerCopper& copper, const LayerCopper& openings, std::vector<drc::Violation>& found) const {
+        /// Adds to `found` the bridges on `side`, from what each opening reaches and which openings meet
+        /// or come too near.
+        void findBridges(const Side& side, const std::vector<Exposed>& exposed, const std::vector<Pairing>& pairings, std::vector<Bridge>& found) const {
             // Two items found directly, each pair once however often it is found: first by two openings
             // nearer than the least web, then by an opening reaching another's copper.
             std::map<std::pair<board::ItemReference, board::ItemReference>, Bridge> direct;
-            const auto keep = [&](const board::ItemReference& a, const board::ItemReference& b, std::optional<BRep2d> region) {
+            const auto keep = [&](const board::ItemReference& a, const board::ItemReference& b, bool copper) {
                 const auto ordered = before(board(), b, a) ? std::pair(b, a) : std::pair(a, b);
-                direct.try_emplace(ordered, Bridge{std::nullopt, ordered.first, ordered.second, std::move(region)});
+                direct.try_emplace(ordered, Bridge{std::nullopt, ordered.first, ordered.second, a, b, copper});
             };
             for (std::size_t k = 0; k < pairings.size(); ++k) {
                 const auto [a, b] = side.pairs[k];
                 // Only two openings of copper are compared: a simple aperture has no copper of its own to
                 // bridge, and is found through what it collects.
-                if (!pairings[k] || !exposed[a].own || !exposed[b].own) {
+                if (pairings[k] == Pairing::Apart || !exposed[a].own || !exposed[b].own) {
                     continue;
                 }
                 const board::ItemReference& ownerA = side.openings[a].owner;
@@ -522,7 +520,7 @@ namespace qicad::detail {
                 // `bridged_mask` tested on the mask for both.
                 const board::ItemReference& through = before(board(), ownerB, ownerA) ? ownerB : ownerA;
                 if (directCandidate(ownerA, ownerB) && !allowedThrough(through) && !(ignored(ownerA, side.mask) && ignored(ownerB, side.mask))) {
-                    keep(ownerA, ownerB, pairings[k]->region);
+                    keep(ownerA, ownerB, false);
                 }
             }
             for (std::size_t k = 0; k < exposed.size(); ++k) {
@@ -530,34 +528,31 @@ namespace qicad::detail {
                     continue;
                 }
                 const board::ItemReference& owner = side.openings[k].owner;
-                for (const Exposure& exposure : exposed[k].others) {
+                for (const board::ItemReference& reached : exposed[k].others) {
                     // Evaluated through the opening's item; `bridged_mask` tested on the mask for it, and on the
                     // outer copper for the copper it reaches.
-                    if (directCandidate(owner, exposure.copper) && !allowedThrough(owner) &&
-                        !(ignored(owner, side.mask) && ignored(exposure.copper, side.copper))) {
-                        keep(owner, exposure.copper, exposure.region);
+                    if (directCandidate(owner, reached) && !allowedThrough(owner) &&
+                        !(ignored(owner, side.mask) && ignored(reached, side.copper))) {
+                        keep(owner, reached, true);
                     }
                 }
             }
             for (const auto& [items, bridge] : direct) {
-                reportBridge(side, bridge, copper, openings, found);
+                found.push_back(bridge);
             }
         }
 
-        /// The bridges simple apertures on `side` make.
-        void reportApertures(const Side& side, const std::vector<Exposed>& exposed, const std::vector<std::optional<Pairing>>& pairings,
-                             const LayerCopper& copper, const LayerCopper& openings, std::vector<drc::Violation>& found) const {
+        /// Adds to `found` the bridges simple apertures on `side` make.
+        void findApertures(const Side& side, const std::vector<Exposed>& exposed, const std::vector<Pairing>& pairings, std::vector<Bridge>& found) const {
             // A simple aperture collects what it reaches, copper and the pads, vias and outer copper whose
             // openings it meets, touching included, and joins each two items of two named nets among them.
             std::vector<std::vector<board::ItemReference>> reached(exposed.size());
             for (std::size_t k = 0; k < exposed.size(); ++k) {
-                for (const Exposure& exposure : exposed[k].others) {
-                    reached[k].push_back(exposure.copper);
-                }
+                reached[k] = exposed[k].others;
             }
             for (std::size_t k = 0; k < pairings.size(); ++k) {
                 const auto [a, b] = side.pairs[k];
-                if (pairings[k] && pairings[k]->meet && exposed[a].own != exposed[b].own) {
+                if (pairings[k] == Pairing::Meet && exposed[a].own != exposed[b].own) {
                     const std::size_t aperture = exposed[a].own ? b : a;
                     reached[aperture].push_back(side.openings[exposed[a].own ? a : b].owner);
                 }
@@ -588,7 +583,7 @@ namespace qicad::detail {
                     for (std::size_t j = i + 1; j < collected.size(); ++j) {
                         const std::string second = netOf(board(), collected[j]);
                         if (!second.empty() && second != first && !exempt(collected[i], collected[j])) {
-                            reportBridge(side, Bridge{aperture, collected[i], collected[j], std::nullopt}, copper, openings, found);
+                            found.push_back(Bridge{aperture, collected[i], collected[j]});
                         }
                     }
                 }
@@ -722,40 +717,130 @@ namespace qicad::detail {
             if (stopped(data.inputs)) {
                 return false;
             }
-            const LayerCopper drawn = maskOpenings(data.inputs, side.mask, side.copper, side.maskItems, report.warnings);
-            const LayerCopper copper = side.copperItems.empty() ? LayerCopper{} : copperOn(data.inputs, side.copper, side.copperItems, report.warnings);
-            std::vector<const LayerItem*> shapes(side.openings.size(), nullptr);
-            for (std::size_t k = 0; k < side.openings.size(); ++k) {
-                const board::ItemReference& owner = side.openings[k].owner;
-                if (const auto via = side.vias.find(owner); via != side.vias.end()) {
-                    shapes[k] = &via->second;
-                } else if (const auto opening = drawn.find(owner); opening != drawn.end()) {
-                    shapes[k] = &opening->second;
+            const DrcInputs& inputs = data.inputs;
+            const DrcScope* scope = inputs.scope;
+            // Whether each opening is that of copper showing through it, 1 for one drawn and 2 more for
+            // that; whether each copper near one is reached; and how each two stand.
+            KeptWork ownWork(inputs, RuleWork::MaskOwn, side.mask, side.openings.size(), [&](std::size_t k) { return WorkKey{side.openings[k].owner, side.openings[k].owner}; },
+                             [&](std::size_t k) -> std::optional<DrcScope::Was> {
+                                 const board::ItemReference& owner = side.openings[k].owner;
+                                 if (!scope->stands(owner) || !scope->fillStands(owner, side.mask) || !scope->fillStands(owner, side.copper)) {
+                                     return std::nullopt;
+                                 }
+                                 return DrcScope::Was{{scope->before(owner), scope->before(owner)}};
+                             });
+            std::vector<std::pair<std::size_t, board::ItemReference>> reaching;
+            for (std::size_t k = 0; k < side.near.size(); ++k) {
+                for (const board::ItemReference& reference : side.near[k]) {
+                    reaching.emplace_back(k, reference);
                 }
             }
-            std::vector<Exposed> exposed(side.openings.size());
-            std::vector<std::optional<Pairing>> pairings(side.pairs.size());
-            if (!inBatches(
-                    data.inputs, report, side.openings.size(),
-                    [&](std::size_t k, std::vector<drc::Violation>&) {
-                        if (shapes[k]) {
-                            exposed[k] = data.exposedBy(side.openings[k].owner, *shapes[k], side.near[k], copper);
-                        }
-                    },
-                    advanced) ||
-                !inBatches(
-                    data.inputs, report, side.pairs.size(), [&](std::size_t k, std::vector<drc::Violation>&) { pairings[k] = data.pairingOf(side, k, shapes); },
-                    advanced)) {
+            const auto reachOf = [&](std::size_t k) { return WorkKey{side.openings[reaching[k].first].owner, reaching[k].second}; };
+            KeptWork reachWork(inputs, RuleWork::MaskReach, side.mask, reaching.size(), reachOf, [&](std::size_t k) {
+                const WorkKey key = reachOf(k);
+                return scope->was(key.a, side.mask, key.b, side.copper);
+            });
+            KeptWork pairWork(inputs, RuleWork::MaskPair, side.mask, side.pairs.size(),
+                              [&](std::size_t k) { return WorkKey{side.openings[side.pairs[k].first].owner, side.openings[side.pairs[k].second].owner}; });
+            // What of them has to be drawn.
+            std::vector<std::size_t> maskItems = side.maskItems;
+            std::vector<std::size_t> copperItems = side.copperItems;
+            if (scope) {
+                maskItems.clear();
+                copperItems.clear();
+                const auto open = [&](std::size_t k) {
+                    if (!side.vias.contains(side.openings[k].owner)) {
+                        maskItems.push_back(side.openings[k].owner.item);
+                    }
+                };
+                for (std::size_t k = 0; k < side.openings.size(); ++k) {
+                    if (!ownWork.stands(k)) {
+                        open(k);
+                        copperItems.push_back(side.openings[k].owner.item);
+                    }
+                }
+                for (std::size_t k = 0; k < reaching.size(); ++k) {
+                    if (!reachWork.stands(k)) {
+                        open(reaching[k].first);
+                        copperItems.push_back(reaching[k].second.item);
+                    }
+                }
+                for (std::size_t k = 0; k < side.pairs.size(); ++k) {
+                    if (!pairWork.stands(k)) {
+                        open(side.pairs[k].first);
+                        open(side.pairs[k].second);
+                    }
+                }
+                for (auto* items : {&maskItems, &copperItems}) {
+                    std::ranges::sort(*items);
+                    items->erase(std::ranges::unique(*items).begin(), items->end());
+                }
+                if (side.copperItems.empty()) {
+                    copperItems.clear();
+                }
+            }
+            const LayerCopper drawn = maskOpenings(inputs, side.mask, side.copper, maskItems, report.warnings);
+            const LayerCopper copper = copperItems.empty() ? LayerCopper{} : copperOn(inputs, side.copper, copperItems, report.warnings);
+            const auto shapeOf = [&](std::size_t k) { return Data::openingOf(side, side.openings[k].owner, drawn); };
+            const auto own = [&](std::size_t k, std::vector<drc::Violation>&) {
+                if (const LayerItem* opening = shapeOf(k)) {
+                    const auto at = copper.find(side.openings[k].owner);
+                    ownWork.note(k, at != copper.end() && overlapOf(*opening, at->second) ? 3 : 1);
+                }
+            };
+            const auto reach = [&](std::size_t k, std::vector<drc::Violation>&) {
+                const LayerItem* opening = shapeOf(reaching[k].first);
+                const auto other = copper.find(reaching[k].second);
+                reachWork.note(k, opening && other != copper.end() && data.reaches(*opening, other->second) ? 1 : 0);
+            };
+            const auto pair = [&](std::size_t k, std::vector<drc::Violation>&) {
+                const LayerItem* first = shapeOf(side.pairs[k].first);
+                const LayerItem* second = shapeOf(side.pairs[k].second);
+                pairWork.note(k, static_cast<std::int64_t>(first && second ? data.pairingOf(*first, *second) : Pairing::Apart));
+            };
+            // What is reached is counted with its openings.
+            const Advanced uncounted = [](std::size_t) {};
+            if (!inBatches(inputs, report, ownWork, own, advanced) || !inBatches(inputs, report, reachWork, reach, uncounted) || !inBatches(inputs, report, pairWork, pair, advanced)) {
                 return false;
+            }
+            std::vector<Exposed> exposed(side.openings.size());
+            for (std::size_t k = 0; k < exposed.size(); ++k) {
+                exposed[k].drawn = ownWork.value(k) != 0;
+                exposed[k].own = ownWork.value(k) == 3;
+            }
+            for (std::size_t k = 0; k < reaching.size(); ++k) {
+                if (reachWork.value(k) != 0) {
+                    exposed[reaching[k].first].others.push_back(reaching[k].second);
+                }
+            }
+            std::vector<Pairing> pairings(side.pairs.size());
+            for (std::size_t k = 0; k < pairings.size(); ++k) {
+                pairings[k] = static_cast<Pairing>(pairWork.value(k));
             }
             // Openings meeting or too near are compared only where the board sets a least web; a simple
             // aperture's meeting a pad's opening is what it reaches either way.
-            std::vector<std::optional<Pairing>> compared = pairings;
-            if (!(data.width > 0.0)) {
-                std::ranges::fill(compared, std::nullopt);
+            std::vector<Bridge> bridges;
+            data.findBridges(side, exposed, data.width > 0.0 ? pairings : std::vector<Pairing>(pairings.size(), Pairing::Apart), bridges);
+            data.findApertures(side, exposed, pairings, bridges);
+            // Where each is takes the shapes of what it joins, some of which may not have been drawn.
+            if (scope && !bridges.empty()) {
+                std::vector<std::size_t> joinedItems;
+                for (const Bridge& bridge : bridges) {
+                    joinedItems.push_back(bridge.first.item);
+                    joinedItems.push_back(bridge.second.item);
+                }
+                std::ranges::sort(joinedItems);
+                joinedItems.erase(std::ranges::unique(joinedItems).begin(), joinedItems.end());
+                const LayerCopper openings = maskOpenings(inputs, side.mask, side.copper, joinedItems, report.warnings);
+                const LayerCopper joinedCopper = side.copper.empty() ? LayerCopper{} : copperOn(inputs, side.copper, joinedItems, report.warnings);
+                for (const Bridge& bridge : bridges) {
+                    data.reportBridge(side, bridge, joinedCopper, openings, found);
+                }
+            } else {
+                for (const Bridge& bridge : bridges) {
+                    data.reportBridge(side, bridge, copper, drawn, found);
+                }
             }
-            data.reportBridges(side, exposed, compared, copper, drawn, found);
-            data.reportApertures(side, exposed, pairings, copper, drawn, found);
             sides.resize(found.size(), side.front ? 1 : 0);
         }
         // A run reports no more than 199 bridges, a limit of the checker's, with nothing said of the rest: those

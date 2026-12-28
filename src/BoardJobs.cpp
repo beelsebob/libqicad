@@ -70,8 +70,12 @@ namespace qicad {
         }
 
         bool BoardAccess::contentChangedSince(const Board& board, std::uint64_t revision) {
+            return otherThanItemsChangedSince(board, revision) || board.listChangedAt(&board::Content::items) > revision;
+        }
+
+        bool BoardAccess::otherThanItemsChangedSince(const Board& board, std::uint64_t revision) {
             return board.fieldsChangedAt() > revision || board.listChangedAt(&board::Content::layers) > revision || board.listChangedAt(&board::Content::properties) > revision ||
-                   board.listChangedAt(&board::Content::embeddedFiles) > revision || board.listChangedAt(&board::Content::items) > revision;
+                   board.listChangedAt(&board::Content::embeddedFiles) > revision;
         }
 
         std::shared_ptr<const board::ZoneFills> BoardAccess::latestFills(const Board& board) {
@@ -82,6 +86,11 @@ namespace qicad {
         std::shared_ptr<const FilledZones> BoardAccess::lastFill(const Board& board) {
             const BoardJobs* jobs = board._jobs.get();
             return jobs ? jobs->engine.slot<board::JobKind::ZoneFill>().value : nullptr;
+        }
+
+        std::shared_ptr<const CheckedRules> BoardAccess::lastCheck(const Board& board) {
+            const BoardJobs* jobs = board._jobs.get();
+            return jobs ? jobs->engine.slot<board::JobKind::DesignRules>().value : nullptr;
         }
 
         BoardJobs::BoardJobs() = default;
@@ -346,6 +355,8 @@ namespace qicad {
         } else if constexpr (Kind == board::JobKind::ZoneFill) {
             // Shared with what holds it, and points into.
             return std::shared_ptr<const board::JobResult_t<Kind>>(held.value, &held.value->fills);
+        } else if constexpr (Kind == board::JobKind::DesignRules) {
+            return held.value->report;
         } else {
             return held.value;
         }

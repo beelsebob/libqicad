@@ -26,6 +26,7 @@
 #include "Detail/BoardText.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/KeptRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "QiCad/Board.hpp"
@@ -990,6 +991,7 @@ namespace qicad {
         struct LayerPairs {
             std::string layer;
             std::vector<Candidate> pairs;
+            detail::KeptWork work;
         };
 
         /// What a request reads, all its own: the board, the project and the rules
@@ -1063,6 +1065,7 @@ namespace qicad {
             layers[i].layer = stack[i];
             if (comparesCopper) {
                 layers[i].pairs = candidatesOn(inputs, stack[i], reach);
+                layers[i].work = KeptWork(inputs, RuleWork::Copper, stack[i], layers[i].pairs.size(), [&pairs = layers[i].pairs](std::size_t k) { return WorkKey{pairs[k].a, pairs[k].b}; });
             }
         });
         const HoleChecks holes(inputs, stack);
@@ -1091,19 +1094,23 @@ namespace qicad {
         // Then a layer at a time, as its copper is only needed while it is being
         // checked, what is to be compared shared among the threads a batch at a time.
         for (std::size_t l = 0; l < layers.size(); ++l) {
-            const auto& [layer, pairs] = layers[l];
+            auto& [layer, pairs, work] = layers[l];
             std::vector<std::size_t> items = holes.itemsOn(l);
             for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l), single.itemsOn(l), connectivity.itemsOn(l), lengths.itemsOn(l), slivers.itemsOn(l)}) {
                 items.insert(items.end(), others.begin(), others.end());
             }
             items.reserve(items.size() + pairs.size() * 2);
-            for (const auto& pair : pairs) {
-                items.push_back(pair.a.item);
-                items.push_back(pair.b.item);
+            for (std::size_t k = 0; k < pairs.size(); ++k) {
+                if (!work.stands(k)) {
+                    items.push_back(pairs[k].a.item);
+                    items.push_back(pairs[k].b.item);
+                }
             }
+            // Clearances that stand are joined with new ones, by the copper of both.
+            work.standingItems(inputs, [](const drc::Violation& violation) { return violation.check == Check::Clearance; }, items);
             std::ranges::sort(items);
             items.erase(std::ranges::unique(items).begin(), items.end());
-            if (items.empty() && !connectivity.worksOn(l)) {
+            if (items.empty() && !connectivity.worksOn(l) && !inputs.scope) {
                 continue;
             }
             if (stopped(inputs)) {
@@ -1111,11 +1118,11 @@ namespace qicad {
             }
             const LayerCopper copper = copperOn(inputs, layer, items, report.warnings);
             const CopperCheck check(inputs, layer, copper);
-            const auto compare = [&](std::size_t k, std::vector<drc::Violation>& found) { check.compare(pairs[k], found); };
+            const auto compare = [&candidates = pairs, &check](std::size_t k, std::vector<drc::Violation>& found) { check.compare(candidates[k], found); };
             // What comparing copper finds is gathered for the layer, so that clearances along runs
             // of track can be joined into one for each stretch.
             drc::Report copperFound;
-            const bool compared = inBatches(inputs, copperFound, pairs.size(), compare, advanced);
+            const bool compared = inBatches(inputs, copperFound, work, compare, advanced);
             if (compared) {
                 std::vector<drc::Violation> found = std::move(copperFound.violations).extract();
                 joinClearanceStretches(inputs, layer, copper, found);
@@ -1123,28 +1130,53 @@ namespace qicad {
             }
             if (!compared || !holes.compareOn(l, copper, report, advanced) ||
                 !edges.compareOn(l, copper, report, advanced) || !physical.compareOn(l, copper, report, advanced) || !single.compareOn(l, copper, report, advanced) ||
-                !connectivity.compareOn(l, copper, report, advanced) || !lengths.compareOn(l, copper, report, advanced) ||
-                !slivers.compareOn(l, copper, report, advanced)) {
+                !connectivity.compareOn(l, copper, report, advanced) || !lengths.compareOn(l, copper, report, advanced)) {
                 return std::unexpected(stoppedError());
             }
+            slivers.collectOn(l, copper);
         }
         if (!holes.checkRest(report, advanced) || !edges.checkRest(report, advanced) || !physical.checkRest(report, advanced) || !single.checkRest(report, advanced) ||
             !connectivity.checkRest(report, advanced) || !courtyards.checkRest(report, advanced) || !silkscreen.checkRest(report, advanced) ||
-            !standalone.checkRest(report, advanced) || !mask.checkRest(report, advanced) || !lengths.checkRest(report, advanced)) {
+            !standalone.checkRest(report, advanced) || !mask.checkRest(report, advanced) || !lengths.checkRest(report, advanced) ||
+            !slivers.checkRest(report, advanced)) {
             return std::unexpected(stoppedError());
         }
         withoutRepeats(report);
         return report;
     }
 
-    Result<drc::Report> detail::JobTraits<board::JobKind::DesignRules>::run(const JobRun<drc::Report>& job, const BoardSnapshot& snapshot,
-                                                                            const ShownText& shown, const board::SpatialIndex& index,
-                                                                            const BoardClearances& clearances, const FilledZones& filled) {
+    Result<detail::CheckedRules> detail::JobTraits<board::JobKind::DesignRules>::run(const JobRun<CheckedRules>& job, const BoardSnapshot& snapshot, const ShownText& shown,
+                                                                                     const board::SpatialIndex& index, const BoardClearances& clearances,
+                                                                                     const FilledZones& filled) {
         const Environment& environment = snapshot.inputs->environment;
         drc::RuleSet rules = snapshot.board->designRules(environment, snapshot.inputs->rules.get());
         rules.kicadQuirks = snapshot.inputs->kicadQuirks;
-        return checkBoard(
-            {*snapshot.board, environment, rules, clearances.resolver, shown, index, filled.fills, drc::MeasuredFills::Authoritative, job.stop, nullptr});
+        const std::size_t warnedAnyway = rules.warnings.size() + clearances.resolver.warnings().size();
+        const auto check = [&](const DrcScope* scope) -> Result<CheckedRules> {
+            auto state = std::make_shared<DrcState>(DrcState{snapshot.board, shown, index, filled.fills, {}});
+            auto report = checkBoard(
+                {*snapshot.board, environment, rules, clearances.resolver, shown, index, filled.fills, drc::MeasuredFills::Authoritative, job.stop, nullptr, scope, state.get()});
+            if (!report) {
+                return std::unexpected(report.error());
+            }
+            // What could not be drawn or measured is only told of when it is tried, so a check with
+            // any of that to tell is not built on.
+            if (report->warnings.size() != warnedAnyway) {
+                state.reset();
+            }
+            return CheckedRules{std::make_shared<const drc::Report>(std::move(*report)), std::move(state), scope != nullptr};
+        };
+        // Only what was made under these inputs can be built on.
+        if (job.previous && job.previous->state && job.previousTag && job.previousTag->inputs == job.tag.inputs) {
+            const DrcInputs now{*snapshot.board, environment, rules, clearances.resolver, shown, index, filled.fills, drc::MeasuredFills::Authoritative, job.stop, nullptr};
+            if (const auto scope = DrcScope::between(*job.previous->state, now)) {
+                auto checked = check(scope.get());
+                if (!checked || checked->state) {
+                    return checked;
+                }
+            }
+        }
+        return check(nullptr);
     }
 
     drc::RuleSet Board::designRules(const Environment& environment, const CustomRules* rules) const {
@@ -1214,7 +1246,7 @@ namespace qicad {
             return nullptr;
         }
         const auto& held = _jobs.get()->engine.slot<board::JobKind::DesignRules>();
-        return held.error ? nullptr : held.value;
+        return held.error || !held.value ? nullptr : held.value->report;
     }
 
 }  // namespace qicad
