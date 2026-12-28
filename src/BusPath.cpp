@@ -36,6 +36,51 @@ namespace qicad::routing::detail {
             return key;
         }
 
+        /// Takes out of `points`, and what `curved` has for them, the last place where they go back beside where they just went, nearer to it than `width`: they then
+        /// turn off, or end, where they come back to. Whether there was one that could be. Where they start and, if it `isEndKept`, end stays.
+        bool foldBack(std::vector<Point2d>& points, std::vector<char>& curved, double width, bool isEndKept) {
+            const auto cross = [](const Vector2d& a, const Vector2d& b) {
+                return a.x() * b.y() - a.y() * b.x();
+            };
+            for (std::size_t i = points.size() < 5 ? 0 : points.size() - 4; i > 0; --i) {
+                const Vector2d out = points[i + 1] - points[i], over = points[i + 2] - points[i + 1], back = points[i + 3] - points[i + 2];
+                if (out.dot(back) > -0.999 * lengthOf(out) * lengthOf(back) || lengthOf(over) >= width) {
+                    continue;
+                }
+                const auto at = [](auto& all, std::size_t n) {
+                    return all.begin() + static_cast<std::ptrdiff_t>(n);
+                };
+                const bool isLast = i + 4 == points.size();
+                if (lengthOf(back) > lengthOf(out)) {
+                    // Past where it turned to go there: it turns the other way instead, in line with how it goes on.
+                    const Vector2d before = points[i] - points[i - 1];
+                    const double across = cross(before, back);
+                    if (std::abs(across) < 1e-9) {
+                        continue;
+                    }
+                    const Point2d corner = points[i - 1] + before * (cross(points[i + 2] - points[i - 1], back) / across);
+                    if (before.dot(corner - points[i - 1]) <= 0 || back.dot(points[i + 3] - corner) <= 0) {
+                        continue;
+                    }
+                    points[i] = corner;
+                    points.erase(at(points, i + 1), at(points, i + 3));
+                    curved.erase(at(curved, i + 1), at(curved, i + 3));
+                    return true;
+                }
+                // Not as far back as that: it only goes less far.
+                const Point2d stop = points[i] + out * (out.dot(points[i + 3] - points[i]) / out.dot(out));
+                if (isLast ? isEndKept : std::abs(out.dot(points[i + 4] - points[i + 3])) > 1e-6 * lengthOf(out)) {
+                    continue;
+                }
+                points[i + 1] = stop;
+                curved[i + 1] = curved[i + 3];
+                points.erase(at(points, i + 2), at(points, i + 4));
+                curved.erase(at(curved, i + 2), at(curved, i + 4));
+                return true;
+            }
+            return false;
+        }
+
     }  // namespace
 
     std::pair<std::vector<Point2d>, std::vector<char>> joinedPoints(const WireRoutes& routes) {
@@ -189,9 +234,34 @@ namespace qicad::routing::detail {
         return _starts.emplace(key, made).first->second;
     }
 
+    /// As `startGoing`, but where it goes along the row that it starts from, on the side of that which `target` is on if it can: either is as good but for that.
+    std::shared_ptr<const BusStart> BusPath::startTowards(const Point2d& target, const Vector2d& way, int further, WireCorners corners) {
+        const Vector2d aside(-way.y(), way.x());
+        const auto along = [&](const Point2d& point) {
+            return way.dot(point - Point2d(0, 0));
+        };
+        const auto across = [&](const Point2d& point) {
+            return aside.dot(point - Point2d(0, 0));
+        };
+        const auto [back, front] = std::ranges::minmax(_joints | std::views::transform(along));
+        const auto [low, high] = std::ranges::minmax(_joints | std::views::transform(across));
+        const double to = across(target);
+        if ((high - low) * 3 <= front - back && (to < low || to > high)) {
+            // Those furthest on are nearest the row.
+            std::vector<std::size_t> order(_joints.size());
+            std::iota(order.begin(), order.end(), 0);
+            std::ranges::stable_sort(order, {}, [&](std::size_t i) { return to > high ? -along(_joints[i]) : along(_joints[i]); });
+            if (auto start = startGoing(way, further, 0, order, Gathering::Effort::simple, corners)) {
+                return start;
+            }
+        }
+        return startGoing(way, further, 0, corners);
+    }
+
     /// Which of the ways that all of its wires can set off together `way` is best, where some have to go round others. As they are most likely to end on something in
-    /// the order that they are named, that is better than another that is as short, or not much shorter. Null if there is none.
-    std::shared_ptr<const BusStart> BusPath::orderlyStartGoing(const Vector2d& way, Gathering::Effort effort, WireCorners corners) {
+    /// the order that they are named, that is better than another that is as short, or not much shorter. How far each leaves the bus from `target` counts too: beside a
+    /// row, that is all that tells one side of it from the other. Null if there is none.
+    std::shared_ptr<const BusStart> BusPath::orderlyStartGoing(const Vector2d& way, const Point2d& target, Gathering::Effort effort, WireCorners corners) {
         std::vector<std::size_t> named(_nets.size());
         std::iota(named.begin(), named.end(), 0);
         const std::array<std::vector<std::size_t>, 3> orders{named, std::vector<std::size_t>(named.rbegin(), named.rend()), std::vector<std::size_t>()};
@@ -213,6 +283,9 @@ namespace qicad::routing::detail {
                 if (orders[n].empty()) {
                     far *= namedWorth;
                 }
+                const Vector2d on = target - found[n]->end.middle;
+                const double x = std::abs(on.x()), y = std::abs(on.y());
+                far += static_cast<double>(_nets.size()) * (isSquare(corners) ? x + y : std::max(x, y) + (std::numbers::sqrt2 - 1) * std::min(x, y));
                 if (far >= least) {
                     continue;
                 }
@@ -1717,7 +1790,7 @@ namespace qicad::routing::detail {
                 }
                 std::vector<std::shared_ptr<const BusStart>> begun(tried.size());
                 for (const auto effort : {Gathering::Effort::hasty, Gathering::Effort::whole}) {
-                    geo::forEachIndex(begun.size(), [&](std::size_t n) { begun[n] = orderlyStartGoing(tried[n], effort, corners); });
+                    geo::forEachIndex(begun.size(), [&](std::size_t n) { begun[n] = orderlyStartGoing(tried[n], target, effort, corners); });
                     if (std::ranges::any_of(begun, [](const auto& start) { return start != nullptr; })) {
                         break;
                     }
@@ -1857,7 +1930,7 @@ namespace qicad::routing::detail {
         int ready = 0;
         for (int further = 0; !_isFar && !denied && further < static_cast<int>(std::size(furtherOn)); ++further) {
             for (const Vector2d& out : setsOff) {
-                const auto start = startGoing(out, further, 0, corners);
+                const auto start = startTowards(target, out, further, corners);
                 if (!start) {
                     // Where the first won't do, all the others at once, which are then ready to be tried in turn: the first few, and then the rest.
                     const int some = further == 0 ? 1 : static_cast<int>(std::size(furtherOn));
@@ -2043,10 +2116,21 @@ namespace qicad::routing::detail {
             return std::nullopt;
         }
         auto [points, curved] = joinedPoints(routes);
+        auto made = finishedAlong(points, curved, *first, *last);
+        // Where it goes back along itself none of its wires can turn, so it doesn't go there at all.
+        while (!made && foldBack(points, curved, start.lanes.reach() * 2, last->_busEnd != nullptr)) {
+            made = finishedAlong(points, curved, *first, *last);
+        }
+        return made;
+    }
+
+    /// The wires of a bus whose middle goes through `points`, `curved` being which of those are to be round, from what `first` starts from to what `last` ends on.
+    std::optional<WireRoutes> BusPath::finishedAlong(std::vector<Point2d> points, std::vector<char> curved, const WireRoute& first, const WireRoute& last) {
+        const BusStart& start = *first._busStart;
         CornerPath middle{std::move(points), {}};
         joinStraights(middle, curved);
-        BusCourse course{std::move(middle), std::move(curved), start.end.fans, last->_busEnd ? last->_busEnd->fans : WireWays(), isRound(first->corners)};
-        std::optional<WireRoutes> best = laidAlong(course, start, *last, *_spine);
+        BusCourse course{std::move(middle), std::move(curved), start.end.fans, last._busEnd ? last._busEnd->fans : WireWays(), isRound(first.corners)};
+        std::optional<WireRoutes> best = laidAlong(course, start, last, *_spine);
         // Where the bus turns to go along a row that it has only just come together from, or turns out of the way along one just before it goes apart, each wire
         // turns into its lane there by itself, rather than all of them coming together first.
         const auto lengthOfAll = [](const WireRoutes& wires) {
@@ -2064,7 +2148,7 @@ namespace qicad::routing::detail {
                 continue;
             }
             for (const Beside where : {Beside::Forwards, Beside::Backwards, Beside::AsItGoes}) {
-                auto turned = turnedAtOnce(course, start, isLast, where, false, last->corners);
+                auto turned = turnedAtOnce(course, start, isLast, where, false, last.corners);
                 if (!turned) {
                     continue;
                 }
@@ -2072,17 +2156,17 @@ namespace qicad::routing::detail {
                 const double most = where == Beside::AsItGoes ? 1.02 : 1;
                 // The bus as a whole has no room to go round right past what the nearest of its wires is on, but that wire has: so its corners are made as if there was
                 // nothing in the way, as each wire is looked at by itself then, or if that won't do, only where the whole has room.
-                auto wires = laidAlong(*turned, start, *last, open);
+                auto wires = laidAlong(*turned, start, last, open);
                 if (!wires) {
-                    wires = laidAlong(*turned, start, *last, *_spine);
+                    wires = laidAlong(*turned, start, last, *_spine);
                 }
                 // What is in the way may be past the end of the row, before the bus turns.
                 if (!wires) {
-                    if (auto past = turnedAtOnce(course, start, isLast, where, true, last->corners)) {
+                    if (auto past = turnedAtOnce(course, start, isLast, where, true, last.corners)) {
                         turned = std::move(past);
-                        wires = laidAlong(*turned, start, *last, open);
+                        wires = laidAlong(*turned, start, last, open);
                         if (!wires) {
-                            wires = laidAlong(*turned, start, *last, *_spine);
+                            wires = laidAlong(*turned, start, last, *_spine);
                         }
                     }
                 }
@@ -2316,8 +2400,8 @@ namespace qicad::routing::detail {
     }
 
     /// As that, its corners only as `how` has them. `isTight` is set if the innermost of its wires goes hardly round any of them that is about one centre.
-    std::optional<WireRoutes> BusPath::laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room,
-                                                 Corners how, bool& isTight) const {
+    std::optional<WireRoutes> BusPath::laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room, Corners how,
+                                                 bool& isTight) const {
         const BusLanes& lanes = start.lanes;
         CornerPath spine = course.spine;
         std::vector<char> curved = course.curved;

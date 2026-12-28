@@ -473,13 +473,45 @@ TEST_CASE("bus router: a bus that goes along its row keeps clear of what is past
     }
 }
 
-// Fails: it sets off up the other side of the row from the first click, and the second then has it go back along itself, which none of its wires can.
 TEST_CASE("bus router: a square bus that arrives at a click past its row has wires that go on from there") {
     const std::size_t count = 13;
     const auto context = rules();
     const auto lone = std::format("(via (at 132 116) (size 0.7) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"Other\") (uuid \"{}\"))\n", uuid());
     const auto board = boardWith(*context, lone + viaColumn({132, 116 + viaPitch}, count));
-    CHECK(clickedAlong(context, board, count, {132, 116 + viaPitch * 4}, {{128.5, 111.5}, {156, 111.5}}, WireCorners::Square).size() == count);
+    // Up the side of the row that the click is on, and so not over the top of it and back.
+    for (const bool isLeft : {true, false}) {
+        const auto shown = clickedAlong(context, board, count, {132, 116 + viaPitch * 4}, {{isLeft ? 128.5 : 135.5, 111.5}, {isLeft ? 156.0 : 108.0, 111.5}},
+                                        WireCorners::Square);
+        for (const auto& wire : shown) {
+            CHECK(std::ranges::all_of(wire, [&](const Point2d& point) { return point.y() < 116 || (isLeft ? point.x() < 132.001 : point.x() > 131.999); }));
+            CHECK(wire.size() <= 4);
+        }
+    }
+}
+
+TEST_CASE("bus router: a square bus that is taken back the way it came doesn't go there and back") {
+    const std::size_t count = 8;
+    const auto context = rules();
+    const auto board = boardWith(*context, viaColumn({132, 116 + viaPitch}, count));
+    const Point2d from{132, 116 + viaPitch * 4};
+    for (const auto corners : {WireCorners::Square, WireCorners::SquareRound}) {
+        // Out of the left of the row, up, and a little right to the click; then left again.
+        for (const double to : {108.0, 120.0}) {
+            const auto shown = clickedAlong(context, board, count, from, {{130.5, 111.5}, {to, 111.5}}, corners);
+            for (const auto& wire : shown) {
+                CHECK(std::abs(wire.back().x() - to) < 1e-5);
+                for (std::size_t i = 1; i < wire.size(); ++i) {
+                    CHECK(wire[i].x() < wire[i - 1].x() + 1e-6);
+                }
+            }
+        }
+        // Not as far back as where it turned, and on up from there.
+        const auto less = clickedAlong(context, board, count, from, {{144, 111.5}, {150, 111.5}, {146, 111.5}, {146, 104}}, corners);
+        for (const auto& wire : less) {
+            CHECK(std::abs(wire.back().y() - 104) < 1e-5);
+            CHECK(std::ranges::all_of(wire, [](const Point2d& point) { return point.x() < 146 + 0.2 * 8; }));
+        }
+    }
 }
 
 TEST_CASE("bus router: a bus that has yet to turn again goes where the pointer is, each wire turning into it by itself") {
@@ -665,10 +697,10 @@ TEST_CASE("bus router: a bus that some wires leave is laid out again") {
     const auto traces = qicad::board::traces(items);
     REQUIRE(traces.size() == 6);
     for (const double gap : {0.25, 0.3}) {
-        const auto laid =
-            layOutBus(traces, items, BusGroup::of(6), {.what = BusChange::What::Spacing, .value = gap}, [&](const std::string& layer, const std::vector<std::string>& of) {
-                return std::make_shared<const BusGround>(layer, of, context, [&] { return empty; });
-            });
+        const auto laid = layOutBus(traces, items, BusGroup::of(6), {.what = BusChange::What::Spacing, .value = gap},
+                                    [&](const std::string& layer, const std::vector<std::string>& of) {
+                                        return std::make_shared<const BusGround>(layer, of, context, [&] { return empty; });
+                                    });
         REQUIRE(laid);
         REQUIRE(laid->ways.size() == 6);
         // Those that leave, and the others, are each side by side; there may be more room between the two.
@@ -831,10 +863,11 @@ TEST_CASE("bus router: groups are matched through as many as they are in, and ar
     const LengthMatching like{.within = 0.4, .meanders = {.furthest = 2, .longest = 6, .style = square}};
     LengthMatching pair = like;
     pair.within = 0.05;
-    BusGroup group{.wires = {0},
-                   .groups = {{.wires = {3}, .groups = {{.wires = {1, 2}, .matching = pair}}, .matching = like}},
-                   .matching = {.meanders = like.meanders},
-                   .isChosen = true};
+    BusGroup group{
+        .wires = {0},
+        .groups = {{.wires = {3}, .groups = {{.wires = {1, 2}, .matching = pair}}, .matching = like}},
+        .matching = {.meanders = like.meanders},
+        .isChosen = true};
     const auto laid = nested.with(nested.ways, group, {.what = BusChange::What::LengthSpread, .value = 1});
     REQUIRE(laid);
     CHECK(lengthBetween(laid->ways, {0, 1, 2, 3}) < 1 + 1e-3);

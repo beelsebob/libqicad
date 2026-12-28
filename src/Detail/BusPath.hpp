@@ -157,7 +157,8 @@ namespace qicad::routing::detail {
         std::shared_ptr<const BusStart> startGoing(const Vector2d& way, int further, double lead, WireCorners corners);
         std::shared_ptr<const BusStart> startGoing(const Vector2d& way, int further, double lead, const std::vector<std::size_t>& order,
                                                    Gathering::Effort effort, WireCorners corners);
-        std::shared_ptr<const BusStart> orderlyStartGoing(const Vector2d& way, Gathering::Effort effort, WireCorners corners);
+        std::shared_ptr<const BusStart> startTowards(const Point2d& target, const Vector2d& way, int further, WireCorners corners);
+        std::shared_ptr<const BusStart> orderlyStartGoing(const Vector2d& way, const Point2d& target, Gathering::Effort effort, WireCorners corners);
         std::shared_ptr<const BusStart> straightStartGoing(const Vector2d& way, const std::vector<Point2d>& places, WireCorners corners);
         std::shared_ptr<const BusStart> startAt(const Point2d& middle, const Vector2d& way, WireCorners corners);
         /// Where the bus of `start` goes apart to `joints`, `way` being that back from them; null if it can't.
@@ -182,6 +183,7 @@ namespace qicad::routing::detail {
         WireRoutePtr routeOf(const std::shared_ptr<const WireWays>& ways, const Point2d& target, WireCorners corners) const;
         WireRoutePtr routeOfAllFrom(const WireRequest& wanted);
         std::optional<WireRoutes> newlyFinished(const WireRoutes& routes);
+        std::optional<WireRoutes> finishedAlong(std::vector<Point2d> points, std::vector<char> curved, const WireRoute& first, const WireRoute& last);
 
         /// Where a whole bus goes: its middle, which of the corners of that are to be round, and where its wires come together to it and go apart from it. Those of
         /// the end are empty if it ends on nothing.
@@ -214,8 +216,8 @@ namespace qicad::routing::detail {
                                               WireCorners corners) const;
         bool leaveRoomToTurn(CornerPath& spine, const BusCourse& course, const BusLanes& lanes, bool isEndRound, const TrackField& room) const;
         std::optional<WireRoutes> laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room) const;
-        std::optional<WireRoutes> laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room,
-                                            Corners how, bool& isTight) const;
+        std::optional<WireRoutes> laidAlong(const BusCourse& course, const BusStart& start, const WireRoute& last, const TrackField& room, Corners how,
+                                            bool& isTight) const;
 
         /// What tells it from any other.
         std::uint64_t _id;
