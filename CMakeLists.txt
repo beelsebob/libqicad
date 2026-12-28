@@ -400,6 +400,7 @@ add_library(qicad
     src/FootprintPlacement.cpp
     src/SchematicBoardUpdate.cpp
     src/BoardItemModification.cpp
+    src/TextFilter.cpp
     src/ProjectReader.cpp
     src/ProjectWriter.cpp
     src/QrCode.cpp

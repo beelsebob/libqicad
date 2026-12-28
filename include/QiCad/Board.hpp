@@ -231,6 +231,13 @@ namespace qicad {
     class Project;
     class Schematic;
     struct Environment;
+    struct ItemQuery;
+    struct ItemText;
+    struct ItemValue;
+
+    namespace board {
+        struct TextMatch;
+    }
 
     /// A set of board sides, each BoardSide's bit set for that side.
     using FootprintPopupStyle = std::bitset<2>;
@@ -370,6 +377,40 @@ namespace qicad {
         /// The items whose type is one of `types`, those inside footprints
         /// included, in the same order, each as a board::ItemView.
         [[nodiscard]] board::AllItemsIterator allItems(const std::vector<board::ItemType>& types) const;
+
+        /// The items with text that `filter` passes, in board order.  Each is
+        /// offered to the filter a text at a time, as people read it (ItemText),
+        /// until one passes: a footprint's reference, its value, its other
+        /// fields, its library ID, then the text drawn in it; what a text, a text
+        /// box, a table's cells, a dimension or a barcode says; and the names of
+        /// zones, groups and generated items.  A footprint's pads are matches of
+        /// their own, after it, by the name of the pin each stands for.
+        /// TextFilter.hpp has what this takes and gives.
+        [[nodiscard]] std::vector<board::TextMatch> filterItems(const Environment& environment, const std::function<bool(const ItemText&)>& filter) const;
+
+        /// The items that pass `query`, of texts and expressions
+        /// (ItemQuery.hpp), in the same order.  Its expressions are as
+        /// modifyItems() has its predicate, in board::itemLanguage(), and an
+        /// item one cannot be worked out for does not pass it.  A match's text
+        /// is the first that a text part looks for, or else the item's first,
+        /// if it has any.  With `fields`, each field and text of a footprint is
+        /// looked at as the item it is in that language
+        /// (`@type == 'FootprintField'`), the footprint's texts counting as its
+        /// own, and one that passes finds its footprint.  A pad is found when
+        /// some text part looks for its pin's name, and its footprint passes the
+        /// rest.  Fails when an expression does not compile.
+        [[nodiscard]] Result<std::vector<board::TextMatch>> filterItems(const Environment& environment, const ItemQuery& query, bool fields = false) const;
+
+        /// The values that `expression`, in board::itemLanguage(), has on the
+        /// items (and with `fields`, on footprints' fields and text as items),
+        /// and how many have each, in order of their text: what `@net` or
+        /// `$(Value)` might be looked for as.  Null and empty text are left out,
+        /// and so are items it cannot be worked out for.
+        [[nodiscard]] Result<std::vector<ItemValue>> itemValues(const Environment& environment, const modification::Expression& expression,
+                                                                bool fields = false) const;
+
+        /// The names of the fields footprints have, and how many have each, in order of the name.
+        [[nodiscard]] std::vector<ItemValue> itemFieldNames() const;
 
         /// The nets the items are on (tracks, vias, zones, graphics, and the pads
         /// and zones of footprints), in order of first use, without the

@@ -96,12 +96,19 @@ namespace qicad {
     }  // namespace schematic
 
     struct Environment;
+    struct ItemQuery;
+    struct ItemText;
+    struct ItemValue;
 
     class Board;
 
     class Project;
 
     class Schematic;
+
+    namespace schematic {
+        struct TextMatch;
+    }
 
     namespace detail {
         class SchematicJobs;
@@ -396,6 +403,45 @@ namespace qicad {
             }
             return {std::move(sheets), std::move(found)};
         }
+
+        /// The items, on every sheet of the project this schematic is a
+        /// top-level sheet of, with text that `filter` passes, page by page as
+        /// they are plotted and in document order on each: a sheet used several
+        /// times gives its items once for each use.  Each item is offered to the
+        /// filter a text at a time, as people read it (ItemText), until one
+        /// passes: a symbol's reference on the use, its value, its other fields,
+        /// its library ID, then the names of the pins its unit has; a label's
+        /// text, then its fields; a sheet's name and other fields; the cells of
+        /// a table; and the names of groups, bus aliases and net chains.  A
+        /// sheet's pins are matches of their own, after the sheet.  Sheets that
+        /// cannot be read are skipped.  TextFilter.hpp has what this takes and gives.
+        [[nodiscard]] std::vector<schematic::TextMatch> filterItems(const Environment& environment, const std::function<bool(const ItemText&)>& filter) const;
+
+        /// The items there that pass `query`, of texts and expressions
+        /// (ItemQuery.hpp), in the same order.  Its expressions are as
+        /// modifyItems() has its predicate, in schematic::itemLanguage(), and an
+        /// item one cannot be worked out for does not pass it.  A match's text
+        /// is the first that a text part looks for, or else the item's first,
+        /// if it has any.  With `fields`, each field is looked at as the item it
+        /// is in that language (`@type == 'SymbolField'`), its owner's texts
+        /// counting as its own, and one that passes finds its owner.  A sheet's
+        /// pin is found when some text part looks for its name, and the sheet
+        /// passes the rest.  Fails when an expression does not compile, or when
+        /// one reads the nets and they cannot be derived.
+        [[nodiscard]] Result<std::vector<schematic::TextMatch>> filterItems(const Environment& environment, const ItemQuery& query,
+                                                                            bool fields = false) const;
+
+        /// The values that `expression`, in schematic::itemLanguage(), has on
+        /// those items (and with `fields`, on their fields as items), and how
+        /// many have each, in order of their text: what `@net` or `$(Value)`
+        /// might be looked for as.  Null and empty text are left out, and so are
+        /// items it cannot be worked out for.
+        [[nodiscard]] Result<std::vector<ItemValue>> itemValues(const Environment& environment, const modification::Expression& expression,
+                                                                bool fields = false) const;
+
+        /// The names of the fields those items have, and how many have each, in
+        /// order of the name; private fields and lists of pages left out.
+        [[nodiscard]] std::vector<ItemValue> itemFieldNames(const Environment& environment) const;
 
         /// Root sheet instances.  In files before 20221110 these held the whole
         /// hierarchy: entries naming a sheet in this file are moved to that

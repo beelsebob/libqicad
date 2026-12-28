@@ -681,6 +681,30 @@ out footprints' texts and properties, which are types of their own (`FootprintTe
 `drilledHoles()` leaves out backdrills. A shape that can't stay its own kind where a footprint is
 scaled unevenly becomes one that can: a circle an ellipse, a turned rectangle a polygon.
 
+### Finding items by their text
+
+`filterItems` on a `Board` or a `Schematic` gives the items with text that a function passes, and which text that was.
+A schematic's are those on every page of its project, once for each use of a sheet:
+
+```cpp
+const auto matches = board.filterItems(environment, [](const qicad::ItemText& text) {
+    return text.text.contains("10k");
+});
+```
+
+Text goes together with the expressions `modifyItems` takes in an `ItemQuery`, a tree tested on each item by itself:
+
+```cpp
+const auto found = schematic.filterItems(environment, ItemQuery::all({
+    ItemQuery::holding([](const qicad::ItemText& text) { return text.text.contains("USB"); }),
+    ItemQuery::passing(*schematic::parseItemPredicate("@type == 'SymbolInstance' && $(Reference) ~~ 'J.*'")),
+}));  // Result<std::vector<schematic::TextMatch>>
+```
+
+To offer people what there is to look for, `itemValues` gives the values an expression has in the
+document (the nets that `@net` is, or what `$(Value)` says) and how many items have each, and
+`itemFieldNames` the names of the fields there are.
+
 ## Layers
 
 Pads, zones and vias name layers by canonical name or wildcard. `Board` finds the layers meant:
