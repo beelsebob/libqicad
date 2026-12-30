@@ -3,8 +3,6 @@
 #include "QiCad/Routing/BoardObstacles.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <numbers>
 #include <ranges>
 #include <span>
 #include <type_traits>
@@ -13,6 +11,7 @@
 #include "Detail/BusPath.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Geometry/Parallel.hpp"
+#include "QiCad/Geometry/Transform.hpp"
 
 namespace qicad::routing {
     using geo::BRep2d;
@@ -78,11 +77,8 @@ namespace qicad::routing {
     }
 
     BRep2d drillShape(const board::DrilledHole& drilled) {
-        double angle = drilled.angle.radians();
-        if (drilled.size.y() > drilled.size.x()) {
-            angle += std::numbers::pi / 2.0;
-        }
-        const Vector2d along(std::cos(angle), std::sin(angle));
+        const Vector2d longer = drilled.size.y() > drilled.size.x() ? Vector2d(0, 1) : Vector2d(1, 0);
+        const Vector2d along = geo::transformDirection(geo::placementRotationMatrix(drilled.angle), longer);
         const double narrow = std::min(drilled.size.x(), drilled.size.y());
         const double half = std::max(0.0, (std::max(drilled.size.x(), drilled.size.y()) - narrow) / 2.0);
         return BRep2d::stroke(geo::Line2d{drilled.centre - along * half, drilled.centre + along * half}, narrow);

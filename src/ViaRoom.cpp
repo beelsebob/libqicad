@@ -262,7 +262,9 @@ namespace qicad::routing {
             std::ranges::move(some, std::back_inserter(copper));
         }
         for (const DrilledHole& drilled : board.drilledHoles()) {
-            const Vector2d reach(drilled.size.x(), drilled.size.y());
+            // However it is turned.
+            const double length = std::max(drilled.size.x(), drilled.size.y());
+            const Vector2d reach(length, length);
             if (without.contains(drilled.reference.item) || !overlap(near, {drilled.centre - reach, drilled.centre + reach})) {
                 continue;
             }

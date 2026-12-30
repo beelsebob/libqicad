@@ -11,6 +11,7 @@
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/CustomRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 #include "QiCad/Project.hpp"
 #include "QiCad/ProjectContext.hpp"
 #include "QiCad/Routing/BoardObstacles.hpp"
@@ -76,6 +77,13 @@ namespace {
                "(polygon (pts (xy 120 120) (xy 130 120) (xy 130 130) (xy 120 130))))\n";
     }
 
+    /// An unplated slot and nothing else, in a footprint at (130, 130) that is turned by `turn`; `angle` is the pad's, the footprint's turn included.
+    std::string slot(const std::string& size, double angle, double turn = 0, const std::string& layer = "F.Cu") {
+        return std::format("(footprint \"S\" (layer \"{}\") (uuid \"{}\") (at 130 130 {}) (pad \"\" np_thru_hole oval (at 0 0 {}) (size {}) (drill oval {}) "
+                           "(layers \"*.Cu\" \"*.Mask\") (uuid \"{}\")))\n",
+                           layer, uuid(), turn, angle, size, size, uuid());
+    }
+
     bool isSize(const std::optional<ViaSize>& size, double diameter, double drill) {
         return size && std::abs(size->diameter - diameter) < 1e-9 && std::abs(size->drill - drill) < 1e-9;
     }
@@ -120,6 +128,44 @@ TEST_CASE("via room: holes are kept apart whatever their nets, those about to be
     CHECK(further.viaWithRoom("Own", {130, 130.802}));
     CHECK(!further.viaWithRoom("Own", {130, 130.798}));
     CHECK(!further.viaWithRoom("Own", {140, 140}, std::nullopt, {{{140, 140.798}, 0.3}}));
+}
+
+TEST_CASE("via room: what a slot drills out is turned as its pad is") {
+    const auto context = project();
+    for (const std::string size : {"6 1", "1 6"}) {
+        for (const double angle : {0.0, 30.0, 90.0, 135.0, 200.0}) {
+            for (const double turn : {0.0, 45.0}) {
+                for (const std::string layer : {"F.Cu", "B.Cu"}) {
+                    const auto routed = boardWith(*context, slot(size, angle, turn, layer));
+                    const auto holes = routed->board->drilledHoles();
+                    REQUIRE(holes.size() == 1);
+                    const auto expected = routed->board->holeShape(routed->board->items()[0], "F.Cu");
+                    REQUIRE(expected);
+                    const auto drilled = drillShape(holes[0]);
+                    CHECK(std::abs(drilled.subtracted(*expected).signedArea()) < 1e-6);
+                    CHECK(std::abs(expected->subtracted(drilled).signedArea()) < 1e-6);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("via room: a via keeps clear of a slanted slot where it is, not where its mirror image would be") {
+    const auto context = project();
+    // Anticlockwise as displayed, so up to the right.
+    const WireRouter router(context, boardWith(*context, slot("6 1", 30)));
+    CHECK(!router.viaWithRoom("Own", {131.732, 129}));
+    CHECK(!router.viaWithRoom("Own", {128.268, 131}));
+    CHECK(router.viaWithRoom("Own", {131.732, 131}));
+    CHECK(router.viaWithRoom("Own", {128.268, 129}));
+}
+
+TEST_CASE("via room: a via keeps clear of the far end of a long slot that is turned") {
+    const auto context = project();
+    const WireRouter router(context, boardWith(*context, slot("2 40", 90)));
+    CHECK(!router.viaWithRoom("Own", {148, 130}));
+    CHECK(!router.viaWithRoom("Own", {112, 130}));
+    CHECK(router.viaWithRoom("Own", {148, 133}));
 }
 
 TEST_CASE("via room: a via keeps clear of the edge of the board") {

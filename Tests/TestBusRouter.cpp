@@ -339,6 +339,24 @@ TEST_CASE("bus router: wires start from the nearest pad, via or track") {
     CHECK(!router.jointNear({140, 140}, 1, {"F.Cu"}));
 }
 
+TEST_CASE("bus router: a wire keeps clear of a slanted slot where it is, not where its mirror image would be") {
+    const auto context = rules();
+    // 10 by 1, about (130, 130), anticlockwise as displayed: so up to the right, and down to the left.
+    const auto board = boardWith(*context,
+                                 "(footprint \"S\" (layer \"F.Cu\") (at 130 130) (pad \"\" np_thru_hole oval (at 0 0 30) (size 10 1) (drill oval 10 1) "
+                                 "(layers \"*.Cu\" \"*.Mask\")))\n");
+    const WireRouter router(context, board);
+    const auto pointsFrom = [&](const Point2d& start) {
+        const auto path = router.path(WireJoint{.point = start, .net = "A", .layers = {"F.Cu"}, .reference = {}}, "F.Cu");
+        REQUIRE(path);
+        const auto route = path->route({.start = start, .end = start + Vector2d(0, 10)});
+        CHECK(route->arrives);
+        return route->points.size();
+    };
+    CHECK_EQ(pointsFrom({133, 130}), 2u);
+    CHECK(pointsFrom({127, 130}) > 2);
+}
+
 TEST_CASE("bus router: a wire goes round what is in its way") {
     const auto context = rules();
     const auto board =
