@@ -297,5 +297,9 @@ No KiCad source code was used to write the library.  The file formats were docum
 
 ## License
 
-qicad is released under the MIT License; see [LICENSE](LICENSE). [ACKNOWLEDGEMENTS](ACKNOWLEDGEMENTS)
-holds the notices of the work it is generated from or built with.
+Copyright (c) 2026 Tom Davie
+
+qicad is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It
+comes with no warranty; see [LICENSE](LICENSE). [ACKNOWLEDGEMENTS](ACKNOWLEDGEMENTS) holds the notices of the work it is
+generated from or built with.

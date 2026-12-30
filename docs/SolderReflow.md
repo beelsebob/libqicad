@@ -360,8 +360,8 @@ None is needed: the solver is about 1000 lines. Considered and not used:
 | CGAL (meshing, booleans) | GPL/LGPL by package | Its GPL parts would not fit a library others link; not needed. |
 | Surface Evolver (K. Brakke) | Distributed freely, terms not verified here | A program, not a library: the classic tool for this problem, used in solder-joint papers since the 1990s. Nothing was taken from it. |
 
-The repository has no licence file yet, so these are judged for a library
-meant to be linked freely. Nothing comes from KiCad's source.
+These were judged for a library meant to be linked freely. qicad is now under
+the GPL, version 3 or later, which CGAL's GPL parts would fit. Nothing comes from KiCad's source.
 
 ## 4. The prototype
 
